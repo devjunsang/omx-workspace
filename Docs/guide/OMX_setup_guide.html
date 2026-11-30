@@ -1,0 +1,243 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OMX 리더–팔로워 설정 가이드</title><style>*{box-sizing:border-box}:root{--bg:#f6f7f9;--card:#fff;--fg:#1c2430;--mut:#5b6675;--line:#d9dee6;--acc:#1659b5;--code:#17202c}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.7 "Noto Sans KR","Noto Sans CJK KR",system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:32px 16px 80px}h1{font-size:28px;line-height:1.3;margin:0 0 8px}h2{font-size:20px;margin:0 0 12px}h2 label{display:flex;gap:10px;align-items:center;cursor:pointer}h2 input{width:20px;height:20px;flex:none}h3{font-size:16px;margin:20px 0 4px}
+section,nav{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px;margin-top:20px}nav ol{margin:0;columns:2;padding-left:24px}a{color:var(--acc)}section.done h2 span{color:var(--mut);text-decoration:line-through}
+code{background:#eaeef4;padding:1px 5px;border-radius:4px;font-size:.88em;overflow-wrap:anywhere}.code{position:relative;margin:12px 0}pre{background:var(--code);color:#e6edf5;padding:44px 16px 16px;border-radius:8px;overflow:auto;max-height:520px;font:13.5px/1.6 "JetBrains Mono","DejaVu Sans Mono",monospace;margin:0}
+.code button{position:absolute;top:8px;right:12px;border:1px solid #52627a;background:#2b394c;color:#fff;border-radius:6px;padding:3px 12px;cursor:pointer;font:inherit;font-size:13px}
+.warn,.note{padding:12px 14px;border-radius:8px;margin:12px 0}.warn{background:#fdecea;border:1px solid #e6a49c}.note{background:#eef4fc;border:1px solid #bcd2ee}.ok{color:#17683a}
+table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}.scroll{overflow-x:auto}details{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0}summary{cursor:pointer;font-weight:600}
+@media(max-width:600px){nav ol{columns:1}}@media print{pre{max-height:none;white-space:pre-wrap}.code button{display:none}}</style></head><body><main>
+<h1>OMX 리더–팔로워 설정 가이드</h1><p>Ubuntu 24.04 · ROS 2 Jazzy · 2026-11-30 설정 기준. 위에서부터 순서대로 따라 하고, 끝난 단계는 체크하세요.</p>
+<div class="warn"><b>확인 범위:</b> 빌드, ping, 모의 실행, 실물 추종(초기 설정)은 확인했습니다. <b>최대 속도 5.0과 집게 보정(−0.10)은 실물 확인 전</b>이니 처음에는 천천히 움직이세요. 새 PC에 처음부터 설치하는 전체 과정은 따로 시험하지 않았습니다.</div>
+<nav><ol><li><a href="#s1">준비물 확인</a></li><li><a href="#s2">소스 받기</a></li><li><a href="#s3">의존 패키지 설치</a></li><li><a href="#s4">USB 포트 권한 설정</a></li><li><a href="#s5">빌드</a></li><li><a href="#s6">리더·팔로워 구분</a></li><li><a href="#s7">원격 조작 파일 만들기</a></li><li><a href="#s8">로봇 없이 시험 (권장)</a></li><li><a href="#s9">실제 로봇 실행</a></li><li><a href="#s10">속도·집게 조정</a></li><li><a href="#s11">문제 해결</a></li></ol></nav><section id="s1"><h2><label><input type="checkbox" data-k="1"><span>1. 준비물 확인</span></label></h2><ul><li>Ubuntu 24.04, ROS 2 Jazzy (desktop)</li><li>인터넷, sudo 비밀번호, 디스크 여유 5GB 이상</li>
+<li>OMX-L(리더)·OMX-F(팔로워) 각각 USB와 <b>모터 전원</b> 연결</li></ul><div class="code"><button type="button" data-c="c1">복사</button><pre id="c1">lsb_release -ds
+ls /opt/ros
+lsusb | grep 2f5d</pre></div><p class="ok">정상: <code>Ubuntu 24.04</code>, <code>jazzy</code>, OpenRB-150 <b>2줄</b></p><div class="note">ROS 2 Jazzy가 없다면 <code>docs.ros.org/en/jazzy</code>의 Ubuntu 설치 문서대로 <code>ros-jazzy-desktop</code>을 먼저 설치하세요.</div></section><section id="s2"><h2><label><input type="checkbox" data-k="2"><span>2. 소스 받기</span></label></h2><p>기존 작업공간(<code>~/ros2_ws</code>)과 섞이지 않게 <code>~/omx_ws</code>를 따로 씁니다. 동작을 확인한 버전으로 고정합니다.</p><div class="code"><button type="button" data-c="c2">복사</button><pre id="c2">mkdir -p ~/omx_ws/src ~/omx_ws/teleop
+cd ~/omx_ws/src
+git clone -b jazzy https://github.com/ROBOTIS-GIT/open_manipulator.git &amp;&amp; git -C open_manipulator checkout -q 17efe42bd1df178fa44d49c43250fc4304343dbb
+git clone -b jazzy https://github.com/ROBOTIS-GIT/DynamixelSDK.git &amp;&amp; git -C DynamixelSDK checkout -q 516ae8632c593d7c84afd2bdee2a2fac965305cc
+git clone -b jazzy https://github.com/ROBOTIS-GIT/dynamixel_hardware_interface.git &amp;&amp; git -C dynamixel_hardware_interface checkout -q 561376033c018b4248917cb65aaacf511193980f
+git clone -b jazzy https://github.com/ROBOTIS-GIT/robotis_interfaces.git &amp;&amp; git -C robotis_interfaces checkout -q 7a5670cb3fb3f42b479a1fbf17c1e767b43db067
+git clone -b jazzy https://github.com/ROBOTIS-GIT/cyclo_control.git &amp;&amp; git -C cyclo_control checkout -q ed05609a548684dcdcf7aca174f53e10180df093</pre></div><div class="note"><code>~/omx_ws/src</code>에 같은 이름의 폴더가 이미 있으면 clone이 실패합니다. 이미 받은 경우 이 단계는 건너뛰세요.</div></section><section id="s3"><h2><label><input type="checkbox" data-k="3"><span>3. 의존 패키지 설치</span></label></h2><div class="code"><button type="button" data-c="c3">복사</button><pre id="c3">sudo apt update
+sudo apt install -y git python3-colcon-common-extensions python3-rosdep psmisc
+[ -f /etc/ros/rosdep/sources.list.d/20-default.list ] || sudo rosdep init
+rosdep update
+
+# 먼저 무엇이 설치되는지 확인 (실제 설치 안 함)
+sudo apt-get -s install --no-install-recommends ros-jazzy-dynamixel-interfaces ros-jazzy-pinocchio python3-nlopt ros-jazzy-realsense2-description ros-jazzy-warehouse-ros-sqlite ros-jazzy-ament-cmake-vendor-package | grep upgraded</pre></div><p><code>0 upgraded … 0 to remove</code>이면 이어서 실행합니다. 업그레이드나 삭제가 나오면 기존 ROS 프로젝트에 영향이 없는지 먼저 확인하세요.</p><div class="code"><button type="button" data-c="c4">복사</button><pre id="c4">source /opt/ros/jazzy/setup.bash
+sudo apt install -y --no-install-recommends --no-remove ros-jazzy-dynamixel-interfaces ros-jazzy-pinocchio python3-nlopt ros-jazzy-realsense2-description ros-jazzy-warehouse-ros-sqlite ros-jazzy-ament-cmake-vendor-package
+rosdep install --from-paths ~/omx_ws/src --ignore-src --rosdistro jazzy -y</pre></div><div class="note"><code>404 Not Found</code>가 나오면 <code>sudo apt update</code> 후 다시 실행하세요. 다른 저장소의 서명 오류(<code>NO_PUBKEY</code>)는 ROS 저장소가 정상 갱신됐다면 무시해도 됩니다.</div></section><section id="s4"><h2><label><input type="checkbox" data-k="4"><span>4. USB 포트 권한 설정</span></label></h2><p>ROBOTIS 기본 규칙은 FTDI 장치용이라 OpenRB-150에는 적용되지 않습니다.</p><div class="code"><button type="button" data-c="c5">복사</button><pre id="c5">sudo tee /etc/udev/rules.d/60-omx-openrb.rules &gt; /dev/null &lt;&lt;&#x27;OMX_EOF&#x27;
+SUBSYSTEM==&quot;tty&quot;, ATTRS{idVendor}==&quot;2f5d&quot;, ATTRS{idProduct}==&quot;2202&quot;, MODE=&quot;0660&quot;, GROUP=&quot;dialout&quot;, TAG+=&quot;uaccess&quot;, ENV{ID_MM_DEVICE_IGNORE}=&quot;1&quot;
+OMX_EOF
+sudo udevadm control --reload-rules
+sudo udevadm trigger --subsystem-match=tty --action=add
+sudo udevadm settle
+for d in /dev/ttyACM*; do [ -r $d ] &amp;&amp; [ -w $d ] &amp;&amp; echo &quot;OK $d&quot; || echo &quot;권한 없음 $d&quot;; done</pre></div><p class="ok">정상: <code>OK /dev/ttyACM0</code>, <code>OK /dev/ttyACM1</code></p><div class="note"><b>권한 없음</b>이면 USB를 뽑았다 다시 꽂으세요. 원격 로그인(SSH) 환경이라면 <code>sudo usermod -aG dialout $USER</code> 후 로그아웃·로그인하세요.</div></section><section id="s5"><h2><label><input type="checkbox" data-k="5"><span>5. 빌드</span></label></h2><p>약 5분 걸립니다. 다른 작업공간의 환경이 섞이지 않게 깨끗한 환경에서 빌드합니다.</p><div class="code"><button type="button" data-c="c6">복사</button><pre id="c6">cd ~/omx_ws
+env -i HOME=$HOME PATH=/usr/bin:/bin LANG=C.UTF-8 MAKEFLAGS=-j4 bash -c &#x27;
+  source /opt/ros/jazzy/setup.bash
+  colcon build --symlink-install --parallel-workers 2 --continue-on-error&#x27;</pre></div><p class="ok">정상: <code>Summary: 23 packages finished</code> (stderr 경고 표시는 괜찮음)</p><div class="note">메모리가 부족해 중단되면 <code>-j4</code>를 <code>-j2</code>로, <code>--parallel-workers 2</code>를 <code>1</code>로 낮추세요.</div></section><section id="s6"><h2><label><input type="checkbox" data-k="6"><span>6. 리더·팔로워 구분</span></label></h2><p>응답만 확인하는 ping이며 모터를 움직이지 않습니다. 먼저 확인 프로그램을 만듭니다.</p><details><summary>ping_omx.py 만들기 (펼쳐서 복사)</summary><div class="code"><button type="button" data-c="f_ping">복사</button><pre id="f_ping">cat &gt; ~/omx_ws/ping_omx.py &lt;&lt;&#x27;OMX_EOF&#x27;
+# Ping only: no register writes, no torque, no motion.
+import glob
+from dynamixel_sdk import PortHandler, PacketHandler
+pk = PacketHandler(2.0)
+for path in sorted(glob.glob(&#x27;/dev/serial/by-id/*OpenRB-150*&#x27;)):
+    print(&#x27;==&#x27;, path)
+    port = PortHandler(path)
+    try:
+        if not (port.openPort() and port.setBaudRate(1000000)):
+            print(&#x27;  open failed&#x27;); continue
+        found = {}
+        for i in list(range(1, 7)) + list(range(11, 17)):
+            for _ in range(3):
+                model, res, err = pk.ping(port, i)
+                if res == 0:
+                    found[i] = (model, err); break
+        for i, (m, e) in found.items(): print(f&#x27;  ID {i} model {m} error {e}&#x27;)
+        ids = set(found)
+        print(&#x27;  =&gt;&#x27;, &#x27;LEADER&#x27; if ids == set(range(1,7)) else &#x27;FOLLOWER&#x27; if ids == set(range(11,17)) else f&#x27;UNCLEAR {sorted(ids)}&#x27;)
+    except Exception as ex:
+        print(&#x27;  error:&#x27;, ex)
+    finally:
+        try: port.closePort()
+        except Exception: pass
+OMX_EOF</pre></div></details><div class="code"><button type="button" data-c="c8">복사</button><pre id="c8">source /opt/ros/jazzy/setup.bash
+source ~/omx_ws/install/local_setup.bash
+/usr/bin/python3 ~/omx_ws/ping_omx.py</pre></div><table><tr><th></th><th>리더 (OMX-L)</th><th>팔로워 (OMX-F)</th></tr><tr><th>모터 ID</th><td>1~6</td><td>11~16</td></tr>
+<tr><th>보드 시리얼</th><td><code>LEADER_SERIAL</code></td><td><code>FOLLOWER_SERIAL</code></td></tr></table>
+<p class="ok">정상: 한 보드는 <code>=&gt; LEADER</code>, 다른 보드는 <code>=&gt; FOLLOWER</code></p><div class="note"><code>UNCLEAR []</code>는 응답한 모터가 없다는 뜻입니다. 모터 전원을 먼저 확인하세요. <code>ttyACM0/1</code> 번호는 다시 꽂으면 바뀔 수 있어 시리얼이 들어간 경로를 씁니다.</div><h3>내 로봇의 시리얼 넣기</h3><p><b>반드시 필요합니다.</b> 7단계에서 파일을 만든 <b>뒤에</b>, 아래 두 값을 ping 결과의 시리얼로 바꿔 실행하세요.</p><div class="code"><button type="button" data-c="c9">복사</button><pre id="c9">NEW_L=여기에_리더_시리얼
+NEW_F=여기에_팔로워_시리얼
+cd ~/omx_ws/teleop
+sed -i &quot;s/LEADER_SERIAL/$NEW_L/; s/FOLLOWER_SERIAL/$NEW_F/&quot; teleop.launch.py
+sed -i &quot;s/LEADER_PREFIX/${NEW_L:0:8}/; s/FOLLOWER_PREFIX/${NEW_F:0:8}/&quot; start_teleop.sh</pre></div></section><section id="s7"><h2><label><input type="checkbox" data-k="7"><span>7. 원격 조작 파일 만들기</span></label></h2><p>세 파일을 순서대로 펼쳐, 각각 복사해 터미널에 붙여 넣으세요.</p><details><summary>① teleop.launch.py — 리더·팔로워 실행</summary><div class="code"><button type="button" data-c="f_launch">복사</button><pre id="f_launch">cat &gt; ~/omx_ws/teleop/teleop.launch.py &lt;&lt;&#x27;OMX_EOF&#x27;
+import os
+from launch import LaunchDescription
+from launch.actions import GroupAction, IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch_ros.actions import SetRemap
+from ament_index_python.packages import get_package_share_directory
+
+L = &#x27;/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_LEADER_SERIAL-if00&#x27;
+F = &#x27;/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_FOLLOWER_SERIAL-if00&#x27;
+
+def generate_launch_description():
+    mock = os.environ.get(&#x27;OMX_MOCK&#x27;) == &#x27;1&#x27;
+    d = os.path.join(get_package_share_directory(&#x27;open_manipulator_bringup&#x27;), &#x27;launch&#x27;)
+    def inc(f, port, **kw):
+        a = {&#x27;port_name&#x27;: &#x27;/dev/null&#x27; if mock else port, &#x27;use_mock_hardware&#x27;: str(mock).lower(), **kw}
+        return IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(d, f)), launch_arguments=a.items())
+    return LaunchDescription([
+        # Leader output goes to a raw topic; only safe_relay feeds the follower.
+        GroupAction([SetRemap(&#x27;/leader/joint_trajectory&#x27;, &#x27;/leader/raw_joint_trajectory&#x27;),
+                     inc(&#x27;omx_l_leader_ai.launch.py&#x27;, L, ros2_control_type=&#x27;omx_l&#x27;)], scoped=True),
+        # Unscoped: its exit handlers read launch configurations later.
+        inc(&#x27;omx_f_follower_ai.launch.py&#x27;, F, init_position=&#x27;false&#x27;, start_rviz=&#x27;false&#x27;, ros2_control_type=&#x27;omx_f&#x27;),
+    ])
+OMX_EOF</pre></div></details><details><summary>② safe_relay.py — 속도 제한·걸림 감지·집게 보정</summary><div class="code"><button type="button" data-c="f_relay">복사</button><pre id="f_relay">cat &gt; ~/omx_ws/teleop/safe_relay.py &lt;&lt;&#x27;OMX_EOF&#x27;
+&quot;&quot;&quot;Leader -&gt; follower relay: starts paused, ramps slowly to match, limits speed.&quot;&quot;&quot;
+import math, subprocess, sys, threading, time
+import xml.etree.ElementTree as ET
+import rclpy
+from rclpy.node import Node
+from rclpy.signals import SignalHandlerOptions
+from sensor_msgs.msg import JointState
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+from ament_index_python.packages import get_package_share_directory
+
+JOINTS = [&#x27;joint1&#x27;, &#x27;joint2&#x27;, &#x27;joint3&#x27;, &#x27;joint4&#x27;, &#x27;joint5&#x27;, &#x27;gripper_joint_1&#x27;]
+RATE, SYNC_V, TRACK_V, SYNC_EPS, STALE, MARGIN = 100.0, 0.3, 5.0, 0.05, 0.3, 0.03
+TICK = 2 * math.pi / 4096
+MOTOR = {&#x27;joint2&#x27;: ((830-2048)*TICK, (3129-2048)*TICK), &#x27;joint3&#x27;: ((1024-2048)*TICK, (3140-2048)*TICK),
+         &#x27;joint4&#x27;: (-math.pi, math.pi), &#x27;joint5&#x27;: (-math.pi, math.pi)}
+
+# Trigger measured 0.104 (fully pulled) .. 0.70 (released); official closed = 0.
+G_PULLED, G_OPEN, G_CLOSED = 0.11, 0.70, -0.10  # below 0 = squeeze
+def grip(v):
+    return max(G_CLOSED, G_CLOSED + (v - G_PULLED) * (G_OPEN - G_CLOSED) / (G_OPEN - G_PULLED))
+
+def limits():
+    x = get_package_share_directory(&#x27;open_manipulator_description&#x27;) + &#x27;/urdf/omx_f/omx_f.urdf.xacro&#x27;
+    root = ET.fromstring(subprocess.check_output([&#x27;xacro&#x27;, x]))
+    out = {}
+    for j in root.findall(&#x27;joint&#x27;):
+        l = j.find(&#x27;limit&#x27;)
+        if j.get(&#x27;name&#x27;) in JOINTS and l is not None:
+            lo, hi = float(l.get(&#x27;lower&#x27;)), float(l.get(&#x27;upper&#x27;))
+            if j.get(&#x27;name&#x27;) in MOTOR:
+                lo, hi = max(lo, MOTOR[j.get(&#x27;name&#x27;)][0]), min(hi, MOTOR[j.get(&#x27;name&#x27;)][1])
+            out[j.get(&#x27;name&#x27;)] = (lo + MARGIN, hi - MARGIN)
+    assert set(out) == set(JOINTS), &#x27;missing joint limits&#x27;
+    return out
+
+class Relay(Node):
+    def __init__(self):
+        super().__init__(&#x27;omx_safe_relay&#x27;)
+        self.lim = limits()
+        for j in JOINTS: print(f&#x27;  limit {j}: {self.lim[j][0]:.2f} .. {self.lim[j][1]:.2f}&#x27;)
+        self.leader = self.follower = self.cmd = None
+        self.tl = self.tf = 0.0
+        self.lag = 0
+        self.state = &#x27;PAUSED&#x27;
+        self.pub = self.create_publisher(JointTrajectory, &#x27;/leader/joint_trajectory&#x27;, 10)
+        self.create_subscription(JointTrajectory, &#x27;/leader/raw_joint_trajectory&#x27;, self.on_l, 10)
+        self.create_subscription(JointState, &#x27;/joint_states&#x27;, self.on_f, 10)
+        self.create_timer(1 / RATE, self.tick)
+    def grab(self, names, pos):
+        m = dict(zip(names, pos))
+        v = [m.get(j, math.nan) for j in JOINTS]
+        return v if all(math.isfinite(x) for x in v) else None
+    def on_l(self, m):
+        v = self.grab(m.joint_names, m.points[0].positions) if m.points else None
+        if v: self.leader, self.tl = v, time.monotonic()
+    def on_f(self, m):
+        v = self.grab(m.name, m.position)
+        if v: self.follower, self.tf = v, time.monotonic()
+    def fresh(self):
+        n = time.monotonic()
+        return self.leader and self.follower and n - self.tl &lt; STALE and n - self.tf &lt; STALE
+    def pause(self, why):
+        if self.state != &#x27;PAUSED&#x27;:
+            self.state = &#x27;PAUSED&#x27;; print(f&#x27;[일시정지] {why}&#x27;, flush=True)
+    def show(self):
+        if not self.fresh(): print(&#x27;리더/팔로워 데이터 대기 중&#x27;, flush=True); return
+        for j, a, b in zip(JOINTS, self.leader, self.follower):
+            print(f&#x27;  {j:16s} 리더 {math.degrees(a):7.1f}  팔로워 {math.degrees(b):7.1f}  차이 {math.degrees(a-b):7.1f} deg&#x27;, flush=True)
+    def toggle(self):
+        if self.state != &#x27;PAUSED&#x27;: self.pause(&#x27;사용자 요청&#x27;); return
+        if not self.fresh(): print(&#x27;시작 불가: 데이터가 없거나 끊겼습니다&#x27;, flush=True); return
+        n = self.count_publishers(&#x27;/leader/joint_trajectory&#x27;)
+        if n != 1: print(f&#x27;시작 불가: 다른 명령 노드가 있습니다 ({n})&#x27;, flush=True); return
+        self.show(); self.cmd = list(self.follower); self.lag = 0; self.state = &#x27;SYNC&#x27;
+        print(&#x27;[맞추는 중] 팔로워가 리더 자세로 천천히 이동합니다&#x27;, flush=True)
+    def tick(self):
+        if self.state == &#x27;PAUSED&#x27;: return
+        if not self.fresh(): self.pause(&#x27;데이터 끊김&#x27;); return
+        step = (SYNC_V if self.state == &#x27;SYNC&#x27; else TRACK_V) / RATE
+        want = self.leader[:5] + [grip(self.leader[5])]
+        tgt = [min(max(v, self.lim[j][0]), self.lim[j][1]) for j, v in zip(JOINTS, want)]
+        if self.state == &#x27;SYNC&#x27; and all(abs(t - c) &lt; SYNC_EPS for t, c in zip(tgt, self.cmd)):
+            self.state = &#x27;TRACK&#x27;; print(&#x27;[추종 중] 리더를 따라갑니다&#x27;, flush=True)
+        # Fast motion lags briefly; a real jam persists (or is very large).
+        err = max(abs(c - f) for c, f in zip(self.cmd[:5], self.follower[:5]))
+        self.lag = self.lag + 1 if err &gt; 0.6 else 0
+        if err &gt; 1.0 or self.lag &gt; 0.25 * RATE:
+            self.pause(&#x27;팔로워가 명령을 따라가지 못함(걸림/과부하 확인)&#x27;); return
+        self.cmd = [c + min(max(t - c, -step), step) for c, t in zip(self.cmd, tgt)]
+        m = JointTrajectory(); m.joint_names = JOINTS
+        p = JointTrajectoryPoint(); p.positions = self.cmd; m.points = [p]
+        self.pub.publish(m)
+
+def main():
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO); n = Relay()
+    run = threading.Event(); run.set()
+    def loop():
+        while run.is_set() and rclpy.ok(): rclpy.spin_once(n, timeout_sec=0.1)
+    th = threading.Thread(target=loop); th.start()
+    print(&#x27;Enter=시작/일시정지  s=자세 비교  q=종료&#x27;, flush=True)
+    try:
+        for line in sys.stdin:
+            k = line.strip().lower()
+            if k == &#x27;q&#x27;: break
+            n.show() if k == &#x27;s&#x27; else n.toggle()
+    except KeyboardInterrupt: pass
+    finally:
+        n.pause(&#x27;종료&#x27;); run.clear(); th.join(2); n.destroy_node(); rclpy.try_shutdown()
+main()
+OMX_EOF</pre></div></details><details><summary>③ start_teleop.sh — 시작 스크립트</summary><div class="code"><button type="button" data-c="f_start">복사</button><pre id="f_start">cat &gt; ~/omx_ws/teleop/start_teleop.sh &lt;&lt;&#x27;OMX_EOF&#x27;
+#!/bin/bash
+# Real robots by default; OMX_MOCK=1 runs without hardware.
+if [ -z &quot;$OMX_CLEAN&quot; ]; then
+  exec env -i HOME=&quot;$HOME&quot; USER=&quot;$USER&quot; TERM=&quot;$TERM&quot; PATH=/usr/bin:/bin LANG=C.UTF-8 PYTHONUTF8=1 \
+    OMX_CLEAN=1 OMX_MOCK=&quot;$OMX_MOCK&quot; ROS_DOMAIN_ID=&quot;${OMX_DOMAIN:-42}&quot; ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST bash &quot;$0&quot;
+fi
+cd &quot;$HOME/omx_ws&quot;; source /opt/ros/jazzy/setup.bash; source install/local_setup.bash
+if [ &quot;$OMX_MOCK&quot; != 1 ]; then
+  for d in /dev/ttyACM*; do fuser -s &quot;$d&quot; &amp;&amp; { echo &quot;$d 사용 중&quot;; exit 1; }; done
+  out=$(timeout 60 /usr/bin/python3 ping_omx.py)
+  a=$(echo &quot;$out&quot; | grep -A20 LEADER_PREFIX | grep -m1 &#x27;=&gt;&#x27;); b=$(echo &quot;$out&quot; | grep -A20 FOLLOWER_PREFIX | grep -m1 &#x27;=&gt;&#x27;)
+  [[ $a == *LEADER* &amp;&amp; $b == *FOLLOWER* ]] || { echo &quot;$out&quot;; echo &quot;로봇 확인 실패: 전원/USB 확인&quot;; exit 1; }
+fi
+setsid ros2 launch teleop/teleop.launch.py &gt; teleop/launch.log 2&gt;&amp;1 &lt; /dev/null &amp;
+P=$!
+cleanup(){ kill -INT -- -$P 2&gt;/dev/null; for i in {1..50}; do kill -0 -- -$P 2&gt;/dev/null || return; sleep .2; done; kill -TERM -- -$P 2&gt;/dev/null; sleep 1; kill -KILL -- -$P 2&gt;/dev/null; }
+trap cleanup EXIT; trap &#x27;exit 130&#x27; INT TERM
+echo &quot;컨트롤러 시작 중...&quot;
+ok=0; for i in {1..20}; do sleep 1.5; timeout 8 ros2 control list_controllers 2&gt;/dev/null | grep -qE &#x27;arm_controller.* active&#x27; &amp;&amp; timeout 8 ros2 control list_controllers -c /leader/controller_manager 2&gt;/dev/null | grep -qE &#x27;command_broadcaster.* active&#x27; &amp;&amp; { ok=1; break; }; kill -0 $P || break; done
+[ $ok = 1 ] || { echo &quot;시작 실패:&quot;; tail -20 teleop/launch.log; exit 1; }
+/usr/bin/python3 teleop/safe_relay.py
+OMX_EOF
+chmod +x ~/omx_ws/teleop/start_teleop.sh</pre></div></details><div class="code"><button type="button" data-c="c13">복사</button><pre id="c13">ls -l ~/omx_ws/teleop</pre></div><div class="warn">공식 <code>omx_ai.launch.py</code>는 시작할 때 팔로워를 자동으로 움직이고 리더 값을 속도 제한 없이 전달합니다. 이 구성에서는 실행하지 마세요.</div></section><section id="s8"><h2><label><input type="checkbox" data-k="8"><span>8. 로봇 없이 시험 (권장)</span></label></h2><p>모의 하드웨어로 실행해 설치를 확인합니다. 실제 로봇과 통신하지 않습니다.</p><div class="code"><button type="button" data-c="c14">복사</button><pre id="c14">OMX_MOCK=1 OMX_DOMAIN=88 ~/omx_ws/teleop/start_teleop.sh</pre></div><p class="ok">정상: <code>Enter=시작/일시정지 …</code>가 나오고, Enter를 누르면 <code>[맞추는 중]</code> → <code>[추종 중]</code>. <code>q</code>+Enter로 종료.</p><div class="note">모의 리더는 움직이지 않으므로 실제 추종, 관절 방향, 영점은 확인할 수 없습니다.</div></section><section id="s9"><h2><label><input type="checkbox" data-k="9"><span>9. 실제 로봇 실행</span></label></h2><div class="warn"><b>실행하는 순간 모터가 켜지고, 종료하면 토크가 풀려 팔이 떨어질 수 있습니다.</b> 팔로워 주변을 비우고 손으로 받친 뒤, 전원을 바로 끌 수 있게 준비하세요. 일시정지는 비상정지가 아닙니다.</div><ol><li>두 팔을 <b>비슷한 자세</b>로 둡니다.</li><li>새 터미널에서 실행합니다.<div class="code"><button type="button" data-c="c15">복사</button><pre id="c15">~/omx_ws/teleop/start_teleop.sh</pre></div></li><li><code>s</code>+Enter로 각도가 실제 자세와 맞는지 봅니다. 다르면 <code>q</code>로 종료하세요. (집게는 보정 전 값이라 차이가 보여도 됩니다.)</li>
+<li>Enter를 누르고 <b>리더를 가만히 잡고</b> 기다립니다.</li><li><code>[추종 중]</code>이 나오면 리더를 조금씩 천천히 움직입니다. 방향이 반대면 Enter로 일시정지하고, 위험하면 전원을 끄세요.</li></ol>
+<table><tr><th>키</th><th>동작</th></tr><tr><td>Enter</td><td>시작 / 일시정지(자세 유지)</td></tr><tr><td>s + Enter</td><td>각도 비교</td></tr><tr><td>q + Enter, Ctrl+C</td><td>종료 (팔로워를 받친 상태에서)</td></tr></table></section><section id="s10"><h2><label><input type="checkbox" data-k="10"><span>10. 속도·집게 조정</span></label></h2><p><code>~/omx_ws/teleop/safe_relay.py</code>를 고친 뒤 <b>프로그램을 재시작</b>해야 적용됩니다.</p>
+<div class="scroll"><table><tr><th>이름</th><th>현재 값</th><th>의미</th></tr><tr><td><code>TRACK_V</code></td><td>5.0 rad/s (약 286°/s)</td><td>추종 최대 속도. 느리게 하려면 2.0</td></tr>
+<tr><td><code>SYNC_V</code></td><td>0.3 rad/s (약 17°/s)</td><td>시작할 때 자세를 맞추는 속도</td></tr><tr><td><code>G_PULLED</code></td><td>0.11</td><td>방아쇠를 끝까지 당긴 리더 값(측정 0.104보다 조금 크게)</td></tr>
+<tr><td><code>G_OPEN</code></td><td>0.70</td><td>방아쇠를 놓은 리더 값</td></tr><tr><td><code>G_CLOSED</code></td><td>-0.10</td><td>집게 닫힘 목표. 음수로 갈수록 꽉 닫힘, 0.0은 약하게</td></tr></table></div><div class="code"><button type="button" data-c="c16">복사</button><pre id="c16">nano ~/omx_ws/teleop/safe_relay.py
+python3 -m py_compile ~/omx_ws/teleop/safe_relay.py &amp;&amp; echo &#x27;문법 OK&#x27;</pre></div><div class="warn">집게 값은 <b>0.02씩</b> 바꾸고 10초 넘게 꽉 쥐지 마세요. 모터가 뜨겁거나 계속 윙윙거리면 방아쇠를 놓으세요. 집게와 1번 관절은 사실상 각도 제한이 없고, 집게는 걸림 감지도 없습니다.</div></section><section id="s11"><h2><label><input type="checkbox" data-k="11"><span>11. 문제 해결</span></label></h2><div class="scroll"><table><tr><th>증상</th><th>확인할 것</th></tr>
+<tr><td><code>Permission denied</code></td><td>4단계 다시 실행, USB 다시 꽂기</td></tr><tr><td><code>/dev/ttyACM… 사용 중</code></td><td>이미 실행 중인 원격 조작을 <code>q</code>로 종료</td></tr>
+<tr><td><code>로봇 확인 실패</code></td><td>두 로봇의 전원·USB, 시리얼(6단계)</td></tr><tr><td><code>시작 실패</code></td><td><code>~/omx_ws/teleop/launch.log</code> 확인</td></tr>
+<tr><td><code>[일시정지] 데이터 끊김</code></td><td>케이블·전원 확인 후 Enter</td></tr><tr><td><code>[일시정지] … 따라가지 못함</code></td><td>걸린 것을 치우고 <code>s</code>로 확인 후 Enter</td></tr>
+<tr><td>집게 모터가 멈춤</td><td>과부하 보호일 수 있음. 팔을 받치고 종료 → 전원 껐다 켜기</td></tr><tr><td>추종 중 로봇이 버벅임</td><td>추종 중 <code>get_dxl_data</code> 서비스를 호출하지 않기(제어 주기가 밀림)</td></tr></table></div></section></main><script>document.querySelectorAll('[data-c]').forEach(function(b){b.onclick=function(){var t=document.getElementById(b.dataset.c).textContent+'\n';
+function ok(){b.textContent='복사됨';setTimeout(function(){b.textContent='복사'},1500)}
+function old(){var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();var r=document.execCommand('copy');a.remove();r?ok():(b.textContent='직접 선택해 복사')}
+if(navigator.clipboard)navigator.clipboard.writeText(t).then(ok,old);else old()}});
+document.querySelectorAll('[data-k]').forEach(function(c){var k='omx'+c.dataset.k,s=c.closest('section');try{c.checked=localStorage.getItem(k)==='1'}catch(e){}
+function u(){s.classList.toggle('done',c.checked)}u();c.onchange=function(){u();try{localStorage.setItem(k,c.checked?'1':'0')}catch(e){}}});</script></body></html>

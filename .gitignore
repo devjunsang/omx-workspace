@@ -1,0 +1,9 @@
+config.env
+*.log
+__pycache__/
+*.pyc
+build/
+install/
+log/
+*.stp
+*.step
