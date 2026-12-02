@@ -13,6 +13,7 @@ from urllib.request import urlopen
 
 import rclpy
 from sensor_msgs.msg import JointState
+from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
 
 monitor = Path(__file__).with_name("monitor.py")
@@ -45,6 +46,11 @@ with tempfile.TemporaryDirectory() as directory:
             raise AssertionError("HTTP startup")
         with urlopen(f"http://127.0.0.1:{port}/") as response:
             assert b"OMX" in response.read()
+        try:
+            with connect(f"ws://127.0.0.1:{port}/ws/telemetry", origin="https://example.invalid"):
+                raise AssertionError("Cross-origin browser WebSocket was accepted")
+        except InvalidStatus as error:
+            assert error.response.status_code == 403
         with connect(f"ws://127.0.0.1:{port}/ws/telemetry") as socket:
             for _ in range(24):
                 stamp = node.get_clock().now().to_msg()

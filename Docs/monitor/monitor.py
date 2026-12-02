@@ -10,6 +10,7 @@ import time
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import qos_profile_sensor_data
@@ -114,6 +115,7 @@ class Monitor:
 
 def create_app(monitor):
     app = FastAPI(openapi_url=None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
     @app.get("/")
     def page():
@@ -128,6 +130,11 @@ def create_app(monitor):
 
     @app.websocket("/ws/telemetry")
     async def telemetry(socket: WebSocket):
+        origin = socket.headers.get("origin")
+        host = socket.headers.get("host")
+        if origin is not None and origin != f"http://{host}":
+            await socket.close(code=1008)
+            return
         await socket.accept()
         try:
             while True:
