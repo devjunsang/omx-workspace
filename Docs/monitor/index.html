@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OMX 관절 모니터</title>
+<style>
+:root{color-scheme:dark;background:#111820;color:#edf2f8;font:16px/1.55 system-ui,sans-serif}
+body{max-width:64rem;margin:0 auto;padding:2rem 1rem}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:1rem}
+section{background:#1a2530;border:1px solid #314256;border-radius:.7rem;padding:1rem;margin:1rem 0;overflow:auto}
+h1,h2,p{margin:.2rem 0 .7rem} table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:.45rem .6rem;border-bottom:1px solid #314256;white-space:nowrap}
+small{color:#aebfd2}.online{color:#84e4bd}.warning{color:#ffd19a}
+</style>
+<header><h1>OMX 관절 모니터</h1><p id="connection" role="status">서버 연결 중</p></header>
+<p id="recording">기록 상태 확인 중</p>
+<main id="sources"></main>
+<script>
+const connection = document.getElementById("connection");
+const recording = document.getElementById("recording");
+const sources = document.getElementById("sources");
+const labels = {leader:"Leader", follower:"Follower"};
+const states = {waiting:"데이터 대기", receiving:"수신 중", stale:"수신 중단"};
+const invalid = {missing:"미제공", invalid_length:"배열 길이 오류", nonfinite:"유효하지 않음"};
+const panels = {};
+for (const [key, label] of Object.entries(labels)) {
+  const section = document.createElement("section");
+  const heading = document.createElement("h2");
+  heading.textContent = label;
+  const status = document.createElement("p");
+  const table = document.createElement("table");
+  table.innerHTML = "<thead><tr><th>관절</th><th>위치 (rad)</th><th>속도 (rad/s)</th><th>Effort (N·m)</th></tr></thead><tbody></tbody>";
+  section.append(heading, status, table);
+  sources.append(section);
+  panels[key] = {status, body:table.tBodies[0]};
+}
+function render(data) {
+  recording.textContent = data.recording_error ? "CSV 기록 오류" : data.recording ? "CSV 기록 중" : "CSV 기록 꺼짐";
+  for (const [key, source] of Object.entries(data.sources)) {
+    const panel = panels[key];
+    if (!panel) continue;
+    panel.status.textContent = states[source.state] + (source.age_ms === null ? "" : ` · 마지막 수신 ${source.age_ms} ms 전`);
+    if (source.invalid_messages) panel.status.textContent += ` · 잘못된 메시지 ${source.invalid_messages}건`;
+    panel.status.className = source.state === "receiving" ? "online" : "warning";
+    panel.body.replaceChildren();
+    for (const sample of source.samples) {
+      const row = panel.body.insertRow();
+      row.insertCell().textContent = sample.joint;
+      for (const field of ["position", "velocity", "effort"]) {
+        const state = sample[`${field}_validity`];
+        row.insertCell().textContent = state === "valid" ? sample[field].toFixed(4) : (invalid[state] || "—");
+      }
+    }
+  }
+}
+function connect() {
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(`${protocol}//${location.host}/ws/telemetry`);
+  socket.onopen = () => { connection.textContent = "서버 연결됨"; connection.className = "online"; };
+  socket.onmessage = event => render(JSON.parse(event.data));
+  socket.onclose = () => {
+    connection.textContent = "서버 연결 끊김 · 재연결 중";
+    connection.className = "warning";
+    recording.textContent = "기록 상태 확인 불가";
+    for (const {status, body} of Object.values(panels)) {
+      status.textContent = "연결 중단";
+      status.className = "warning";
+      body.replaceChildren();
+    }
+    setTimeout(connect, 1000);
+  };
+}
+connect();
+</script>
+</html>
