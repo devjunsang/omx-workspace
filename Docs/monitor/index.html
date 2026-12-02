@@ -10,11 +10,22 @@ header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-be
 section{background:#1a2530;border:1px solid #314256;border-radius:.7rem;padding:1rem;margin:1rem 0;overflow:auto}
 h1,h2,p{margin:.2rem 0 .7rem} table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:.45rem .6rem;border-bottom:1px solid #314256;white-space:nowrap}
-small{color:#aebfd2}.online{color:#84e4bd}.warning{color:#ffd19a}
+small{color:#aebfd2} canvas{display:block;width:100%;height:13rem;margin-top:.75rem} select{font:inherit;margin-right:1rem}.online{color:#84e4bd}.warning{color:#ffd19a}
 </style>
 <header><h1>OMX 관절 모니터</h1><p id="connection" role="status">서버 연결 중</p></header>
 <p id="recording">기록 상태 확인 중</p>
 <main id="sources"></main>
+<section>
+  <h2>최근 30초</h2>
+  <label>관절 <select id="joint"></select></label>
+  <label>항목 <select id="field">
+    <option value="position">위치 (rad)</option>
+    <option value="velocity">속도 (rad/s)</option>
+    <option value="effort">Effort (N·m)</option>
+  </select></label>
+  <p><small><span style="color:#84e4bd">●</span> Leader　<span style="color:#8fb9ff">●</span> Follower</small></p>
+  <canvas id="plot" role="img" aria-label="선택한 관절의 수신 시각 기준 최근 30초 그래프"></canvas>
+</section>
 <script>
 const connection = document.getElementById("connection");
 const recording = document.getElementById("recording");
@@ -34,11 +45,84 @@ for (const [key, label] of Object.entries(labels)) {
   sources.append(section);
   panels[key] = {status, body:table.tBodies[0]};
 }
+const jointSelect = document.getElementById("joint");
+const fieldSelect = document.getElementById("field");
+const plot = document.getElementById("plot");
+const context = plot.getContext("2d");
+const history = {leader:new Map(), follower:new Map()};
+const colors = {leader:"#84e4bd", follower:"#8fb9ff"};
+const windowSeconds = 30;
+const maxSamples = 240;
+function addHistory(key, source) {
+  if (source.state !== "receiving") return;
+  for (const sample of source.samples) {
+    if (![...jointSelect.options].some(option => option.value === sample.joint)) {
+      jointSelect.add(new Option(sample.joint, sample.joint));
+    }
+    const records = history[key].get(sample.joint) || [];
+    if (records.at(-1)?.received_utc_ns === sample.received_utc_ns) continue;
+    records.push(sample);
+    if (records.length > maxSamples) records.shift();
+    history[key].set(sample.joint, records);
+  }
+}
+function draw() {
+  const ratio = window.devicePixelRatio || 1;
+  const width = plot.clientWidth, height = plot.clientHeight;
+  if (width < 120 || height < 80) return;
+  plot.width = Math.round(width * ratio);
+  plot.height = Math.round(height * ratio);
+  context.scale(ratio, ratio);
+  context.font = "12px system-ui";
+  const field = fieldSelect.value;
+  const recent = Date.now() / 1000;
+  const points = Object.fromEntries(Object.entries(history).map(([key, joints]) => [
+    key, (joints.get(jointSelect.value) || []).map(sample => ({
+      age:recent - sample.received_utc_ns / 1e9, value:sample[field],
+    })).filter(point => point.age >= -1 && point.age <= windowSeconds),
+  ]));
+  const values = Object.values(points).flat().map(point => point.value).filter(Number.isFinite);
+  context.fillStyle = "#aebfd2";
+  if (!values.length) {
+    context.fillText("선택한 항목의 유효한 데이터가 없습니다.", 8, 24);
+    return;
+  }
+  const minimum = Math.min(...values), maximum = Math.max(...values);
+  const padding = Math.max((maximum - minimum) * 0.1, 0.001);
+  const low = minimum - padding, high = maximum + padding;
+  const left = 58, top = 16, right = width - 15, bottom = height - 28;
+  context.strokeStyle = "#314256";
+  context.strokeRect(left, top, right-left, bottom-top);
+  context.fillText(high.toPrecision(3), 2, top + 4);
+  context.fillText(low.toPrecision(3), 2, bottom);
+  context.fillText("-30초", left, height - 7);
+  context.fillText("현재", right - 28, height - 7);
+  for (const [key, series] of Object.entries(points)) {
+    context.strokeStyle = colors[key];
+    context.fillStyle = colors[key];
+    context.beginPath();
+    let last = null;
+    for (const point of series) {
+      if (!Number.isFinite(point.value)) { last = null; continue; }
+      const x = right - Math.max(0, point.age) / windowSeconds * (right-left);
+      const y = bottom - (point.value-low) / (high-low) * (bottom-top);
+      if (last === null || last - point.age > 0.5) context.moveTo(x, y);
+      else context.lineTo(x, y);
+      context.fillRect(x-1, y-1, 2, 2);
+      last = point.age;
+    }
+    context.stroke();
+  }
+}
+jointSelect.addEventListener("change", draw);
+fieldSelect.addEventListener("change", draw);
+new ResizeObserver(draw).observe(plot);
 function render(data) {
   recording.textContent = data.recording_error ? "CSV 기록 오류" : data.recording ? "CSV 기록 중" : "CSV 기록 꺼짐";
   for (const [key, source] of Object.entries(data.sources)) {
     const panel = panels[key];
     if (!panel) continue;
+    addHistory(key, source);
     panel.status.textContent = states[source.state] + (source.age_ms === null ? "" : ` · 마지막 수신 ${source.age_ms} ms 전`);
     if (source.invalid_messages) panel.status.textContent += ` · 잘못된 메시지 ${source.invalid_messages}건`;
     panel.status.className = source.state === "receiving" ? "online" : "warning";
@@ -52,6 +136,7 @@ function render(data) {
       }
     }
   }
+  draw();
 }
 function connect() {
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
