@@ -31,3 +31,17 @@ teleop/start_teleop.sh             # 모터가 켜집니다
 - `setup/install_system.sh`는 apt-get update와 패키지 설치, udev 규칙 추가를 수행합니다.
 
 ROBOTIS 소스는 포함하지 않으며 `get_sources.sh`가 공식 저장소에서 받습니다. 공식 제품 저장소가 아닙니다.
+
+## MoveIt 2 Mock 검증
+
+빌드한 OMX 작업공간에 공식 `open_manipulator_moveit_config` 패키지가 있을 때 실행합니다.
+
+```bash
+OMX_WS="$HOME/omx_ws" Docs/moveit/check_mock.sh
+```
+
+별도 overlay에 MoveIt 설정을 빌드했다면 `OMX_MOVEIT_OVERLAY`에 해당 작업공간을 지정합니다.
+스크립트는 로컬 ROS 도메인 178에서 RViz 없이 Mock Follower를 시작합니다.
+관절과 TCP 위치 계획, FK·IK, 분리 실행, 장애물 충돌 판정을 확인합니다.
+`--check-cancel`은 Mock 실행 취소 재현용입니다. 현재까지 별도 시험에서는
+`ExecuteTrajectory`가 취소 요청 후에도 궤적을 완료했습니다.
