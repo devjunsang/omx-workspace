@@ -18,3 +18,28 @@ OMX_DOMAIN=42 ./start_monitor.sh --record-dir "$HOME/omx-data/raw/telemetry"
 FastAPI 0.115.12(MIT)는 HTTP/WebSocket 앱, Uvicorn 0.34.2(BSD-3-Clause)는 로컬 ASGI 서버, websockets 15.0.1(BSD-3-Clause)는 WebSocket 전송에 사용합니다. Python 표준 라이브러리로 HTTP 서버를 직접 구성하는 대안도 있지만 WebSocket 구현과 검증을 별도로 유지해야 합니다. 설치 범위는 위 가상환경입니다. 배포 전에 의존성 보안·호환성 검토가 필요합니다.
 
 격리된 로컬 ROS 도메인 179에서 모의 관절 발행, HTTP, WebSocket 재연결, 수신 중단, 유효성, CSV를 한 번에 확인하려면 ROS Jazzy 환경을 불러온 뒤 `.venv/bin/python check_mock.py`를 실행합니다.
+
+## 장비 없이 MoveIt과 전체 화면 보기
+
+기존 OMX ROS 작업공간과 공식 MoveIt 설정이 빌드되어 있어야 합니다. 별도 overlay를 사용한다면 `OMX_MOVEIT_OVERLAY`도 지정합니다. 모의 카메라 생성에는 Ubuntu 패키지 `python3-opencv`가 필요합니다. 이 PC의 OpenCV 4.6.0(Apache-2.0)과 패키지가 사용하는 NumPy로 확인했습니다. OpenCV는 팀의 USB 카메라 도구에도 쓰이며, V4L2 또는 FFmpeg를 직접 사용하는 대안에는 별도의 JPEG 처리와 재연결 구현이 필요합니다. 카메라를 사용하지 않는 기존 상태 화면에서는 OpenCV를 불러오지 않습니다.
+
+```bash
+OMX_WS="$HOME/omx_ws" ./start_demo.sh
+```
+
+브라우저에서 `http://127.0.0.1:8765`를 엽니다. 데모는 사용 중인 로컬 ROS 도메인 178을 감지하면 중단합니다. 정상 실행 시 공식 Mock Follower와 RViz 없는 MoveIt을 띄우며, 브라우저에는 Mock 관절 피드백과 두 가지 **MOCK_ONLY** JPEG가 표시됩니다. Mock 영상은 프레임 표시 시험용이며 물리 시뮬레이션과 동기화되지 않습니다. Leader를 따로 기동하지 않으므로 Leader 데이터 대기 표시는 정상입니다.
+
+MoveIt 배지는 기존 표준 `/query_planner_interface` 서비스의 실제 응답 유무를 표시합니다. 관절값은 기존 JointState에서 옵니다. 양쪽과 비교용 카메라를 독립적으로 검증할 수 있으며, 이 UI에는 이동 명령 기능이 없습니다.
+
+## USB 정면·탑뷰 지정
+
+실물 상태 화면은 `Docs/config.env` 또는 실행 환경의 기존 `OMX_CAMERAS` 설정을 읽습니다. 물리 위치를 확인한 뒤 명칭을 `front`와 `top`으로 지정합니다. 기존 별도 카메라 프로그램은 실행을 종료해 동일 장치 중복 점유를 피합니다.
+
+```bash
+OMX_CAMERAS='front=/dev/v4l/by-id/<정면 장치>;top=/dev/v4l/by-id/<탑뷰 장치>' \
+OMX_DOMAIN=173 ./start_monitor.sh
+```
+
+이름은 대소문자를 구별하지 않습니다. 경로나 장치가 미확정이면 해당 카메라는 신호 없음으로 표시됩니다. 화면은 루프백 주소에만 제공되며 이미지는 파일로 저장하지 않습니다. 기존 `GET /api/status`와 `/ws/telemetry`에 실행 모드(`mode`)와 MoveIt 상태(`moveit`)를 추가합니다. `GET /api/cameras/front`와 `/api/cameras/top`은 최신 JPEG를 반환하며, 유효한 프레임이 없으면 503입니다. 기존 CSV 필드와 스키마 버전은 동일합니다.
+
+데모를 실행한 상태에서 다른 터미널로 `.venv/bin/python check_demo.py`를 실행하면 HTTP 화면, MoveIt 서비스 응답, Follower의 5개 관절 위치, 서로 다른 JPEG 두 장을 재검증할 수 있습니다. 데모와 모니터의 기본 포트는 8765입니다. 다른 포트를 사용했다면 양쪽에 동일한 `--port`를 지정합니다.

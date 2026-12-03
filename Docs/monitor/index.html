@@ -4,39 +4,105 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OMX 관절 모니터</title>
 <style>
-:root{color-scheme:dark;background:#111820;color:#edf2f8;font:16px/1.55 system-ui,sans-serif}
-body{max-width:64rem;margin:0 auto;padding:2rem 1rem}
-header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:1rem}
-section{background:#1a2530;border:1px solid #314256;border-radius:.7rem;padding:1rem;margin:1rem 0;overflow:auto}
-h1,h2,p{margin:.2rem 0 .7rem} table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
-th,td{text-align:left;padding:.45rem .6rem;border-bottom:1px solid #314256;white-space:nowrap}
-small{color:#aebfd2} canvas{display:block;width:100%;height:13rem;margin-top:.75rem} select{font:inherit;margin-right:1rem}.online{color:#84e4bd}.warning{color:#ffd19a}
+:root{color-scheme:dark;background:#0a111a;color:#e4edf6;font:15px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0}main,.topbar{max-width:90rem;margin:auto;padding-inline:clamp(1rem,4vw,3.5rem)}
+header{border-bottom:1px solid #27384a;background:#0d1723}.topbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.8rem;padding-block:1.1rem}
+h1,h2,h3,p,figure{margin:0}h1{font-size:1.35rem;letter-spacing:-.04em}.brand{display:flex;gap:.75rem;align-items:center}.mark{background:#65c9eb;color:#102032;font-weight:800;border-radius:.55rem;padding:.35rem .5rem;font-size:.83rem;letter-spacing:.04em}
+.statusline{display:flex;gap:.45rem;flex-wrap:wrap}.statusline span,.badge{background:#172536;border:1px solid #314357;border-radius:999px;padding:.25rem .65rem;font-size:.8rem}
+main{padding-top:1.5rem;padding-bottom:3rem}.section-title{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem}h2{font-size:1.15rem;font-weight:700}h3{font-size:1rem}.meta,small{color:#99afc4;font-size:.82rem}
+.cameras,.joint-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem}.card,.plot-section{background:#111c29;border:1px solid #28394d;border-radius:.8rem;overflow:hidden}
+.camera-head{display:flex;justify-content:space-between;align-items:center;gap:.4rem;padding:.65rem .9rem}.feed{position:relative;background:#0b1420;aspect-ratio:16/9;display:grid;place-items:center;overflow:hidden}.feed img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}.feed img[hidden]{display:none}.feed[aria-busy=true] .camera-note{opacity:.72}.camera-note{color:#9bb1c8;text-align:center;padding:1rem}.camera-note[hidden]{display:none}
+.telemetry,.plot-section{margin-top:1.3rem}.joint-grid>section{padding:.85rem;overflow:auto}.joint-grid>section>p{margin:.25rem 0 .55rem;font-size:.85rem}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{text-align:left;padding:.42rem .5rem;border-bottom:1px solid #28394d}th{color:#99afc4;font-size:.78rem;font-weight:600}td:first-child{font-weight:650}tr:last-child td{border-bottom:0}
+.online{color:#8ce4bd}.warning{color:#f4ce96}.muted{color:#99afc4}.plot-section{padding:1rem}canvas{display:block;width:100%;height:13rem;margin-top:.75rem}select{font:inherit;background:#172536;color:inherit;border:1px solid #314357;padding:.25rem .45rem;border-radius:.35rem;margin:0 .6rem .45rem .2rem}.controls{display:flex;flex-wrap:wrap;align-items:baseline;gap:.4rem}
+@media(max-width:700px){
+  .joint-grid{grid-template-columns:1fr}.feed{aspect-ratio:4/3}.camera-head{padding:.5rem}
+  .camera-head h3{font-size:.85rem}.camera-head .badge{padding:.14rem .36rem;font-size:.68rem}
+  .joint-grid>section{padding:.65rem}table{table-layout:fixed;white-space:normal}
+  th,td{padding:.35rem .2rem;overflow-wrap:anywhere}th:first-child{width:35%}
+  th{font-size:.7rem}td{font-size:.77rem}
+}
+@media(max-width:255px){.cameras{grid-template-columns:1fr}}
 </style>
-<header><h1>OMX 관절 모니터</h1><p id="connection" role="status">서버 연결 중</p></header>
-<p id="recording">기록 상태 확인 중</p>
-<main id="sources"></main>
-<section>
-  <h2>최근 30초</h2>
-  <label>관절 <select id="joint"></select></label>
-  <label>항목 <select id="field">
-    <option value="position">위치 (rad)</option>
-    <option value="velocity">속도 (rad/s)</option>
-    <option value="effort">Effort (N·m)</option>
-  </select></label>
-  <p><small><span style="color:#84e4bd">●</span> Leader　<span style="color:#8fb9ff">●</span> Follower</small></p>
-  <canvas id="plot" role="img" aria-label="선택한 관절의 수신 시각 기준 최근 30초 그래프"></canvas>
-</section>
+<header>
+  <div class="topbar">
+    <div class="brand"><b class="mark" aria-hidden="true">OMX</b><h1>OMX 모니터</h1></div>
+    <div class="statusline" aria-live="polite"><span id="mode">모드 확인 중</span><span id="moveit">MoveIt 확인 중</span><span id="connection">서버 연결 중</span></div>
+  </div>
+</header>
+<main>
+  <section aria-labelledby="camera-heading">
+    <div class="section-title"><h2 id="camera-heading">카메라</h2><p class="meta" id="camera-mode">정면과 탑뷰</p></div>
+    <div class="cameras">
+      <figure class="card" data-view="front"><figcaption class="camera-head"><h3>정면</h3><span class="badge muted">대기</span></figcaption><div class="feed"><img alt="정면 카메라 영상" hidden><p class="camera-note">프레임 대기 중</p></div></figure>
+      <figure class="card" data-view="top"><figcaption class="camera-head"><h3>탑뷰</h3><span class="badge muted">대기</span></figcaption><div class="feed"><img alt="탑뷰 카메라 영상" hidden><p class="camera-note">프레임 대기 중</p></div></figure>
+    </div>
+  </section>
+  <section class="telemetry" aria-labelledby="joint-heading">
+    <div class="section-title"><h2 id="joint-heading">실시간 관절 상태</h2><p id="recording" class="meta">기록 상태 확인 중</p></div>
+    <div id="sources" class="joint-grid"></div>
+  </section>
+  <section class="plot-section">
+    <div class="section-title"><h2>최근 30초</h2><small><span style="color:#84e4bd">●</span> Leader　<span style="color:#8fb9ff">●</span> Follower</small></div>
+    <div class="controls">
+      <label>관절 <select id="joint"></select></label>
+      <label>항목 <select id="field">
+        <option value="position">위치 (rad)</option>
+        <option value="velocity">속도 (rad/s)</option>
+        <option value="effort">Effort (N·m)</option>
+      </select></label>
+    </div>
+    <canvas id="plot" role="img" aria-label="선택한 관절의 수신 시각 기준 최근 30초 그래프"></canvas>
+  </section>
+</main>
 <script>
 const connection = document.getElementById("connection");
 const recording = document.getElementById("recording");
+const mode = document.getElementById("mode");
+const moveit = document.getElementById("moveit");
+const cameraMode = document.getElementById("camera-mode");
+let mockMode = false;
+const cameraPanels = [...document.querySelectorAll("[data-view]")].map(panel => ({
+  view: panel.dataset.view, image: panel.querySelector("img"),
+  note: panel.querySelector(".camera-note"), badge: panel.querySelector(".badge"), url: null,
+}));
+async function refreshCamera(camera) {
+  let next = 200;
+  try {
+    const response = await fetch(`/api/cameras/${camera.view}`, {cache:"no-store", signal:AbortSignal.timeout(1500)});
+    if (!response.ok) throw new Error(`Camera ${response.status}`);
+    const url = URL.createObjectURL(await response.blob());
+    camera.image.src = url;
+    camera.image.hidden = false;
+    camera.note.hidden = true;
+    if (camera.url) URL.revokeObjectURL(camera.url);
+    camera.url = url;
+    camera.badge.textContent = mockMode ? "모의 영상" : "수신 중";
+    camera.badge.className = "badge online";
+  } catch {
+    if (camera.url) URL.revokeObjectURL(camera.url);
+    camera.url = null;
+    camera.image.removeAttribute("src");
+    camera.image.hidden = true;
+    camera.note.hidden = false;
+    camera.note.textContent = "영상 없음 · 카메라 연결과 설정 확인";
+    camera.badge.textContent = "신호 없음";
+    camera.badge.className = "badge warning";
+    next = 1000;
+  } finally {
+    setTimeout(() => refreshCamera(camera), next);
+  }
+}
+for (const camera of cameraPanels) refreshCamera(camera);
 const sources = document.getElementById("sources");
-const labels = {leader:"Leader", follower:"Follower"};
+const labels = {follower:"Follower", leader:"Leader"};
 const states = {waiting:"데이터 대기", receiving:"수신 중", stale:"수신 중단"};
 const invalid = {missing:"미제공", invalid_length:"배열 길이 오류", nonfinite:"유효하지 않음"};
 const panels = {};
 for (const [key, label] of Object.entries(labels)) {
   const section = document.createElement("section");
-  const heading = document.createElement("h2");
+  section.classList.add("card");
+  const heading = document.createElement("h3");
   heading.textContent = label;
   const status = document.createElement("p");
   const table = document.createElement("table");
@@ -72,7 +138,7 @@ function draw() {
   if (width < 120 || height < 80) return;
   plot.width = Math.round(width * ratio);
   plot.height = Math.round(height * ratio);
-  context.scale(ratio, ratio);
+  context.setTransform(ratio,0,0,ratio,0,0);
   context.font = "12px system-ui";
   const field = fieldSelect.value;
   const recent = Date.now() / 1000;
@@ -118,6 +184,16 @@ jointSelect.addEventListener("change", draw);
 fieldSelect.addEventListener("change", draw);
 new ResizeObserver(draw).observe(plot);
 function render(data) {
+  mockMode = data.mode === "mock";
+  mode.textContent = mockMode ? "MOCK · 실물 미연결" : "실물 상태 모니터";
+  mode.className = mockMode ? "warning" : "muted";
+  cameraMode.textContent = mockMode ? "모의 영상 · 카메라 경로 테스트" : "정면과 탑뷰";
+  const ready = data.moveit.state === "ready";
+  const planner = data.moveit.planners.join(" / ");
+  moveit.textContent = ready ? (planner ? `MoveIt 응답 · ${planner}` : "MoveIt 응답")
+    : data.moveit.state === "stale" ? "MoveIt 응답 중단" : "MoveIt 연결 대기";
+  moveit.title = data.moveit.service;
+  moveit.className = ready ? "online" : "warning";
   recording.textContent = data.recording_error ? "CSV 기록 오류" : data.recording ? "CSV 기록 중" : "CSV 기록 꺼짐";
   for (const [key, source] of Object.entries(data.sources)) {
     const panel = panels[key];
@@ -147,6 +223,8 @@ function connect() {
     connection.textContent = "서버 연결 끊김 · 재연결 중";
     connection.className = "warning";
     recording.textContent = "기록 상태 확인 불가";
+    moveit.textContent = "MoveIt 상태 확인 불가";
+    moveit.className = "warning";
     for (const {status, body} of Object.values(panels)) {
       status.textContent = "연결 중단";
       status.className = "warning";

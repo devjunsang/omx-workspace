@@ -4,21 +4,27 @@ import asyncio
 import csv
 from datetime import datetime, timezone
 import math
+import os
 from pathlib import Path
 from threading import Lock, Thread
 import time
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
+from moveit_msgs.srv import QueryPlannerInterfaces
 from sensor_msgs.msg import JointState
 import uvicorn
 
+from cameras import Cameras, VIEWS
 
+
+MOVEIT_SERVICE = "/query_planner_interface"
+MOVEIT_TIMEOUT = 2.0
 TOPICS = {"leader": "/leader/joint_states", "follower": "/joint_states"}
 FIELDS = ("position", "velocity", "effort")
 CSV_FIELDS = (
@@ -67,10 +73,12 @@ def open_recording(directory):
 
 
 class Monitor:
-    def __init__(self, recording, stale_seconds):
+    def __init__(self, recording, stale_seconds, mode):
         self.lock = Lock()
         self.stale_seconds = stale_seconds
         self.latest = {}
+        self.mode = mode
+        self.moveit_response = None
         self.recording = recording
         self.writer = csv.DictWriter(recording, CSV_FIELDS, lineterminator="\n") if recording else None
         self.recording_error = False
@@ -93,6 +101,12 @@ class Monitor:
                     self.recording_error = True
                     self.writer = None
 
+    def receive_moveit(self, response):
+        with self.lock:
+            self.moveit_response = time.monotonic(), sorted(
+                {item.name for item in response.planner_interfaces if item.name}
+            )
+
     def snapshot(self):
         with self.lock:
             now = time.monotonic()
@@ -107,13 +121,45 @@ class Monitor:
                     "state": state, "age_ms": age_ms, "invalid_messages": self.invalid_messages[source],
                     "samples": latest[1] if latest else [],
                 }
+            moveit = {"state": "waiting", "service": MOVEIT_SERVICE, "age_ms": None, "planners": []}
+            if self.moveit_response is not None:
+                response_time, planners = self.moveit_response
+                age = now - response_time
+                moveit.update(state="ready" if age <= 2 * MOVEIT_TIMEOUT else "stale",
+                              age_ms=round(age * 1000), planners=planners)
             return {
-                "schema_version": 1, "sources": sources,
+                "schema_version": 1, "sources": sources, "mode": self.mode, "moveit": moveit,
                 "recording": self.writer is not None, "recording_error": self.recording_error,
             }
 
 
-def create_app(monitor):
+class MoveItHealth:
+    """Request the installed planning interface without planning or commanding motion."""
+
+    def __init__(self, node, monitor):
+        self.client = node.create_client(QueryPlannerInterfaces, MOVEIT_SERVICE)
+        self.monitor = monitor
+        self.pending = None
+        self.sent_at = 0.0
+        self.timer = node.create_timer(1.0, self.poll)
+
+    def poll(self):
+        now = time.monotonic()
+        if self.pending is not None:
+            if self.pending.done():
+                if not self.pending.cancelled() and self.pending.exception() is None:
+                    self.monitor.receive_moveit(self.pending.result())
+            elif now - self.sent_at <= MOVEIT_TIMEOUT:
+                return
+            else:
+                self.client.remove_pending_request(self.pending)
+            self.pending = None
+        if self.client.service_is_ready():
+            self.pending = self.client.call_async(QueryPlannerInterfaces.Request())
+            self.sent_at = now
+
+
+def create_app(monitor, cameras):
     app = FastAPI(openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
@@ -127,6 +173,16 @@ def create_app(monitor):
         for source in snapshot["sources"].values():
             del source["samples"]
         return snapshot
+
+    @app.get("/api/cameras/{view}")
+    def camera(view: str):
+        headers = {"Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin"}
+        if view not in VIEWS:
+            return Response(status_code=404, headers=headers)
+        frame = cameras.frame(view)
+        if frame is None:
+            return Response(status_code=503, headers=headers)
+        return Response(frame, media_type="image/jpeg", headers=headers)
 
     @app.websocket("/ws/telemetry")
     async def telemetry(socket: WebSocket):
@@ -158,28 +214,43 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--stale-seconds", type=float, default=1.0)
     parser.add_argument("--record-dir", type=Path)
+    parser.add_argument("--mock-cameras", action="store_true")
     args = parser.parse_args()
     if not math.isfinite(args.stale_seconds) or args.stale_seconds <= 0:
         parser.error("--stale-seconds must be positive")
+    mock_domain = os.environ.get("OMX_MONITOR_MOCK") == "1" and os.environ.get("ROS_DOMAIN_ID") == "178"
+    if args.mock_cameras and not mock_domain:
+        parser.error("--mock-cameras is available through the isolated Mock launcher")
+    try:
+        cameras = Cameras(args.mock_cameras, os.environ.get("OMX_CAMERAS", ""))
+    except (ValueError, ImportError) as error:
+        parser.error(str(error))
     recording = open_recording(args.record_dir) if args.record_dir else None
     try:
-        monitor = Monitor(recording, args.stale_seconds)
+        monitor = Monitor(recording, args.stale_seconds, "mock" if mock_domain else "live")
         if recording:
             print(f"Recording: {recording.name}", flush=True)
         rclpy.init(args=[], signal_handler_options=SignalHandlerOptions.NO)
         node = rclpy.create_node("omx_read_only_monitor")
         executor = SingleThreadedExecutor()
         executor.add_node(node)
+        moveit = MoveItHealth(node, monitor)
         for source, topic in TOPICS.items():
             node.create_subscription(JointState, topic, lambda msg, role=source: monitor.receive(role, msg),
                                      qos_profile_sensor_data)
         ros = Thread(target=executor.spin, name="OMX telemetry")
         ros.start()
         try:
-            uvicorn.run(create_app(monitor), host="127.0.0.1", port=args.port, ws="websockets")
+            cameras.start()
+            uvicorn.run(
+                create_app(monitor, cameras), host="127.0.0.1",
+                port=args.port, ws="websockets", access_log=False,
+            )
         finally:
+            cameras.close()
             executor.shutdown()
             ros.join()
+            node.destroy_timer(moveit.timer)
             node.destroy_node()
             rclpy.try_shutdown()
     finally:

@@ -48,4 +48,4 @@ OMX_WS="$HOME/omx_ws" Docs/moveit/check_mock.sh
 
 ## 로컬 관절 모니터
 
-Leader와 Follower의 관절 상태를 브라우저에서 읽고 CSV로 기록하는 방법은 [모니터 가이드](Docs/monitor/README.md)를 참고하세요.
+MoveIt 응답 상태, Leader·Follower의 관절값, 정면·탑뷰 카메라를 한 화면에서 확인합니다. 하드웨어 없이 실행하는 데모와 CSV 기록은 [모니터 가이드](Docs/monitor/README.md)를 참고하세요.
