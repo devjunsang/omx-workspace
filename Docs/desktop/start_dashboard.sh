@@ -18,11 +18,22 @@ moveit_pid=
 server_pid=
 
 cleanup() {
-    local pid
+    local pid attempt
     for pid in "$server_pid" "$moveit_pid"; do
         if [[ -n "$pid" ]]; then kill -INT -- "-$pid" 2>/dev/null || true; fi
     done
-    wait || true
+    # Keep the recorder alive for the finished CSV to Excel conversion.
+    if [[ -n "$moveit_pid" ]]; then
+        for ((attempt=0; attempt<25; attempt++)); do
+            kill -0 -- "-$moveit_pid" 2>/dev/null || break
+            sleep .2
+        done
+        if kill -0 -- "-$moveit_pid" 2>/dev/null; then
+            kill -TERM -- "-$moveit_pid" 2>/dev/null || true
+        fi
+    fi
+    if [[ -n "$server_pid" ]]; then wait "$server_pid" || true; fi
+    if [[ -n "$moveit_pid" ]]; then wait "$moveit_pid" || true; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
