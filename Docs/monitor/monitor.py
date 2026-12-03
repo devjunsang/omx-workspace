@@ -221,7 +221,7 @@ def main():
             from report import export_report
         except ImportError:
             parser.error("Install requirements-report.txt to enable Excel reports")
-    mock_domain = os.environ.get("OMX_MONITOR_MOCK") == "1" and os.environ.get("ROS_DOMAIN_ID") == "178"
+    mock_domain = os.environ.get("OMX_MONITOR_MOCK") == "1" and os.environ.get("ROS_DOMAIN_ID") in {"176", "178"}
     if args.mock_cameras and not mock_domain:
         parser.error("--mock-cameras is available through the isolated Mock launcher")
     try:
