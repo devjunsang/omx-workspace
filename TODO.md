@@ -7,6 +7,6 @@
 | 3 | Web UI 로봇 제어 | TBD. 승인된 명령 계약과 제어권 연결 이후 구현. |
 | 4 | Control Manager 및 안전 | TBD. 기존 Leader 경로 전환, 명령 중재, 장애 대응과 실물 정지 수단 검증 필요. |
 | 5 | 실시간 Joint 모니터링 | PARTIAL. 관절 위치·속도·effort·유효성, 수신 상태와 30초 그래프가 있다. 목표 대비 오차, TCP 및 전기 텔레메트리는 TBD. |
-| 6 | CSV·Excel | PARTIAL. 수신 관절 표본의 CSV 기록과 유효성은 Mock 검증했다. 명령 기록, 동기화 분석 및 Excel 자동 보고서는 TBD. |
+| 6 | CSV·Excel | PARTIAL. 수신 관절 CSV와 Excel 변환·정상 종료 후 자동 생성을 Mock에서 검증했다. 목표·명령 기록, 동기화 분석 및 목표 대비 오차 보고는 TBD. |
 | 7 | Isaac Sim 연동 | UNVERIFIED. 기존 Real-to-Sim 동작을 기준으로 별도의 궤적 실행과 실물 비교 시험 필요. |
 | 8 | 성능과 경량화 | PARTIAL. RViz 없는 실행, UI 갱신 분리, 상한 있는 그래프 버퍼를 적용했다. 자원 비교와 장시간 시험은 NOT RUN. |

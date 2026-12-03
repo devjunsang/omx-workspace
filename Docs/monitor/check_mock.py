@@ -1,3 +1,4 @@
+import argparse
 import csv
 import json
 import math
@@ -10,12 +11,16 @@ import sys
 import tempfile
 import time
 from urllib.request import urlopen
+from zipfile import ZipFile
 
 import rclpy
 from sensor_msgs.msg import JointState
 from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--check-report", action="store_true")
+args = parser.parse_args()
 monitor = Path(__file__).with_name("monitor.py")
 os.environ.update(ROS_DOMAIN_ID="179", ROS_AUTOMATIC_DISCOVERY_RANGE="LOCALHOST")
 rclpy.init()
@@ -32,8 +37,11 @@ with net.socket() as listener:
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
 with tempfile.TemporaryDirectory() as directory:
-    process = subprocess.Popen([sys.executable, str(monitor), "--port", str(port),
-                                "--stale-seconds", "0.5", "--record-dir", directory])
+    command = [sys.executable, str(monitor), "--port", str(port),
+               "--stale-seconds", "0.5", "--record-dir", directory]
+    if args.check_report:
+        command.extend(("--report-dir", directory))
+    process = subprocess.Popen(command)
     try:
         for _ in range(40):
             try:
@@ -85,6 +93,11 @@ with tempfile.TemporaryDirectory() as directory:
         rows = list(csv.DictReader(file))
         assert any(row["effort"] == "" and row["effort_validity"] == "nonfinite" for row in rows)
         assert any(row["source"] == "follower" and row["position"] == "0.0" for row in rows)
+    if args.check_report:
+        report = next(Path(directory).glob("telemetry_*.xlsx"))
+        with ZipFile(report) as book:
+            assert book.testzip() is None and "xl/charts/chart1.xml" in book.namelist()
+        print("PASS shutdown generated an Excel report from the same recorded CSV")
 node.destroy_node()
 rclpy.shutdown()
 print("PASS HTTP, ROS subscriptions, WebSocket, reconnect, stale, NaN/missing, and CSV")

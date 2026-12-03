@@ -43,3 +43,18 @@ OMX_DOMAIN=173 ./start_monitor.sh
 이름은 대소문자를 구별하지 않습니다. 경로나 장치가 미확정이면 해당 카메라는 신호 없음으로 표시됩니다. 화면은 루프백 주소에만 제공되며 이미지는 파일로 저장하지 않습니다. 기존 `GET /api/status`와 `/ws/telemetry`에 실행 모드(`mode`)와 MoveIt 상태(`moveit`)를 추가합니다. `GET /api/cameras/front`와 `/api/cameras/top`은 최신 JPEG를 반환하며, 유효한 프레임이 없으면 503입니다. 기존 CSV 필드와 스키마 버전은 동일합니다.
 
 데모를 실행한 상태에서 다른 터미널로 `.venv/bin/python check_demo.py`를 실행하면 HTTP 화면, MoveIt 서비스 응답, Follower의 5개 관절 위치, 서로 다른 JPEG 두 장을 재검증할 수 있습니다. 데모와 모니터의 기본 포트는 8765입니다. 다른 포트를 사용했다면 양쪽에 동일한 `--port`를 지정합니다.
+
+## Excel 보고서
+
+기존 CSV v1을 한 번 읽어 Excel의 요약 및 소스·관절별 상세 시트로 변환합니다. 요약에는 유효·제외 건수와 유효한 값의 최솟값·최댓값·평균이 들어갑니다. 위치가 있는 관절 시트에는 수신 상대 시간 기준 그래프를 넣습니다. ROS 및 수신 시각의 원본 숫자는 Excel의 자릿수 손실을 막기 위해 텍스트로 보존합니다. CSV에 없는 목표·전류·토크 추정치를 계산하지 않습니다. 예상보다 큰 입력이 Excel 시트 행 한도를 넘으면 오류를 표시하고 원본 CSV를 보존합니다.
+
+```bash
+.venv/bin/python -m pip install -r requirements-report.txt
+./start_monitor.sh --record-dir "$HOME/omx-data/raw/telemetry" --report-dir "$HOME/omx-data/reports"
+# 또는 이미 종료된 기록을 변환
+.venv/bin/python report.py /path/to/telemetry.csv "$HOME/omx-data/reports"
+```
+
+`--report-dir`을 지정한 기록은 Ctrl+C로 정상 종료한 뒤 Excel로 내보냅니다. 동일 이름의 Excel이 있으면 순번을 붙입니다. XlsxWriter 3.2.5(BSD-2-Clause)는 보고서 옵션에서만 사용합니다. 대안인 기존 CSV 직접 열기는 의존성이 추가되지 않지만 통계와 그래프를 자동 생성하지 않습니다. 가상환경에만 설치합니다.
+
+`.venv/bin/python check_report.py`로 파일, 수치, 원본 보존을 확인할 수 있습니다. ROS Jazzy 환경에서는 `.venv/bin/python check_mock.py --check-report`로 기록 종료 후 자동 생성까지 검증합니다.

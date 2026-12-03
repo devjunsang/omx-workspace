@@ -21,17 +21,12 @@ from sensor_msgs.msg import JointState
 import uvicorn
 
 from cameras import Cameras, VIEWS
+from telemetry_schema import CSV_FIELDS, FIELDS
 
 
 MOVEIT_SERVICE = "/query_planner_interface"
 MOVEIT_TIMEOUT = 2.0
 TOPICS = {"leader": "/leader/joint_states", "follower": "/joint_states"}
-FIELDS = ("position", "velocity", "effort")
-CSV_FIELDS = (
-    "schema_version", "source", "joint", "stamp_sec", "stamp_nanosec",
-    "received_utc_ns", "clock_type", "position", "velocity", "effort",
-    "position_validity", "velocity_validity", "effort_validity",
-)
 
 
 def samples(source, msg, received_ns):
@@ -214,10 +209,18 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--stale-seconds", type=float, default=1.0)
     parser.add_argument("--record-dir", type=Path)
+    parser.add_argument("--report-dir", type=Path)
     parser.add_argument("--mock-cameras", action="store_true")
     args = parser.parse_args()
     if not math.isfinite(args.stale_seconds) or args.stale_seconds <= 0:
         parser.error("--stale-seconds must be positive")
+    if args.report_dir is not None:
+        if args.record_dir is None:
+            parser.error("--report-dir requires --record-dir")
+        try:
+            from report import export_report
+        except ImportError:
+            parser.error("Install requirements-report.txt to enable Excel reports")
     mock_domain = os.environ.get("OMX_MONITOR_MOCK") == "1" and os.environ.get("ROS_DOMAIN_ID") == "178"
     if args.mock_cameras and not mock_domain:
         parser.error("--mock-cameras is available through the isolated Mock launcher")
@@ -256,6 +259,14 @@ def main():
     finally:
         if recording:
             recording.close()
+    if args.report_dir is not None:
+        if monitor.recording_error:
+            raise SystemExit("CSV writing failed. Inspect the retained CSV before reporting.")
+        try:
+            report = export_report(Path(recording.name), args.report_dir)
+        except (OSError, ValueError) as error:
+            raise SystemExit(f"Excel report failed; CSV was kept: {error}") from error
+        print(f"Excel report: {report}", flush=True)
 
 
 if __name__ == "__main__":
