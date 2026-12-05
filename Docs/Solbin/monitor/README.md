@@ -1,11 +1,11 @@
 # OMX 읽기 전용 모니터
 
-코드 위치: `src/monitor/`
+코드 위치: `subOmx/src/monitor/`
 
 Ubuntu 24.04의 ROS 2 Jazzy 시스템 Python으로 가상환경을 만듭니다. Isaac Sim Python과 분리합니다.
 
 ```bash
-cd src/monitor
+cd subOmx/src/monitor
 /usr/bin/python3 -m venv --system-site-packages .venv
 .venv/bin/python -m pip install -r requirements.txt
 OMX_DOMAIN=42 ./start_monitor.sh --record-dir "$HOME/omx-data/raw/telemetry"
@@ -35,7 +35,7 @@ MoveIt 배지는 기존 표준 `/query_planner_interface` 서비스의 실제 �
 
 ## USB 핸드·탑뷰 지정
 
-실물 상태 화면은 `src/config.env` 또는 실행 환경의 기존 `OMX_CAMERAS` 설정을 읽습니다. 물리 위치를 확인한 뒤 명칭을 `front`와 `top`으로 지정합니다. 기존 별도 카메라 프로그램은 실행을 종료해 동일 장치 중복 점유를 피합니다.
+실물 상태 화면은 `subOmx/src/config.env` 또는 실행 환경의 기존 `OMX_CAMERAS` 설정을 읽습니다. 물리 위치를 확인한 뒤 명칭을 `front`와 `top`으로 지정합니다. 기존 별도 카메라 프로그램은 실행을 종료해 동일 장치 중복 점유를 피합니다.
 
 ```bash
 OMX_CAMERAS='front=/dev/v4l/by-id/<핸드 장치>;top=/dev/v4l/by-id/<탑뷰 장치>' \

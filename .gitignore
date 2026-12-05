@@ -8,5 +8,5 @@ log/
 *.stp
 *.step
 .venv/
-src/runtime/log/
-src/runtime/.ros/
+subOmx/src/runtime/log/
+subOmx/src/runtime/.ros/

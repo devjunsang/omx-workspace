@@ -1,6 +1,6 @@
 # 로컬 OMX 데스크톱 세션
 
-코드 위치: `src/desktop/`
+코드 위치: `subOmx/src/desktop/`
 
 바탕화면의 OMX 아이콘은 이 PC의 기존 실행기를 사용합니다. 실행기는 Follower·Leader, MoveIt 및 웹 모니터를 같은 로컬 ROS 도메인에서 기동합니다. 웹 화면이 준비되면 **Isaac Sim 시작** 버튼으로 기존 OMX 장면을 수동 실행합니다. 웹 주소는 기본 `http://127.0.0.1:8766/`입니다. 기본 포트가 사용 중이면 실행 터미널에 표시하고 브라우저에 자동으로 여는 주소를 사용합니다.
 
@@ -21,7 +21,7 @@
 
 정면 Overview 기준으로 Leader를 오른쪽, Follower를 왼쪽에 배치했습니다. 좌우 바깥 베이스 면 사이가 55.300 cm이고, 마주 보는 안쪽 면 사이는 25.300 cm입니다. 위치를 바꿀 때 CAD·Simulation의 루트와 Simulation의 고정 앵커를 함께 이동했습니다.
 
-검증 스크립트 `src/monitor/check_isaac_manual.py`는 Mock ROS에 연결해 점유 포트 회피, 외부 출처 차단, 단일 프로세스, 종료·실패 후 같은 웹 연결에서 관절 갱신이 계속되는지 확인합니다.
+검증 스크립트 `subOmx/src/monitor/check_isaac_manual.py`는 Mock ROS에 연결해 점유 포트 회피, 외부 출처 차단, 단일 프로세스, 종료·실패 후 같은 웹 연결에서 관절 갱신이 계속되는지 확인합니다.
 
 ## 68 × 48 cm 책상과 탑뷰 카메라
 

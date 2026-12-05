@@ -1,6 +1,6 @@
 # OMX 로컬 Mock 제어
 
-코드 위치: `src/control/`
+코드 위치: `subOmx/src/control/`
 
 `start_mock_control.sh`는 공식 OMX-F Mock과 RViz 없는 MoveIt을 별도 로컬 ROS 도메인 181에서 시작합니다. OMX 작업공간을 빌드한 환경과 기존 웹 모니터의 Python 가상환경을 사용합니다. Mock 제어 화면은 기본 `http://127.0.0.1:8767/`입니다. 기존 OMX 데스크톱 모니터는 포트 8766입니다.
 
