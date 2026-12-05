@@ -17,6 +17,7 @@ omx-workspace/
 │   │   ├── open_manipulator.sh  OpenManipulator 컨테이너 시작·진입·정지
 │   │   ├── cyclo.sh          Cyclo Intelligence 컨테이너 (UI, LeRobot 정책)
 │   │   ├── cyclo_ui.sh       Cyclo 웹 UI 빌드·배포
+│   │   ├── cyclo_sync.sh     컨테이너를 새로 만든 뒤 수정 사항 반영 (omx_dual 등록, UI 복사)
 │   │   ├── migrate_data.sh   기존 체크아웃의 데이터를 OMX_DATA_DIR로 이전
 │   │   └── lib.sh            공용 함수 (직접 실행하지 않음)
 │   └── src/
@@ -153,6 +154,73 @@ mainOmx/scripts/cyclo.sh status
 ```
 
 자동으로 켜지는 서비스는 `nginx`, `supervisor_api`, `s6-agent`뿐입니다. `orchestrator`, `cyclo_data`, `bt_node`는 웹 UI에서 작업을 시작할 때 켜집니다.
+
+#### 4-1. 우리 수정 사항 반영 (UI·`omx_dual`)
+
+이미지(`robotis/cyclo-intelligence:1.5.1`)에는 **원본 UI와 원본 로봇 설정**만 들어 있습니다. 카메라 설정, 양팔 화면, 재생 수정 같은 우리 UI와 로봇 타입 `omx_dual`은 아래 두 명령을 실행해야 나타납니다.
+
+```bash
+mainOmx/scripts/cyclo_ui.sh build   # 수정한 UI 빌드 (처음 한 번 npm 설치로 몇 분, 약 700 MB)
+mainOmx/scripts/cyclo_sync.sh       # omx_dual 등록 + UI 복사 + Cyclo 서비스 재시작
+```
+
+브라우저에서 **Ctrl+Shift+R**로 새로고침한 뒤 로봇 타입에 `omx_dual`이 보이면 정상입니다.
+
+- `docker stop` / `docker start`만 했다면 반영 결과가 유지되니 다시 실행할 필요가 없습니다.
+- 컨테이너를 **새로 만든 경우**(`cyclo.sh start`, `docker compose up`)에는 `cyclo_sync.sh`를 다시 실행합니다.
+- UI 소스(`orchestrator/ui/src`)를 고쳤다면 `cyclo_ui.sh build` 후 `cyclo_sync.sh`를 실행합니다.
+- 두 명령 모두 모터를 켜지 않습니다.
+
+#### 4-2. 양팔(omx_dual) 실행
+
+양팔·카메라 4대 장치 매핑은 `mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/devices.json`에 있습니다. 시리얼 ID는 로봇 보드 기준이라 같은 로봇이면 그대로 쓰지만, 카메라는 **USB 포트 위치(by-path)** 기준이라 PC나 꽂는 포트가 다르면 이 파일을 고쳐야 합니다. 자세한 내용은 같은 폴더의 `README.md`를 참고하세요.
+
+**터미널 1 — 컨테이너 시작 + 양팔 Teleoperation** (양팔 주변을 비우고 안전하게 지지한 상태에서 실행)
+
+```bash
+docker start open_manipulator cyclo_intelligence
+python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py prepare
+python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py start both --armed   # 모터가 켜집니다
+```
+
+Zenoh Router가 없으면 자동으로 시작됩니다.
+
+**터미널 2 — 카메라 4대**
+
+```bash
+python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py start cameras
+```
+
+**터미널 3 — Cyclo Intelligence**
+
+```bash
+docker exec cyclo_intelligence /command/s6-rc -u change cyclo_intelligence
+```
+
+브라우저에서 http://localhost:7080 접속 → 로봇 타입 **`omx_dual`** 선택.
+
+**종료** (팔이 처질 수 있으니 먼저 안전하게 지지)
+
+```bash
+python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py stop both
+python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py stop cameras
+docker stop open_manipulator cyclo_intelligence
+```
+
+한쪽만 끄려면 `stop left`, `stop right`, `stop cameras`, 또는 `docker stop cyclo_intelligence`를 사용합니다.
+
+#### 4-3. 데이터와 모델은 Git에 없음
+
+학습 데이터(MCAP, LeRobot Dataset)와 ACT 모델은 저장소에 포함되지 않습니다. `mainOmx/data/`(기본 위치, `.env`의 `OMX_DATA_DIR`로 변경)에 두며, 컨테이너 안에서는 `/workspace`로 보입니다.
+
+```text
+mainOmx/data/cyclo/workspace/
+├── rosbag2/   녹화 원본 (MCAP)
+├── lerobot/   변환된 LeRobot Dataset
+└── model/     학습된 정책 (예: act_strawberry_baseline_v2)
+```
+
+다른 PC의 데이터가 필요하면 이 폴더를 직접 복사하거나, 팀 Hugging Face 저장소가 정해지면 그곳에서 받습니다.
 
 ### 5. LeRobot 워커 (ACT 학습·추론)
 
