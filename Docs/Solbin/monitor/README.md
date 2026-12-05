@@ -7,11 +7,11 @@ Ubuntu 24.04의 ROS 2 Jazzy 시스템 Python으로 가상환경을 만듭니다.
 ```bash
 cd subOmx/src/monitor
 /usr/bin/python3 -m venv --system-site-packages .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements.txt -r requirements-report.txt
 OMX_DOMAIN=42 ./start_monitor.sh --record-dir "$HOME/omx-data/raw/telemetry"
 ```
 
-브라우저에서 `http://127.0.0.1:8765`를 엽니다. `OMX_DOMAIN`은 현재 구동 중인 ROS 작업에 맞춥니다. 팀 teleop 기본값은 42이며 기존 바탕화면 OMX는 173입니다. 종료는 실행한 터미널에서 Ctrl+C입니다. `--record-dir`을 생략하면 브라우저에서만 볼 수 있습니다.
+브라우저에서 `http://127.0.0.1:8765`를 엽니다. `OMX_DOMAIN`은 현재 구동 중인 ROS 작업에 맞춥니다. 팀 teleop 기본값은 42이며 기존 바탕화면 OMX는 173입니다. 종료는 실행한 터미널에서 Ctrl+C입니다. `--record-dir`은 연속 CSV 기록 옵션입니다. `start_monitor.sh`는 **레코딩**과 정지 후 Excel/MP4 저장을 기본으로 제공합니다. OpenCV는 시스템 Python에서 `python3-opencv`가 필요합니다. 레코딩 의존성이 빠져 있으면 버튼 영역에 이유가 표시됩니다. 관찰만 하려면 `--no-session-recording`을 사용하세요.
 
 `GET /api/status`는 출처별 수신 상태와 경과 시간을 반환합니다. `/ws/telemetry`는 약 6.7 Hz로 최신 상태와 관절 표본을 보냅니다. 웹 화면에서 관절과 항목을 선택해 최근 30초를 비교합니다. 그래프는 관절·출처마다 최대 240표본을 보관하며 ROS 상태 수집과 CSV 기록은 화면 갱신 주기에 의존하지 않습니다. 브라우저 연결과 제어기 건강 상태는 별개입니다. 이름이 없거나 중복되는 ROS 메시지는 거절하고 건수를 상태에 표시합니다. CSV 파일은 UTC 시각과 순번으로 생성하며 기존 파일은 덮어쓰지 않습니다.
 
@@ -48,7 +48,7 @@ OMX_DOMAIN=173 ./start_monitor.sh
 
 ## 실시간 모터 부하
 
-웹 표와 최근 30초 그래프에는 `부하 크기 (%)`를 표시합니다. 실물 Follower의 XL430-W250(ID 11–13)이 제공하는 `Present Load`를 기존 `/dynamic_joint_states`에서 구독합니다. 모터가 추정한 부하의 부호는 방향을 나타내며, 표의 값에 마우스를 올리면 부호를 포함한 값을 확인할 수 있습니다. WebSocket의 `follower_load_percent`는 최근에 수신한 유효한 값과 부호를 보존합니다. Leader, Follower의 XL330 관절, 부하 정보가 없는 세션은 `미제공`으로 표시됩니다. 기존 CSV 및 Excel 기록에는 부하 필드가 추가되지 않습니다.
+웹 표와 최근 30초 그래프에는 `부하 크기 (%)`를 표시합니다. 실물 Follower의 XL430-W250(ID 11–13)이 제공하는 `Present Load`를 기존 `/dynamic_joint_states`에서 구독합니다. 모터가 추정한 부하의 부호는 방향을 나타내며, 표의 값에 마우스를 올리면 부호를 포함한 값을 확인할 수 있습니다. WebSocket의 `follower_load_percent`는 최근에 수신한 유효한 값과 부호를 보존합니다. Leader, Follower의 XL330 관절, 부하 정보가 없는 세션은 부하 열에 `미제공`으로 표시됩니다. Follower Joint 4·5와 그리퍼의 XL330 전류는 별도 열에 mA로 표시합니다. 기존 CSV 및 Excel 기록에는 부하 필드가 추가되지 않습니다.
 
 ## Excel 보고서
 
@@ -61,7 +61,7 @@ OMX_DOMAIN=173 ./start_monitor.sh
 웹에서 **영상·보고서 묶음**을 내려받아 압축을 푼 뒤 `report.xlsx`를 열면 보고서의 상대 영상 링크가 유지됩니다. 전체 영상 링크는 기본 영상 플레이어에서 열립니다. 데스크톱 종료 시 진행 중인 조작 레코딩도 정리합니다.
 
 
-데스크톱 실행기는 실행 계정의 홈 아래에 `ROBOTIS_OMX/보고서`와 `부하 영상`을 자동 생성합니다. 한국 시간 기준으로 녹화를 시작한 날짜를 사용합니다. 예를 들어 첫 번째 보고서는 `보고서/26/12/05/act_1.xlsx`, 원본 영상은 `보고서/부하 영상/26/12/05/act_1/hand.mp4` 및 `top.mp4`에 저장합니다. 요약 시트의 **전체 영상 열기**는 저장된 원본 MP4를 가리킵니다. `OMX_REPORT_LIBRARY`로 루트 경로를 바꿀 수 있습니다.
+Sub_OMX 실행기는 저장소 안의 `subOmx/src/보고서`와 `부하 영상`, `원본 기록` 폴더를 자동 생성합니다. 한국 시간 기준으로 녹화를 시작한 날짜를 사용합니다. 예를 들어 첫 번째 보고서는 `보고서/26/12/05/act_1.xlsx`, 원본 영상은 `보고서/부하 영상/26/12/05/act_1/hand.mp4` 및 `top.mp4`에 저장합니다. 요약 시트의 **전체 영상 열기**는 저장된 원본 MP4를 가리킵니다. `OMX_REPORT_LIBRARY`로 루트 경로를 바꿀 수 있습니다.
 
 XLSX의 **시간 탐색** 시트에서 스크롤바 또는 B3의 위치 번호로 그래프와 측정값을 이동합니다. 영상은 요약 시트의 이미지 또는 원본 링크로 엽니다.
 
@@ -87,3 +87,38 @@ Ubuntu에서 VLC와 배포판의 `xdg-utils`, 그리고 `/opt/libreoffice*/progr
 `.venv/bin/python check_report.py`로 파일, 수치, 원본 보존을 확인할 수 있습니다. ROS Jazzy 환경에서는 `.venv/bin/python check_mock.py --check-report`로 기록 종료 후 자동 생성까지 검증합니다.
 
 웹에서 핸드 카메라로 표시되는 기존 슬롯의 설정 키와 JPEG 주소는 호환성을 위해 `front`를 사용합니다. 탑뷰는 `top`입니다. 장치 번호가 바뀌어도 다시 연결될 수 있도록 `/dev/v4l/by-id/…-video-index0`를 지정합니다.
+
+### Follower 전류와 팔 끝 위치
+
+조작 레코딩 XLSX는 Joint 4·5와 그리퍼 전류를 별도 표·그래프로 표시합니다.
+전류 색상은 절댓값 0~100 mA를 10 mA 간격으로 표시하며 100 mA 이상에서
+포화됩니다. 기본 CSV 스키마는 그대로 사용합니다. 시간 탐색은 베이스
+`link0` 기준 팔 끝 `end_effector_link`의 XYZ(mm)와 부하 크기(%)를 표시합니다.
+기록에 필요한 값이 없으면 미제공으로 표시합니다.
+
+### Left·Right 양팔 Excel 레코딩
+
+Cyclo의 `Record` 화면은 MCAP을 저장합니다. Excel과 MP4 묶음은 OMX
+모니터의 **레코딩** 화면에서 생성합니다. OMX 데스크톱 실행기나 `subOmx/src/monitor/start_monitor.sh`를 실행하고
+`http://127.0.0.1:8765`(직접 실행 기본 주소)에서 **레코딩**을 사용합니다.
+`--session-record-dir`으로 원본 저장 위치를 바꿀 수 있습니다.
+
+양팔 teleop은 기존 방식으로 시작하고, 같은 ROS 환경에서 모니터만 별도로
+실행합니다. 듀얼 설정의 ROS 도메인 30, `rmw_zenoh_cpp`, 같은 Zenoh
+라우터가 필요합니다. 아래 두 환경 변수에는 실제 왼쪽·오른쪽 핸드 카메라의
+`/omx/cameras/cameraN/image_raw/compressed` 토픽을 각각 지정합니다.
+카메라 번호와 손의 매핑은 실제 프리뷰로 확인하세요.
+
+```bash
+OMX_DOMAIN=30 RMW_IMPLEMENTATION=rmw_zenoh_cpp \
+  subOmx/src/monitor/start_monitor.sh --dual \
+  --left-hand-topic "${OMX_LEFT_HAND_TOPIC:?왼쪽 핸드 토픽 지정}" \
+  --right-hand-topic "${OMX_RIGHT_HAND_TOPIC:?오른쪽 핸드 토픽 지정}"
+```
+
+브라우저의 `http://127.0.0.1:8765`에서 Left·Right 수신 상태와 두 핸드
+프리뷰를 확인한 뒤 **레코딩**을 누릅니다. 어느 쪽이 먼저 조작되어도
+같은 세션에 왼쪽·오른쪽 명령과 관절 상태를 기록합니다.
+기본 원본 저장 위치는 `subOmx/src/보고서/원본 기록`, 보고서 위치는
+`subOmx/src/보고서`입니다. 영상은 보고서 생성 72시간 후 자동 정리됩니다. 부하·전류는 각 Follower의
+`dynamic_joint_states`에 해당 읽기 인터페이스가 발행될 때만 기록합니다.

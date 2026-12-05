@@ -28,13 +28,12 @@ def local_video(argument):
 
 
 def associated_report(video):
-    if video is None or video.name not in ("hand.mp4", "top.mp4"):
+    if video is None or video.name not in ("hand.mp4", "top.mp4", "hand_right.mp4"):
         return None
     for ancestor in video.parents:
         if ancestor.name == "부하 영상":
             session = video.relative_to(ancestor).parent
-            filename = ancestor.parent / session.parent / (session.name + ".xlsx")
-            return filename if filename.is_file() else None
+            return ancestor.parent / session.parent / (session.name + ".xlsx")
     return None
 
 
@@ -56,7 +55,7 @@ def connect_calc(pipe, attempts=40):
 def workbook(desktop, report):
     url = report.as_uri()
     doc = next((item for item in desktop.Components if unquote(getattr(item, "URL", "")) == unquote(url)), None)
-    if doc is None:
+    if doc is None and report.is_file():
         doc = desktop.loadComponentFromURL(url, "_default", 0, ())
     if doc is None:
         raise RuntimeError("Calc에서 보고서를 열 수 없습니다")
@@ -145,7 +144,6 @@ def follow(program, report, video, lock_path):
     except RuntimeError:
         subprocess.Popen([
             str(program / "soffice"), f"--accept=pipe,name={pipe};urp;StarOffice.ServiceManager",
-            str(report),
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         desktop = connect_calc(pipe)
     active = desktop.CurrentComponent
@@ -164,7 +162,7 @@ def follow(program, report, video, lock_path):
     duration = source.getCellByPosition(0, steps + 1).Value
     if steps <= 0 or duration <= 0:
         raise RuntimeError("이 보고서에는 탐색 가능한 녹화 시간이 없습니다")
-    camera = "핸드" if video.name == "hand.mp4" else "탑뷰"
+    camera = {"hand.mp4": "핸드", "top.mp4": "탑뷰", "hand_right.mp4": "오른쪽 핸드"}[video.name]
     if doc.Sheets.hasByName("카메라 프레임"):
         mapping = frame_mapping(doc.Sheets.getByName("카메라 프레임"), camera)
     else:
@@ -219,6 +217,12 @@ def main():
     program = office_program()
     if not report or not program:
         return subprocess.call(["/usr/bin/vlc", argument])
+    if not report.is_file():
+        # A report can remain open in Calc after its file was moved or removed.
+        # Avoid starting Calc just to search for a workbook if it is not running.
+        pipe_path = Path("/tmp") / f"OSL_PIPE_{os.getuid()}_omx-calc-sync-{os.getuid()}"
+        if not pipe_path.exists():
+            return subprocess.call(["/usr/bin/vlc", argument])
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/tmp/omx-sync-{os.getuid()}"))
     runtime.mkdir(mode=0o700, exist_ok=True)
     try:

@@ -5,7 +5,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 import time
 
-VIEWS = ("front", "top")
+VIEWS = ("front", "top", "right")
 FRAME_AGE_LIMIT = 2.0
 CAMERA_FPS = 30
 FRAME_INTERVAL = 1 / CAMERA_FPS
@@ -30,9 +30,10 @@ def camera_paths(setting):
 
 
 class Cameras:
-    def __init__(self, mock, mapping, on_frame=None):
+    def __init__(self, mock, mapping, on_frame=None, *, ros_views=()):
         self.mock = mock
         self.paths = {} if mock else camera_paths(mapping)
+        self.ros_views = frozenset(ros_views)
         self.stop = Event()
         self.lock = Lock()
         self.frames = {}
@@ -44,7 +45,8 @@ class Cameras:
             self.cv = cv2
 
     def start(self):
-        for role in VIEWS if self.mock else self.paths:
+        local = ("front", "top") if self.mock else self.paths
+        for role in (view for view in local if view not in self.ros_views):
             worker = Thread(target=self.capture, args=(role,), name=f"camera-{role}", daemon=True)
             worker.start()
             self.workers.append(worker)
@@ -70,6 +72,16 @@ class Cameras:
                 self.frames[role] = received_ns / 1e9, frame
             if self.on_frame is not None:
                 self.on_frame(role, received_ns, frame)
+
+    def receive_compressed(self, role, message):
+        frame = bytes(message.data)
+        if not frame.startswith(b"\xff\xd8"):
+            return
+        received_ns = time.monotonic_ns()
+        with self.lock:
+            self.frames[role] = received_ns / 1e9, frame
+        if self.on_frame is not None:
+            self.on_frame(role, received_ns, frame)
 
     def capture(self, role):
         if self.mock:

@@ -20,13 +20,15 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
 from moveit_msgs.srv import QueryPlannerInterfaces
-from sensor_msgs.msg import JointState
+from sensor_msgs.msg import CompressedImage, JointState
 from trajectory_msgs.msg import JointTrajectory
 import uvicorn
 
 from cameras import Cameras, VIEWS
 from isaac_launcher import IsaacLauncher
+from motor_telemetry import decode, load_percent
 from session_recording import COMMAND_TOPIC, SessionRecorder
+from report_library import DEFAULT_REPORT_LIBRARY, DEFAULT_SESSION_ROOT
 from telemetry_schema import CSV_FIELDS, FIELDS
 
 
@@ -34,26 +36,8 @@ MOVEIT_SERVICE = "/query_planner_interface"
 MOVEIT_TIMEOUT = 2.0
 TOPICS = {"leader": "/leader/joint_states", "follower": "/joint_states"}
 FOLLOWER_LOAD_TOPIC = "/dynamic_joint_states"
-FOLLOWER_LOAD_JOINTS = {"dxl11": "joint1", "dxl12": "joint2", "dxl13": "joint3"}
-
-
 def follower_load_percent(msg):
-    values = {}
-    if len(msg.joint_names) != len(msg.interface_values) or len(set(msg.joint_names)) != len(msg.joint_names):
-        return values
-    for name, interfaces in zip(msg.joint_names, msg.interface_values):
-        if name not in FOLLOWER_LOAD_JOINTS or len(interfaces.interface_names) != len(interfaces.values):
-            continue
-        if interfaces.interface_names.count("Present Load") != 1:
-            continue
-        raw = interfaces.values[interfaces.interface_names.index("Present Load")]
-        if not math.isfinite(raw) or not raw.is_integer():
-            continue
-        # The local XL430 model exposes raw register counts, including unsigned int16.
-        signed = raw - 65536 if 32768 <= raw <= 65535 else raw
-        if -1000 <= signed <= 1000:
-            values[FOLLOWER_LOAD_JOINTS[name]] = signed / 10
-    return values
+    return load_percent(decode(msg))
 
 
 def samples(source, msg, received_ns):
@@ -95,18 +79,19 @@ def open_recording(directory):
 
 
 class Monitor:
-    def __init__(self, recording, stale_seconds, mode, session_recorder=None):
+    def __init__(self, recording, stale_seconds, mode, session_recorder=None, topics=None):
         self.lock = Lock()
         self.stale_seconds = stale_seconds
         self.latest = {}
-        self.latest_follower_load = None
+        self.latest_follower_load = {}
+        self.topics = TOPICS if topics is None else topics
         self.mode = mode
         self.moveit_response = None
         self.recording = recording
         self.session_recorder = session_recorder
         self.writer = csv.DictWriter(recording, CSV_FIELDS, lineterminator="\n") if recording else None
         self.recording_error = False
-        self.invalid_messages = dict.fromkeys(TOPICS, 0)
+        self.invalid_messages = dict.fromkeys(self.topics, 0)
         if self.writer:
             self.writer.writeheader()
 
@@ -134,20 +119,21 @@ class Monitor:
                 {item.name for item in response.planner_interfaces if item.name}
             )
 
-    def receive_follower_load(self, msg):
+    def receive_follower_load(self, msg, source="follower"):
         received_ns = time.monotonic_ns()
         received_at = received_ns / 1e9
-        load = follower_load_percent(msg)
+        motors = list(decode(msg))
+        load = load_percent(motors)
         with self.lock:
-            self.latest_follower_load = received_at, load
+            self.latest_follower_load[source] = received_at, load, motors
         if self.session_recorder is not None:
-            self.session_recorder.load(msg, load, received_ns)
+            self.session_recorder.load(msg, load, received_ns, motors, source)
 
     def snapshot(self, *, include_load=False):
         with self.lock:
             now = time.monotonic()
             sources = {}
-            for source in TOPICS:
+            for source in self.topics:
                 latest = self.latest.get(source)
                 age_ms = round((now - latest[0]) * 1000) if latest else None
                 state = "waiting"
@@ -168,10 +154,18 @@ class Monitor:
                 "recording": self.writer is not None, "recording_error": self.recording_error,
             }
             if include_load:
-                load = self.latest_follower_load
-                snapshot["follower_load_percent"] = (
-                    load[1] if load and now - load[0] < self.stale_seconds else {}
-                )
+                loads = {}
+                motors = {}
+                for role, (received, load, rows) in self.latest_follower_load.items():
+                    fresh = now - received < self.stale_seconds
+                    loads[role] = load if fresh else {}
+                    motors[role] = rows if fresh else [
+                        dict(row, raw_value=None, value=None, validity="stale") for row in rows
+                    ]
+                snapshot["follower_load_percent"] = loads.get("follower", {})
+                snapshot["motor_telemetry"] = motors.get("follower", [])
+                snapshot["follower_loads"] = loads
+                snapshot["follower_motors"] = motors
             return snapshot
 
 
@@ -201,7 +195,7 @@ class MoveItHealth:
             self.sent_at = now
 
 
-def create_app(monitor, cameras, isaac=None, shutdown_file=None):
+def create_app(monitor, cameras, isaac=None, shutdown_file=None, recording_unavailable=None):
     app = FastAPI(openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
@@ -223,6 +217,8 @@ def create_app(monitor, cameras, isaac=None, shutdown_file=None):
             snapshot["shutdown"] = {"requested": shutdown_file.exists()}
         if monitor.session_recorder is not None:
             snapshot["session_recording"] = monitor.session_recorder.snapshot()
+        elif recording_unavailable:
+            snapshot["recording_unavailable"] = recording_unavailable
         return snapshot
 
     if monitor.session_recorder is not None:
@@ -333,6 +329,9 @@ def run_web(app, port, port_file):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--dual", action="store_true", help="Observe the existing /omx/left and /omx/right teleop")
+    parser.add_argument("--left-hand-topic", help="Left hand ROS CompressedImage topic")
+    parser.add_argument("--right-hand-topic", help="Right hand ROS CompressedImage topic")
     parser.add_argument("--stale-seconds", type=float, default=1.0)
     parser.add_argument("--record-dir", type=Path)
     parser.add_argument("--report-dir", type=Path)
@@ -341,9 +340,25 @@ def main():
     parser.add_argument("--isaac-launcher", type=Path)
     parser.add_argument("--isaac-logs", type=Path)
     parser.add_argument("--shutdown-file", type=Path)
-    parser.add_argument("--session-record-dir", type=Path)
+    recording_options = parser.add_mutually_exclusive_group()
+    recording_options.add_argument("--session-record-dir", type=Path)
+    recording_options.add_argument("--no-session-recording", action="store_true",
+                                   help="Open the monitor without Excel/MP4 recording")
     parser.add_argument("--report-library", type=Path)
     args = parser.parse_args()
+    default_recording = (args.dual or os.environ.get("OMX_MONITOR_DEFAULT_RECORDING") == "1")
+    use_default_recording = default_recording and args.session_record_dir is None and not args.no_session_recording
+    if use_default_recording:
+        if args.report_library is None:
+            args.report_library = Path(os.environ.get("OMX_REPORT_LIBRARY", DEFAULT_REPORT_LIBRARY))
+        args.session_record_dir = Path(os.environ.get(
+            "OMX_SESSION_RECORD_DIR", args.report_library / DEFAULT_SESSION_ROOT.name,
+        ))
+    camera_topics = {view: topic for view, topic in (
+        ("front", args.left_hand_topic), ("right", args.right_hand_topic)
+    ) if topic}
+    if len(set(camera_topics.values())) != len(camera_topics):
+        parser.error("Left and right hand cameras require separate ROS topics")
     if args.report_library is not None and args.session_record_dir is None:
         parser.error("--report-library requires --session-record-dir")
     if args.shutdown_file is not None and (
@@ -373,21 +388,42 @@ def main():
     mode = "mock" if mock_domain else "live"
     if args.mock_cameras and not mock_domain:
         parser.error("--mock-cameras is available through the isolated Mock launcher")
+    recording_unavailable = None
     try:
         session_recorder = None
         if args.session_record_dir is not None:
-            import cv2
-            from session_report import export_session
-
-            library = args.report_library.expanduser().resolve() if args.report_library else None
-            session_recorder = SessionRecorder(args.session_record_dir.resolve(), cv2, mode, export_session, library)
+            try:
+                import cv2
+                from session_report import export_session
+            except ImportError as error:
+                if not use_default_recording:
+                    raise
+                recording_unavailable = (
+                    f"Excel 레코딩을 시작할 수 없습니다 ({error.name or error}). "
+                    "requirements-report.txt와 python3-opencv 설치를 확인하세요."
+                )
+                print(recording_unavailable, flush=True)
+            else:
+                library = args.report_library.expanduser().resolve() if args.report_library else None
+                try:
+                    session_recorder = SessionRecorder(
+                        args.session_record_dir.expanduser().resolve(), cv2, mode, export_session, library,
+                    )
+                except OSError as error:
+                    recording_unavailable = f"보고서 저장 폴더를 만들 수 없습니다: {error}"
+                    print(recording_unavailable, flush=True)
         cameras = Cameras(args.mock_cameras, os.environ.get("OMX_CAMERAS", ""),
-                          session_recorder.frame if session_recorder else None)
+                          session_recorder.frame if session_recorder else None,
+                          ros_views=camera_topics)
     except (ValueError, ImportError) as error:
         parser.error(str(error))
     recording = open_recording(args.record_dir) if args.record_dir else None
     try:
-        monitor = Monitor(recording, args.stale_seconds, mode, session_recorder)
+        topics = ({
+            f"{role}_{side}": f"/omx/{side}/{role}/joint_states"
+            for side in ("left", "right") for role in ("leader", "follower")
+        } if args.dual else TOPICS)
+        monitor = Monitor(recording, args.stale_seconds, mode, session_recorder, topics)
         if recording:
             print(f"Recording: {recording.name}", flush=True)
         rclpy.init(args=[], signal_handler_options=SignalHandlerOptions.NO)
@@ -395,22 +431,35 @@ def main():
         executor = SingleThreadedExecutor()
         executor.add_node(node)
         moveit = MoveItHealth(node, monitor)
-        for source, topic in TOPICS.items():
+        for source, topic in topics.items():
             node.create_subscription(JointState, topic, lambda msg, role=source: monitor.receive(role, msg),
                                      qos_profile_sensor_data)
-        node.create_subscription(DynamicJointState, FOLLOWER_LOAD_TOPIC, monitor.receive_follower_load,
-                                 qos_profile_sensor_data)
-        if session_recorder is not None:
-            node.create_subscription(JointTrajectory, COMMAND_TOPIC, session_recorder.command,
+        followers = ({f"follower_{side}": f"/omx/{side}" for side in ("left", "right")}
+                     if args.dual else {"follower": ""})
+        for role, prefix in followers.items():
+            load_topic = f"{prefix}/follower/dynamic_joint_states" if prefix else FOLLOWER_LOAD_TOPIC
+            node.create_subscription(DynamicJointState, load_topic,
+                                     lambda msg, source=role: monitor.receive_follower_load(msg, source),
+                                     qos_profile_sensor_data)
+            if session_recorder is not None:
+                node.create_subscription(JointTrajectory, f"{prefix}{COMMAND_TOPIC}",
+                                         lambda msg, source=role: session_recorder.command(msg, source),
+                                         qos_profile_sensor_data)
+        for view, topic in camera_topics.items():
+            node.create_subscription(CompressedImage, topic,
+                                     lambda msg, role=view: cameras.receive_compressed(role, msg),
                                      qos_profile_sensor_data)
         ros = Thread(target=executor.spin, name="OMX telemetry")
         ros.start()
+        if session_recorder is not None:
+            session_recorder.start_retention()
         try:
             cameras.start()
-            run_web(create_app(monitor, cameras, isaac, args.shutdown_file), args.port, args.port_file)
+            run_web(create_app(monitor, cameras, isaac, args.shutdown_file, recording_unavailable),
+                    args.port, args.port_file)
         finally:
             if session_recorder is not None:
-                session_recorder.stop()
+                session_recorder.close()
             isaac_stopped = isaac is None or isaac.close()
             cameras.close()
             executor.shutdown()

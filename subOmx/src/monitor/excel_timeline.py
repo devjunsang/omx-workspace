@@ -3,10 +3,13 @@ from bisect import bisect_right
 from collections import defaultdict
 from itertools import zip_longest
 from pathlib import Path
+from math import ceil, floor, isfinite
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from xlsxwriter.utility import xl_col_to_name
+from xlsxwriter.utility import xl_col_to_name, xl_rowcol_to_cell
+
+from follower_position import tool_xyz
 
 REPLAY = "시간 탐색"
 REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -20,16 +23,44 @@ class Replay:
         self.series = defaultdict(lambda: defaultdict(dict))
 
     def add(self, event, time):
+        source = event.get("source", "follower")
+        prefix = {"follower_left": "L ", "follower_right": "R "}.get(source, "")
         self.duration = max(self.duration, time)
         if event["kind"] == "load":
             for name, value in event["signed_percent"].items():
-                self.series["모터 부하"][name][time] = value
-        elif event["kind"] == "joint_state":
+                self.series["모터 부하 크기"][prefix + name][time] = abs(value) if value is not None else None
+        elif event["kind"] == "motor_telemetry":
             for sample in event["samples"]:
-                if sample["source"] == "follower":
-                    self.series["종동 관절 위치"][sample["joint"]][time] = (
-                        sample["position"] if sample["position_validity"] == "valid" else None
+                if sample["source_interface"] == "Present Current":
+                    self.series["모터 전류"][prefix + sample["joint"]][time] = (
+                        sample["value"] if sample["validity"] == "valid" else None
                     )
+        elif event["kind"] == "joint_state":
+            for role, label in (("follower", ""), ("follower_left", "L "), ("follower_right", "R ")):
+                rows = [sample for sample in event["samples"] if sample["source"] == role]
+                if not rows:
+                    continue
+                positions = {row["joint"]: row["position"] for row in rows if row["position_validity"] == "valid"}
+                joints = [positions.get(f"joint{i}") for i in range(1, 6)]
+                xyz = tool_xyz(joints) if all(v is not None and isfinite(v) for v in joints) else (None,) * 3
+                for axis, value in zip("XYZ", xyz):
+                    self.series["팔 끝 위치 XYZ"][label + axis][time] = value
+
+
+def shade_current(book, sheet, row, first, last):
+    """Apply absolute-current color bands, saturating at 100 mA."""
+    cell = xl_rowcol_to_cell(row, first)
+    for band in range(10, -1, -1):
+        rgb = tuple(round(255 + (target - 255) * band / 10) for target in (107, 33, 168))
+        color = book.add_format({
+            "bg_color": "#{:02X}{:02X}{:02X}".format(*rgb),
+            "font_color": "#FFFFFF" if band >= 7 else "#172536",
+        })
+        sheet.conditional_format(row, first, row, last, {
+            "type": "formula", "criteria": f"=AND(ISNUMBER({cell}),ABS({cell})>={band * 10})",
+            "format": color, "stop_if_true": True,
+        })
+
 
 def finish_replay(book, sheet, replay, header, frame_rows=()):
     # Build dashboard and hidden source grid independently so they can stream in row order.
@@ -49,17 +80,22 @@ def finish_replay(book, sheet, replay, header, frame_rows=()):
     dashboard.write("B3", 0, control)
     dashboard.write("A4", "경과 시간 (초)", header)
     dashboard.write_formula("B4", f"=INDEX('시간축 데이터'!$A$2:$A${last},1+MAX(0,MIN({steps},INT(B3))))", number, 0)
-    dashboard.write("A6", f"스크롤바를 움직이거나 B3에 0~{steps} 사이의 번호를 입력하세요.")
+    dashboard.write("A6", f"스크롤바 또는 B3 (0~{steps}) · XYZ 기준: 로봇 베이스 link0")
     dashboard.write_url("A7", f"internal:'{REPLAY}'!A52", string="카메라 영상으로 이동")
     dashboard.data_validation("B3", {"validate": "integer", "criteria": "between", "minimum": 0, "maximum": steps})
     source.write(0, 0, "경과 시간 (초)")
     groups = []
     all_lines = []
-    for group, unit in (("모터 부하", "%"), ("종동 관절 위치", "rad")):
+    for group, unit in (("모터 부하 크기", "%"), ("팔 끝 위치 XYZ", "mm"), ("모터 전류", "mA")):
         lines = []
         for name, samples in sorted(replay.series.get(group, {}).items()):
             ordered = sorted(samples)
-            values = [samples[ordered[i - 1]] if (i := bisect_right(ordered, t)) else None for t in times]
+            values = [
+                samples[ordered[i - 1]]
+                if (i := bisect_right(ordered, t)) and (group == "모터 부하 크기" or t - ordered[i - 1] <= 1)
+                else None
+                for t in times
+            ]
             column = len(all_lines) + 1
             source.write(0, column, f"{group} {name}")
             lines.append((name, column, values))
@@ -83,13 +119,23 @@ def finish_replay(book, sheet, replay, header, frame_rows=()):
             selected = f"INDEX('시간축 데이터'!${ref}$2:${ref}${last},1+MAX(0,MIN({steps},INT($B$3))))"
             dashboard.write_formula(display_row + 1, output, f'=IF(ISNUMBER({selected}),{selected},"")',
                                     number, values[0] if values[0] is not None else "")
+        if group == "모터 전류":
+            shade_current(book, dashboard, display_row + 1, 1, len(lines))
         display_row += 2
+    if "모터 전류" not in {group for group, _, _ in groups}:
+        dashboard.write(display_row, 0, "Joint 4 · Joint 5 · 그리퍼 전류 (mA): 미기록")
     dashboard.set_column("L:Q", 12, None, {"hidden": True})
     markers = []
     for index, (group, unit, lines) in enumerate(groups):
         chart = book.add_chart({"type": "scatter", "subtype": "straight"})
         limits = [v for _, _, values in lines for v in values if v is not None]
         low, high = (min(limits + [0]), max(limits + [0]))
+        axis_options = {"num_format": "0"}
+        if group == "모터 부하 크기":
+            low, high = 0, 100
+            axis_options["major_unit"] = 10
+        elif group == "팔 끝 위치 XYZ":
+            low, high = floor(low / 10) * 10, ceil(high / 10) * 10
         if low == high:
             high = low + 1
         for line_index, (name, column, values) in enumerate(lines):
@@ -107,16 +153,22 @@ def finish_replay(book, sheet, replay, header, frame_rows=()):
         markers.append((marker_col, low, high))
         chart.set_title({"name": group})
         chart.set_x_axis({"name": "녹화 시간 (초)", "min": 0, "max": replay.duration or 1})
-        chart.set_y_axis({"name": unit, "min": low, "max": high})
+        chart.set_y_axis({"name": unit, "min": low, "max": high, **axis_options})
         chart.set_legend({"position": "bottom"})
         chart.show_hidden_data()
         chart.show_blanks_as("gap")
         chart.set_size({"width": 820, "height": 325})
-        dashboard.insert_chart(15 + 17 * index, 0, chart)
+        if group == "모터 전류":
+            dashboard.insert_chart(15, 17, chart)
+        else:
+            dashboard.insert_chart(15 + 17 * index, 0, chart)
     for row in (12, 13):
         for column, low, high in markers:
             dashboard.write_formula(row, column, "=$B$4", None, 0)
             dashboard.write_number(row, column + 1, low if row == 12 else high)
+    # In constant-memory mode writing the link earlier would flush marker row 13.
+    if any(group == "모터 전류" for group, _, _ in groups):
+        dashboard.write_url("A14", f"internal:'{REPLAY}'!R16", string="모터 전류 그래프 열기")
     return steps
 
 
