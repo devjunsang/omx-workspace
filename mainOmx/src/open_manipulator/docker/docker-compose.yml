@@ -18,6 +18,9 @@ services:
     environment:
      - DISPLAY=${DISPLAY}
      - QT_X11_NO_MITSHM=1
+     # omx-workspace: per-PC serial ports for the AI leader/follower launches (see mainOmx/.env.example)
+     - OMX_FOLLOWER_PORT=${OMX_FOLLOWER_PORT:-}
+     - OMX_LEADER_PORT=${OMX_LEADER_PORT:-}
     volumes:
       - /dev:/dev
       - /dev/shm:/dev/shm

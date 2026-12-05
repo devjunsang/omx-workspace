@@ -16,6 +16,8 @@
 #
 # Author: Wonho Yun, Sungho Woo, Woojin Wie, Junha Cha
 
+import os
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.actions import ExecuteProcess
@@ -57,7 +59,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'port_name',
-            default_value='/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_8476366E50323952582E3120FF061425-if00',
+            default_value=os.environ.get('OMX_LEADER_PORT') or '/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_8476366E50323952582E3120FF061425-if00',
             description='Port name for hardware connection.',
         ),
         DeclareLaunchArgument(
