@@ -142,7 +142,7 @@ prepare_lerobot_build_metadata() {
     CYCLO_SOURCE_COMMIT="$("${git_cmd[@]}" -C "$repo" rev-parse HEAD)"
     LEROBOT_SOURCE_COMMIT="$("${git_cmd[@]}" -C "$lerobot" rev-parse HEAD)"
     export CYCLO_SOURCE_COMMIT LEROBOT_SOURCE_COMMIT
-    recorded_lerobot_commit="$("${git_cmd[@]}" -C "$repo" rev-parse HEAD:cyclo_brain/policy/lerobot/lerobot)"
+    recorded_lerobot_commit="$("${git_cmd[@]}" -C "$repo" rev-parse HEAD:./cyclo_brain/policy/lerobot/lerobot)"
     if [ "$LEROBOT_SOURCE_COMMIT" != "$recorded_lerobot_commit" ]; then
         echo "[container.sh] Error: LeRobot checkout differs from the Cyclo submodule commit" >&2
         exit 1
@@ -152,7 +152,7 @@ prepare_lerobot_build_metadata() {
     export CYCLO_PROFILE_SHA256="${CYCLO_PROFILE_SHA256%% *}"
     export LEROBOT_LOCK_SHA256="${LEROBOT_LOCK_SHA256%% *}"
     local cyclo_status lerobot_status
-    cyclo_status="$("${git_cmd[@]}" -C "$repo" status --porcelain --untracked-files=all)"
+    cyclo_status="$("${git_cmd[@]}" -C "$repo" status --porcelain --untracked-files=all -- .)"
     lerobot_status="$("${git_cmd[@]}" -C "$lerobot" status --porcelain --untracked-files=all)"
     CYCLO_SOURCE_STATE=clean
     LEROBOT_SOURCE_STATE=clean
