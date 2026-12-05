@@ -63,3 +63,7 @@ OMX_WS="$HOME/omx_ws" subOmx/src/moveit/check_mock.sh
 관절과 TCP 위치 계획, FK·IK, 분리 실행, 장애물 충돌 판정을 확인합니다.
 `--check-cancel`은 Mock 실행 취소 재현용입니다. 현재까지 별도 시험에서는
 `ExecuteTrajectory`가 취소 요청 후에도 궤적을 완료했습니다.
+
+## 로컬 관절 모니터
+
+MoveIt 응답 상태, Leader·Follower의 관절값, 정면·탑뷰 카메라를 한 화면에서 확인합니다. 하드웨어 없이 실행하는 데모와 CSV 기록은 [모니터 가이드](Docs/Solbin/monitor/README.md)를 참고하세요.

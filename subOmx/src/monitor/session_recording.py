@@ -9,11 +9,11 @@ from threading import Lock, Thread
 import time
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
-from cameras import FRAME_INTERVAL, VIEWS
+from cameras import CAMERA_FPS, VIEWS
+from report_library import VIDEO_NAMES, initialize_library, reserve_report
 
 COMMAND_TOPIC = "/leader/joint_trajectory"
 TRIGGER_RAD = 0.01
-VIDEO_NAMES = {"front": "hand.mp4", "top": "top.mp4"}
 MAX_FRAME_QUEUE = 64
 
 
@@ -35,10 +35,12 @@ def command_points(msg):
 
 
 class Recording:
-    def __init__(self, directory, zero_ns, cv, mode):
+    def __init__(self, directory, zero_ns, cv, mode, started_at, destination, save_error):
         self.directory = directory
         self.zero_ns = zero_ns
         self.cv = cv
+        self.destination = destination
+        self.save_error = save_error
         self.raw = (directory / "telemetry.jsonl").open("x", encoding="utf-8", buffering=1)
         self.queue = Queue(MAX_FRAME_QUEUE)
         self.dropped = dict.fromkeys(VIEWS, 0)
@@ -46,7 +48,7 @@ class Recording:
         self.error = None
         try:
             self.write("start", zero_ns, {"mode": mode, "trigger_rad": TRIGGER_RAD,
-                                          "utc": datetime.now(timezone.utc).isoformat()})
+                                          "utc": started_at.isoformat()})
             self.worker = Thread(target=self._video, name="OMX recording video")
             self.worker.start()
         except BaseException:
@@ -86,7 +88,7 @@ class Recording:
                         if view not in writers:
                             writer = self.cv.VideoWriter(
                                 str(self.directory / VIDEO_NAMES[view]),
-                                self.cv.VideoWriter_fourcc(*"mp4v"), 1 / FRAME_INTERVAL, (width, height),
+                                self.cv.VideoWriter_fourcc(*"avc1"), CAMERA_FPS, (width, height),
                             )
                             if not writer.isOpened():
                                 writer.release()
@@ -95,7 +97,7 @@ class Recording:
                         writers[view].write(photo)
                         manifest.write(json.dumps({
                             "view": view, "elapsed_ns": received_ns - self.zero_ns,
-                            "frame": frames[view], "video_seconds": frames[view] * FRAME_INTERVAL,
+                            "frame": frames[view], "video_seconds": frames[view] / CAMERA_FPS,
                         }, separators=(",", ":")) + "\n")
                         frames[view] += 1
                     except (OSError, ValueError, self.cv.error) as error:
@@ -119,11 +121,12 @@ class Recording:
 
 
 class SessionRecorder:
-    def __init__(self, root, cv, mode, export_report):
+    def __init__(self, root, cv, mode, export_report, library=None):
         self.root = root
         self.cv = cv
         self.mode = mode
         self.export_report = export_report
+        self.library = library
         self.lock = Lock()
         self.state = "idle"
         self.active = None
@@ -132,6 +135,13 @@ class SessionRecorder:
         self.baseline = None
         self.directory = None
         self.error = None
+        self.saved_report = None
+        self.saved_videos = None
+        if self.library is not None:
+            try:
+                initialize_library(self.library)
+            except OSError:
+                logging.exception("OMX local report folder could not be initialized")
 
     def _snapshot(self):
         return {
@@ -144,6 +154,8 @@ class SessionRecorder:
                 for role, name in VIDEO_NAMES.items()
                 if self.state == "ready" and (self.directory / name).is_file()
             },
+            "saved_report": self.saved_report,
+            "saved_videos": self.saved_videos,
             "error": self.error,
         }
 
@@ -159,6 +171,7 @@ class SessionRecorder:
             self.baseline = self.last_goal[1] if self.last_goal and now - self.last_goal[0] < 1e9 else None
             self.state = "armed"
             self.directory = self.error = None
+            self.saved_report = self.saved_videos = None
             return self._snapshot()
 
     def command(self, msg):
@@ -186,7 +199,8 @@ class SessionRecorder:
 
     def _start(self, received_ns):
         self.root.mkdir(parents=True, exist_ok=True)
-        date = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        started_at = datetime.now(timezone.utc)
+        date = started_at.strftime("%Y%m%dT%H%M%SZ")
         for sequence in range(1, 10000):
             candidate = self.root / f"session_{date}_{sequence:04d}"
             try:
@@ -194,7 +208,19 @@ class SessionRecorder:
             except FileExistsError:
                 continue
             self.directory = candidate
-            self.active = Recording(candidate, received_ns, self.cv, self.mode)
+            destination = save_error = None
+            if self.library is not None:
+                try:
+                    destination = reserve_report(self.library, started_at)
+                except OSError:
+                    logging.exception("OMX report number could not be reserved")
+                    save_error = "로컬 보고서 저장 위치를 만들지 못했습니다"
+            try:
+                self.active = Recording(candidate, received_ns, self.cv, self.mode, started_at, destination, save_error)
+            except BaseException:
+                if destination:
+                    destination.release()
+                raise
             self.state = "recording"
             return
         raise OSError("No recording sequence available")
@@ -245,9 +271,24 @@ class SessionRecorder:
             self.finalizer.join()
 
     def _finalize(self, active):
+        saved_report = saved_videos = None
+        errors = [active.error, active.save_error]
+        state = "ready"
         try:
             directory = active.finish()
+            if active.destination:
+                try:
+                    saved_videos = active.destination.publish_videos(directory)
+                except OSError:
+                    logging.exception("OMX videos could not be saved in the local report folder")
+                    errors.append("로컬 부하 영상 저장 실패")
             self.export_report(directory, self.cv, active.dropped, active.camera_errors, active.error)
+            if active.destination:
+                try:
+                    saved_report = active.destination.publish_workbook(directory)
+                except OSError:
+                    logging.exception("OMX workbook could not be saved in the local report folder")
+                    errors.append("로컬 보고서 저장 실패")
             pending = directory / "recording.tmp.zip"
             try:
                 with ZipFile(pending, "w") as archive:
@@ -260,13 +301,19 @@ class SessionRecorder:
                 pending.unlink(missing_ok=True)
         except Exception as error:
             logging.exception("OMX recording report could not be generated")
+            state = "error"
+            errors.append(str(error))
+        finally:
+            if active.destination:
+                try:
+                    active.destination.release()
+                except OSError:
+                    logging.exception("OMX report number reservation could not be removed")
             with self.lock:
-                self.state = "error"
-                self.error = str(error)
-        else:
-            with self.lock:
-                self.state = "ready"
-                self.error = active.error
+                self.saved_report = str(saved_report.relative_to(self.library)) if saved_report else None
+                self.saved_videos = str(saved_videos.relative_to(self.library)) if saved_videos else None
+                self.state = state
+                self.error = " · ".join(filter(None, errors)) or None
 
     def file(self, session_name, kind):
         if Path(session_name).name != session_name or not session_name.startswith("session_"):

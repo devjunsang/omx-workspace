@@ -342,7 +342,10 @@ def main():
     parser.add_argument("--isaac-logs", type=Path)
     parser.add_argument("--shutdown-file", type=Path)
     parser.add_argument("--session-record-dir", type=Path)
+    parser.add_argument("--report-library", type=Path)
     args = parser.parse_args()
+    if args.report_library is not None and args.session_record_dir is None:
+        parser.error("--report-library requires --session-record-dir")
     if args.shutdown_file is not None and (
         os.environ.get("OMX_MONITOR_DESKTOP") != "1"
         or not args.shutdown_file.is_absolute()
@@ -376,7 +379,8 @@ def main():
             import cv2
             from session_report import export_session
 
-            session_recorder = SessionRecorder(args.session_record_dir.resolve(), cv2, mode, export_session)
+            library = args.report_library.expanduser().resolve() if args.report_library else None
+            session_recorder = SessionRecorder(args.session_record_dir.resolve(), cv2, mode, export_session, library)
         cameras = Cameras(args.mock_cameras, os.environ.get("OMX_CAMERAS", ""),
                           session_recorder.frame if session_recorder else None)
     except (ValueError, ImportError) as error:

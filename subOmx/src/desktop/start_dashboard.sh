@@ -21,6 +21,16 @@ fi
 export OMX_MONITOR_DESKTOP=1
 moveit_pid=
 server_pid=
+dashboard_supervisor_pid="$BASHPID"
+
+start_session_child() {
+    local role="$1"
+    shift
+    if [[ -n "${OMX_PROCESS_GUARD:-}" && -n "${OMX_MANAGED_SESSION:-}" ]]; then
+        exec /usr/bin/python3 "$OMX_PROCESS_GUARD" "$dashboard_supervisor_pid" "$role" "$@"
+    fi
+    exec setsid "$@"
+}
 
 cleanup() {
     local pid attempt
@@ -55,7 +65,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-setsid ros2 launch "$directory/planning_only.launch.py" >"$desktop_logs/moveit.log" 2>&1 &
+start_session_child moveit ros2 launch "$directory/planning_only.launch.py" >"$desktop_logs/moveit.log" 2>&1 &
 moveit_pid=$!
 for ((attempt=0; attempt<35; attempt++)); do
     kill -0 "$moveit_pid" || exit 1
@@ -76,9 +86,10 @@ else
     unset OMX_MONITOR_MOCK OMX_DOMAIN
     mock_args=()
 fi
-setsid "$directory/../monitor/start_monitor.sh" --port "$preferred_port" --port-file "$port_file" "${mock_args[@]}" "${isaac_args[@]}" \
+start_session_child monitor "$directory/../monitor/start_monitor.sh" --port "$preferred_port" --port-file "$port_file" "${mock_args[@]}" "${isaac_args[@]}" \
     --shutdown-file "$desktop_logs/shutdown.requested" \
     --session-record-dir "$desktop_logs/recordings" \
+    --report-library "${OMX_REPORT_LIBRARY:-$HOME/ROBOTIS_OMX/보고서}" \
     --record-dir "$desktop_logs/raw/telemetry" --report-dir "$desktop_logs/reports" &
 server_pid=$!
 
