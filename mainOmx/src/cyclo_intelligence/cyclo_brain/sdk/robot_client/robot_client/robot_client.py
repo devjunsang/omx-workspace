@@ -207,13 +207,28 @@ class RobotClient:
         self._subscription_selection = None
         self._action_groups = robot_schema.get_action_groups(section)
         self._preview_action_groups = {}
-        if robot_type == "omx_dual" and not self._action_groups:
-            for group, cfg in robot_schema.get_recording_action_groups(section).items():
+        # Physical arms that share joint names (OMX Dual: joint1.. on both
+        # sides) are keyed "<group>.<joint>" in the by-name position store so
+        # hold / slow-start never read the other arm's state.
+        self._state_name_prefix: dict[str, str] = {}
+        self._command_state_names: dict[str, list[str]] = {}
+        if robot_type == "omx_dual":
+            # Policy channels are qualified ("left.joint1"), matching the
+            # training dataset; commands keep the controller's joint names.
+            layout = self._action_groups or robot_schema.get_recording_action_groups(section)
+            for group, cfg in layout.items():
                 self._preview_action_groups[group] = {
                     "msg_type": cfg["msg_type"],
                     "joint_names": [f"{group}.{name}" for name in cfg["joint_names"]],
                 }
                 self._config["joint_groups"][f"follower_{group}"]["policy_joint_prefix"] = group
+                self._state_name_prefix[f"follower_{group}"] = f"{group}."
+            for group, cfg in self._action_groups.items():
+                if f"follower_{group}" not in self._state_name_prefix:
+                    raise ValueError(f"OMX Dual action group without matching state: {group}")
+                self._command_state_names[f"leader_{group}"] = [
+                    f"{group}.{name}" for name in cfg["joint_names"]
+                ]
 
         # Thread-safe data stores
         self._lock = threading.Lock()
@@ -583,13 +598,17 @@ class RobotClient:
             position_array = np.array(position, dtype=np.float32) if position else None
             velocity_array = np.array(velocity, dtype=np.float32) if velocity else None
             effort_array = np.array(effort, dtype=np.float32) if effort else None
+            prefixes = {getattr(self, "_state_name_prefix", {}).get(g, "") for g in group_names}
+            if len(prefixes) != 1:
+                raise ValueError(f"groups {group_names} use different state name prefixes")
+            name_prefix = prefixes.pop()
             with self._lock:
                 if position and msg_names:
                     self._joint_positions_by_name.update(
-                        {name: float(value) for name, value in zip(msg_names, position)}
+                        {name_prefix + name: float(value) for name, value in zip(msg_names, position)}
                     )
                     self._joint_position_timestamps_by_name.update(
-                        {name: received_monotonic for name, _value in zip(msg_names, position)}
+                        {name_prefix + name: received_monotonic for name, _value in zip(msg_names, position)}
                     )
                 for group_name in group_names:
                     if position_array is not None:
@@ -1179,9 +1198,12 @@ class RobotClient:
             if publisher is None:
                 raise RuntimeError(f"publisher unavailable for action key: {action_key}")
             joint_names = list(self._command_joint_names.get(publisher_key, []))
+            state_names = list(
+                getattr(self, "_command_state_names", {}).get(publisher_key, joint_names)
+            )
             group_missing = [
                 name
-                for name in joint_names
+                for name in state_names
                 if name not in positions_by_name or name not in timestamps_by_name
             ]
             missing.extend(group_missing)
@@ -1189,7 +1211,7 @@ class RobotClient:
                 continue
             group_stale = [
                 (name, max(0.0, now - timestamps_by_name[name]))
-                for name in joint_names
+                for name in state_names
                 if max(0.0, now - timestamps_by_name[name]) > max_age_s
             ]
             stale.extend(group_stale)
@@ -1200,7 +1222,7 @@ class RobotClient:
                     publisher,
                     joint_names,
                     np.asarray(
-                        [positions_by_name[name] for name in joint_names],
+                        [positions_by_name[name] for name in state_names],
                         dtype=np.float64,
                     ),
                 )

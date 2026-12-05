@@ -13,7 +13,18 @@ import hashlib
 ROOT = Path(__file__).resolve().parent
 TARGET = '/tmp/omx_dual_teleop'
 CONTAINER = 'open_manipulator'
-UNITS = ['left', 'right', 'mock-left', 'mock-right', 'cameras', 'router']
+UNITS = ['left', 'right', 'mock-left', 'mock-right', 'cameras', 'router',
+         'left-follower', 'right-follower', 'mock-left-follower', 'mock-right-follower']
+ARM_UNITS = [u for u in UNITS if u not in ('cameras', 'router')]
+HARDWARE_UNITS = [u for u in ARM_UNITS if not u.startswith('mock-')]
+
+
+def arm_side(unit):
+    return unit.removeprefix('mock-').removesuffix('-follower')
+
+
+def roles_for(unit):
+    return ['follower'] if unit.endswith('-follower') else ['leader', 'follower']
 SOURCE = ('source /opt/ros/jazzy/setup.bash; source /root/ros2_ws/install/setup.bash; '
           'export ROS_DOMAIN_ID=30 RMW_IMPLEMENTATION=rmw_zenoh_cpp PYTHONDONTWRITEBYTECODE=1; ')
 
@@ -45,7 +56,7 @@ def stage():
                     previous = json.loads(old_cfg.stdout)
                     current = json.loads((ROOT / name).read_text())
                     camera_only = all(previous.get(k) == current.get(k) for k in ('pairs', 'mapping_confirmed'))
-            for unit in ['left', 'right', 'mock-left', 'mock-right']:
+            for unit in ARM_UNITS:
                 state = subprocess.run(['docker', 'exec', CONTAINER, 'python3', f'{TARGET}/session.py', 'status', unit],
                                        text=True, capture_output=True)
                 if '"alive": true' in state.stdout and not camera_only:
@@ -100,7 +111,8 @@ def device_check():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['check', 'prepare', 'probe', 'start', 'stop', 'status', 'logs', 'observe', 'verify', 'collect'])
-    parser.add_argument('unit', nargs='?', choices=UNITS + ['both', 'mock-both', 'all'])
+    parser.add_argument('unit', nargs='?',
+                        choices=UNITS + ['both', 'mock-both', 'followers', 'mock-followers', 'all'])
     parser.add_argument('--armed', action='store_true', help='Physical safety preparation confirmed for this hardware start')
     parser.add_argument('--seconds', type=float, default=15)
     args = parser.parse_args()
@@ -138,37 +150,42 @@ def main():
         raise SystemExit(bool(errors))
     units = (['left', 'right'] if args.unit == 'both' else
              ['mock-left', 'mock-right'] if args.unit == 'mock-both' else
+             ['left-follower', 'right-follower'] if args.unit == 'followers' else
+             ['mock-left-follower', 'mock-right-follower'] if args.unit == 'mock-followers' else
              UNITS if args.unit in ('all', None) else [args.unit])
     if args.action == 'start':
         if args.unit in ('all', None): raise SystemExit('Choose a unit to start')
         for unit in units:
             state = inside('python3', f'{TARGET}/session.py', 'status', unit, capture=True).stdout
             if '"alive": true' in state: raise SystemExit(f'{unit} already running')
-        if any(u in ('left', 'right') for u in units):
+        if any(u in HARDWARE_UNITS for u in units):
             if not args.armed: raise SystemExit('Hardware start requires --armed after physical safety preparation')
             cfg = json.loads((ROOT / 'devices.json').read_text())
             if not cfg['mapping_confirmed']: raise SystemExit('L/R mapping is unconfirmed')
             for u in units:
-                if u not in ('left', 'right'): continue
+                if u not in HARDWARE_UNITS: continue
+                wanted = {role: cfg['pairs'][arm_side(u)][role] for role in roles_for(u)}
                 # Check host-wide owners; container /proc cannot see every host process.
-                ports = [f'/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_{s}-if00' for s in cfg['pairs'][u].values()]
+                ports = [f'/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_{s}-if00' for s in wanted.values()]
                 if not all(os.path.exists(p) for p in ports): raise SystemExit('Missing serial device')
                 busy = subprocess.run(['fuser', *ports], capture_output=True)
                 if busy.returncode == 0: raise SystemExit('Serial ports busy: ' + busy.stdout.decode())
-                wanted = cfg['pairs'][u]
-                probe = inside('python3', '-B', f'{TARGET}/probe_serial.py',
-                               '--serial', wanted['leader'], '--serial', wanted['follower'], capture=True)
+                serial_args = [arg for s in wanted.values() for arg in ('--serial', s)]
+                probe = inside('python3', '-B', f'{TARGET}/probe_serial.py', *serial_args, capture=True)
                 found = json.loads(probe.stdout)
                 for role, serial in wanted.items():
                     matches = [d for d in found if f'_{serial}-if00' in d['device']]
                     if len(matches) != 1 or matches[0].get('role') != role or any(m['error'] for m in matches[0].get('motors', [])):
                         raise SystemExit(f'PING role/health verification failed: {u} {role}')
-        # Refuse a mock/real namespace overlap, even when hardware ports are free.
+        # One owner per arm side: refuse teleop/follower-only/mock overlap in a
+        # namespace, even when hardware ports are free.
         for u in units:
-            if u.endswith(('left', 'right')):
-                other = u.removeprefix('mock-') if u.startswith('mock-') else 'mock-' + u
-                state = inside('python3', f'{TARGET}/session.py', 'status', other, capture=True).stdout
-                if '"alive": true' in state: raise SystemExit(f'Stop {other} before starting {u}')
+            if u in ARM_UNITS:
+                for other in ARM_UNITS:
+                    if other == u or arm_side(other) != arm_side(u):
+                        continue
+                    state = inside('python3', f'{TARGET}/session.py', 'status', other, capture=True).stdout
+                    if '"alive": true' in state: raise SystemExit(f'Stop {other} before starting {u}')
         ensure_router()
         if units == ['router']: return
         for unit in units: start(unit)

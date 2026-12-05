@@ -34,6 +34,31 @@ class SafetyTests(unittest.TestCase):
                 omx.main()
             start.assert_not_called()
 
+    def test_unarmed_follower_only_start_never_launches(self):
+        with patch.object(sys, 'argv', ['omx.py', 'start', 'followers']), \
+             patch.object(omx, 'inside') as inside, patch.object(omx, 'start') as start:
+            inside.return_value.stdout = 'not started'
+            with self.assertRaisesRegex(SystemExit, '--armed'):
+                omx.main()
+            start.assert_not_called()
+
+    def test_follower_only_refused_while_same_side_teleop_runs(self):
+        def status(*args, capture=False):
+            alive = args[-1] == 'mock-left'
+            return type('R', (), {'stdout': '{"alive": true}' if alive else 'not started'})()
+        with patch.object(sys, 'argv', ['omx.py', 'start', 'mock-left-follower']), \
+             patch.object(omx, 'inside', side_effect=status), patch.object(omx, 'start') as start, \
+             patch.object(omx, 'ensure_router'):
+            with self.assertRaisesRegex(SystemExit, 'Stop mock-left'):
+                omx.main()
+            start.assert_not_called()
+
+    def test_follower_only_units_use_follower_serial_only(self):
+        self.assertEqual(omx.roles_for('left-follower'), ['follower'])
+        self.assertEqual(omx.roles_for('right'), ['leader', 'follower'])
+        self.assertEqual(omx.arm_side('mock-right-follower'), 'right')
+        self.assertNotIn('mock-left-follower', omx.HARDWARE_UNITS)
+
     def test_cross_subscription_rejected(self):
         report = good_report()
         report['topics']['/omx/left/leader/joint_trajectory']['subscribers'].append(

@@ -312,9 +312,9 @@ export default function InferenceControlPanel() {
   const executeStartIntent = useCallback(async (intent, inferenceMode) => {
     if (!intent) return;
     await executeCommand(intent.commandName, intent.commandString, {
-      inferenceMode: robotType === 'omx_dual' ? 'simulation' : inferenceMode,
+      inferenceMode,
     });
-  }, [executeCommand, robotType]);
+  }, [executeCommand]);
 
   const handleStart = useCallback(async () => {
     let readiness = backendReadiness;
@@ -359,7 +359,7 @@ export default function InferenceControlPanel() {
       return;
     }
 
-    const inferenceMode = robotType === 'omx_dual' ? 'simulation' : (taskInfo.inferenceMode || 'simulation');
+    const inferenceMode = taskInfo.inferenceMode || 'simulation';
     const willRunInitialPoseSync = Boolean(
       taskInfo.initialPoseSync &&
       startIntent.commandString === 'start_inference'
@@ -392,7 +392,6 @@ export default function InferenceControlPanel() {
     backendReadiness,
     refreshBackendStatus,
     canResume,
-    robotType,
     taskInfo.policyPath,
     taskInfo.inferenceMode,
     taskInfo.initialPoseSync,
@@ -698,6 +697,13 @@ export default function InferenceControlPanel() {
                 Keep people clear of the robot workspace before continuing.
                 For first-time inference, test with 3D Sim Deploy before switching to Real Robot Deploy.
               </p>
+              {robotType === 'omx_dual' && (
+                <p className="rounded-md border border-orange-200 bg-orange-50 p-2 font-semibold text-orange-800">
+                  OMX Dual: start the followers only
+                  (<code>omx.py start followers --armed</code>) and keep both Leaders off.
+                  Left and right arms both move.
+                </p>
+              )}
               {pendingRobotDeployIntent.willRunInitialPoseSync && (
                 <p className="font-semibold text-orange-800">
                   Slow Start: {Number(taskInfo.initialPoseSyncDurationS || 5).toFixed(1)} s

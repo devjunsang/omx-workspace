@@ -72,7 +72,7 @@ def test_only_selected_groups_receive_prediction_hold_and_slow_start():
 
 def test_dual_preview_qualifies_both_arms_without_robot_commands():
     bot = RobotClient("omx_dual", defer_subscriptions=True)
-    assert not bot._action_groups
+    assert sorted(bot._action_groups) == ["left", "right"]
     assert not bot._command_publishers
     prediction = np.arange(12, dtype=np.float64)
     names, values = bot.build_action_preview(prediction, ["left", "right"])
@@ -81,3 +81,50 @@ def test_dual_preview_qualifies_both_arms_without_robot_commands():
     np.testing.assert_array_equal(values, prediction)
     assert bot.build_action_preview(prediction[:-1], ["left", "right"])[0] == []
     assert bot.build_action_preview(prediction[:6], ["left"])[0] == []
+
+
+def _dual_command_client():
+    bot = RobotClient("omx_dual", defer_subscriptions=True)
+    for key, cfg in bot._action_groups.items():
+        bot._command_publishers[f"leader_{key}"] = sync_tests.FakePublisher()
+        bot._command_joint_names[f"leader_{key}"] = list(cfg["joint_names"])
+    return bot
+
+
+def _feed_arm(bot, side, positions):
+    names = ["joint1", "joint2", "joint3", "joint4", "joint5", "gripper_joint_1"]
+    bot._update_joint_groups((f"follower_{side}",),
+                             SimpleNamespace(name=names, position=positions, velocity=[], effort=[]))
+
+
+def test_dual_real_commands_split_by_arm_with_controller_joint_names():
+    bot = _dual_command_client()
+    assert bot._action_groups["left"]["topic"] == "/omx/left/follower/arm_controller/joint_trajectory"
+    assert bot._action_groups["right"]["topic"] == "/omx/right/follower/arm_controller/joint_trajectory"
+    action = np.arange(12, dtype=np.float64)
+    np.testing.assert_array_equal(bot.publish_action_with_receipt(action, ["left", "right"]), action)
+    for side, expected in (("left", action[:6]), ("right", action[6:])):
+        msg = bot._command_publishers[f"leader_{side}"].messages[-1]
+        assert list(msg["joint_names"])[0] == "joint1"
+        np.testing.assert_array_equal(msg["points"][0].positions, expected)
+    with pytest.raises(ValueError):
+        bot.publish_action_with_receipt(action[:6], ["left", "right"])
+
+
+def test_dual_hold_uses_each_arms_own_state():
+    bot = _dual_command_client()
+    _feed_arm(bot, "left", [0.1, 0.2, 0.3, 0.4, 0.5, 0.6])
+    _feed_arm(bot, "right", [-0.1, -0.2, -0.3, -0.4, -0.5, -0.6])
+    assert "joint1" not in bot._joint_positions_by_name
+    bot.publish_current_pose_hold(["left", "right"])
+    left = bot._command_publishers["leader_left"].messages[-1]["points"][0].positions
+    right = bot._command_publishers["leader_right"].messages[-1]["points"][0].positions
+    np.testing.assert_allclose(left, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6])
+    np.testing.assert_allclose(right, [-0.1, -0.2, -0.3, -0.4, -0.5, -0.6])
+
+
+def test_dual_hold_refuses_when_one_arm_state_is_missing():
+    bot = _dual_command_client()
+    _feed_arm(bot, "left", [0.1, 0.2, 0.3, 0.4, 0.5, 0.6])
+    with pytest.raises(RuntimeError, match="right.joint1"):
+        bot.publish_current_pose_hold(["left", "right"])

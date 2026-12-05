@@ -259,7 +259,7 @@ def test_omx_preview_topics_are_independent_of_observation_topics():
     assert robot_schema.get_image_topics(section)["camera1"]["topic"] == "/camera1/image_raw/compressed"
 
 
-def test_omx_dual_recording_has_separate_sources_and_no_command_targets():
+def test_omx_dual_records_leaders_and_commands_followers():
     section = robot_schema.load_robot_section("omx_dual")
     assert robot_schema.get_joint_state_topics(section) == [
         f"/omx/{side}/follower/joint_states" for side in ("left", "right")
@@ -269,4 +269,8 @@ def test_omx_dual_recording_has_separate_sources_and_no_command_targets():
     ]
     assert len(robot_schema.get_image_topics(section)) == 4
     assert len(robot_schema.get_mcap_record_topics(section)) == 6
-    assert robot_schema.get_action_topics(section) == []
+    # Inference commands go to each follower's own controller, never the
+    # Leader topics that recording uses.
+    assert robot_schema.get_action_topics(section) == [
+        f"/omx/{side}/follower/arm_controller/joint_trajectory" for side in ("left", "right")
+    ]

@@ -2,6 +2,10 @@
 
 No initial-pose executor, no Leader trigger command. Hardware mode still enables
 controllers and can move: launch only after physical identification and consent.
+
+leader:=false starts the Follower alone for policy inference. Its arm_controller
+then listens on its own /omx/<side>/follower/arm_controller/joint_trajectory and
+no Leader topic can drive it.
 """
 import json
 from pathlib import Path
@@ -22,14 +26,15 @@ def setup(context):
     if side not in ('left', 'right'):
         raise ValueError('side must be left or right')
     mock = LaunchConfiguration('mock').perform(context).lower() == 'true'
+    with_leader = LaunchConfiguration('leader').perform(context).lower() == 'true'
     cfg = json.loads((ROOT / 'devices.json').read_text())
     if not mock and not cfg['mapping_confirmed']:
         raise ValueError('Physical L/R mapping has not been confirmed')
     bringup = Path(get_package_share_directory('open_manipulator_bringup'))
     description = Path(get_package_share_directory('open_manipulator_description'))
     actions = []
-    for role, model, config in [('leader', 'omx_l', 'omx_l_leader_ai'),
-                                ('follower', 'omx_f', 'omx_f_follower_ai')]:
+    roles = [('leader', 'omx_l', 'omx_l_leader_ai'), ('follower', 'omx_f', 'omx_f_follower_ai')]
+    for role, model, config in (roles if with_leader else roles[1:]):
         ns = f'/omx/{side}/{role}'
         port = f"/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_{cfg['pairs'][side][role]}-if00"
         urdf = xacro.process_file(str(description / 'urdf' / model / f'{model}.urdf.xacro'),
@@ -37,7 +42,7 @@ def setup(context):
                                             'use_sim': 'false', 'prefix': ''}).toxml()
         remaps = [('/tf', f'{ns}/tf'), ('/tf_static', f'{ns}/tf_static'),
                   ('/collision_flag', f'/omx/{side}/collision_flag')]
-        if role == 'follower':
+        if role == 'follower' and with_leader:
             remaps += [('arm_controller/joint_trajectory', f'/omx/{side}/leader/joint_trajectory')]
         actions += [Node(package='controller_manager', executable='ros2_control_node',
                          namespace=ns, parameters=[{'robot_description': urdf},
@@ -58,4 +63,5 @@ def setup(context):
 def generate_launch_description():
     return LaunchDescription([DeclareLaunchArgument('side', default_value='left'),
                               DeclareLaunchArgument('mock', default_value='true'),
+                              DeclareLaunchArgument('leader', default_value='true'),
                               OpaqueFunction(function=setup)])
