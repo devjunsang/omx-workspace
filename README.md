@@ -9,6 +9,7 @@ omx-workspace/
 ├── Docs/                 문서 (GitHub 작성자별)
 │   ├── devjunsang/       설정 가이드 HTML
 │   └── Solbin/           Solbin 작업 설명 (runtime·monitor·control·desktop·isaac)
+├── scripts/              start_mainomx.sh / stop_mainomx.sh (mainOmx 한 번에 실행·종료)
 ├── mainOmx/              ROBOTIS 공식 패키지 기반 환경 (컨테이너)
 │   ├── .env.example      PC별 설정 예시 (.env로 복사)
 │   ├── scripts/
@@ -67,6 +68,24 @@ ROBOTIS 소스는 포함하지 않으며 `get_sources.sh`가 공식 저장소에
 ## mainOmx 시작 (OpenManipulator + Cyclo Intelligence)
 
 ROBOTIS 공식 컨테이너로 OMX Leader·Follower를 연결하고 Cyclo Intelligence 웹 UI와 LeRobot 워커를 실행합니다. 모든 명령은 저장소 루트에서 실행합니다.
+
+### 한 번에 실행
+
+처음 설정(아래 0~2단계)을 마친 뒤에는 스크립트 하나로 3~5단계를 순서대로 실행합니다. 이미 켜져 있는 부분은 건너뜁니다.
+
+```bash
+scripts/start_mainomx.sh              # 로봇(Follower → Leader) + Cyclo 웹 UI
+scripts/start_mainomx.sh --sync       # + 저장소의 로봇 설정을 Cyclo에 등록 (cyclo_sync.sh)
+scripts/start_mainomx.sh --lerobot    # + LeRobot 워커 (학습·추론할 때만)
+scripts/start_mainomx.sh --no-leader  # Follower만 (움직이는 명령 없음)
+
+scripts/stop_mainomx.sh               # Leader → Follower launch 종료 (컨테이너는 유지)
+scripts/stop_mainomx.sh --all         # 컨테이너까지 종료
+```
+
+- Leader를 켜기 직전에 확인(Enter)을 받습니다. 터미널이 아닌 곳에서 실행하면 `--yes` 없이는 Leader를 켜지 않습니다.
+- 종료할 때도 "Follower를 받쳤는지" 확인을 받습니다.
+- `mainOmx/` 안의 파일은 고치지 않고, 기존 스크립트와 공식 launch만 순서대로 호출합니다.
 
 ### 0. 처음 한 번: GPU 컨테이너 준비
 
