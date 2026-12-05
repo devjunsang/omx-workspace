@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 REPORT_ZONE = ZoneInfo("Asia/Seoul")
 VIDEO_FOLDER = "부하 영상"
-VIDEO_NAMES = {"front": "hand.mp4", "top": "top.mp4"}
+VIDEO_NAMES = {"front": "hand.mp4", "top": "top.mp4", "right": "hand_right.mp4"}
 VIDEO_FILES = tuple(VIDEO_NAMES.values())
 RELATIONSHIPS = "http://schemas.openxmlformats.org/package/2006/relationships"
 

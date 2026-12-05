@@ -95,3 +95,30 @@ Ubuntu에서 VLC와 배포판의 `xdg-utils`, 그리고 `/opt/libreoffice*/progr
 포화됩니다. 기본 CSV 스키마는 그대로 사용합니다. 시간 탐색은 베이스
 `link0` 기준 팔 끝 `end_effector_link`의 XYZ(mm)와 부하 크기(%)를 표시합니다.
 기록에 필요한 값이 없으면 미제공으로 표시합니다.
+
+### Left·Right 양팔 Excel 레코딩
+
+Cyclo의 `Record` 화면은 MCAP을 저장합니다. Excel과 MP4 묶음은 OMX
+모니터의 **레코딩** 화면에서 생성합니다. 저장소를 pull한 뒤 기본 모니터만
+실행하면 Excel 레코딩은 비활성화됩니다. OMX 데스크톱 실행기 또는
+`--dual` / `--session-record-dir` 옵션으로 Excel 레코딩을 켭니다.
+
+양팔 teleop은 기존 방식으로 시작하고, 같은 ROS 환경에서 모니터만 별도로
+실행합니다. 듀얼 설정의 ROS 도메인 30, `rmw_zenoh_cpp`, 같은 Zenoh
+라우터가 필요합니다. 아래 두 환경 변수에는 실제 왼쪽·오른쪽 핸드 카메라의
+`/omx/cameras/cameraN/image_raw/compressed` 토픽을 각각 지정합니다.
+카메라 번호와 손의 매핑은 실제 프리뷰로 확인하세요.
+
+```bash
+OMX_DOMAIN=30 RMW_IMPLEMENTATION=rmw_zenoh_cpp \
+  subOmx/src/monitor/start_monitor.sh --dual \
+  --left-hand-topic "${OMX_LEFT_HAND_TOPIC:?왼쪽 핸드 토픽 지정}" \
+  --right-hand-topic "${OMX_RIGHT_HAND_TOPIC:?오른쪽 핸드 토픽 지정}"
+```
+
+브라우저의 `http://127.0.0.1:8765`에서 Left·Right 수신 상태와 두 핸드
+프리뷰를 확인한 뒤 **레코딩**을 누릅니다. 어느 쪽이 먼저 조작되어도
+같은 세션에 왼쪽·오른쪽 명령과 관절 상태를 기록합니다.
+기본 원본 저장 위치는 `~/omx-data/recordings`, 보고서 위치는
+`~/ROBOTIS_OMX/보고서`입니다. 부하·전류는 각 Follower의
+`dynamic_joint_states`에 해당 읽기 인터페이스가 발행될 때만 기록합니다.

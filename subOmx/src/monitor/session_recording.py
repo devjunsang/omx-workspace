@@ -131,8 +131,8 @@ class SessionRecorder:
         self.state = "idle"
         self.active = None
         self.finalizer = None
-        self.last_goal = None
-        self.baseline = None
+        self.last_goal = {}
+        self.baseline = {}
         self.directory = None
         self.error = None
         self.saved_report = None
@@ -168,13 +168,14 @@ class SessionRecorder:
             if self.state in {"armed", "recording", "saving"}:
                 return self._snapshot()
             now = time.monotonic_ns()
-            self.baseline = self.last_goal[1] if self.last_goal and now - self.last_goal[0] < 1e9 else None
+            self.baseline = {side: goal for side, (stamp_ns, goal) in self.last_goal.items()
+                             if now - stamp_ns < 1e9}
             self.state = "armed"
             self.directory = self.error = None
             self.saved_report = self.saved_videos = None
             return self._snapshot()
 
-    def command(self, msg):
+    def command(self, msg, source="follower"):
         received_ns = time.monotonic_ns()
         names = list(msg.joint_names)
         points = command_points(msg)
@@ -183,11 +184,12 @@ class SessionRecorder:
                 positions = points[0]["positions"]
                 if len(positions) == len(names) and all(value is not None for value in positions):
                     goal = dict(zip(names, positions))
-                    self.last_goal = received_ns, goal
+                    self.last_goal[source] = received_ns, goal
                     if self.state == "armed":
-                        if self.baseline is None or self.baseline.keys() != goal.keys():
-                            self.baseline = goal
-                        elif any(abs(value - self.baseline[name]) >= TRIGGER_RAD for name, value in goal.items()):
+                        baseline = self.baseline.get(source)
+                        if baseline is None or baseline.keys() != goal.keys():
+                            self.baseline[source] = goal
+                        elif any(abs(value - baseline[name]) >= TRIGGER_RAD for name, value in goal.items()):
                             try:
                                 self._start(received_ns)
                             except OSError as error:
@@ -195,7 +197,7 @@ class SessionRecorder:
                                 self.state = "error"
             # Preserve raw commands, including incomplete arrays, after activation.
             self._write("command", received_ns, {"ros_stamp": stamp(msg.header), "frame_id": msg.header.frame_id,
-                                                 "joint_names": names, "points": points})
+                                                 "joint_names": names, "points": points, "source": source})
 
     def _start(self, received_ns):
         self.root.mkdir(parents=True, exist_ok=True)
@@ -237,14 +239,14 @@ class SessionRecorder:
         with self.lock:
             self._write("joint_state", received_ns, {"samples": rows})
 
-    def load(self, message, values, received_ns, motors=()):
+    def load(self, message, values, received_ns, motors=(), source="follower"):
         with self.lock:
-            self._write("load", received_ns, {"ros_stamp": stamp(message.header), "signed_percent": values})
-        if motors:
-            self._write("motor_telemetry", received_ns, {
-                "schema_version": 1, "ros_stamp": stamp(message.header),
-                "received_monotonic_ns": received_ns, "samples": motors,
-            })
+            self._write("load", received_ns, {"ros_stamp": stamp(message.header), "signed_percent": values, "source": source})
+            if motors:
+                self._write("motor_telemetry", received_ns, {
+                    "schema_version": 1, "ros_stamp": stamp(message.header), "source": source,
+                    "received_monotonic_ns": received_ns, "samples": motors,
+                })
 
     def frame(self, view, received_ns, jpeg):
         with self.lock:

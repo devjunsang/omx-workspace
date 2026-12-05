@@ -23,27 +23,28 @@ class Replay:
         self.series = defaultdict(lambda: defaultdict(dict))
 
     def add(self, event, time):
+        source = event.get("source", "follower")
+        prefix = {"follower_left": "L ", "follower_right": "R "}.get(source, "")
         self.duration = max(self.duration, time)
         if event["kind"] == "load":
             for name, value in event["signed_percent"].items():
-                self.series["모터 부하 크기"][name][time] = abs(value) if value is not None else None
+                self.series["모터 부하 크기"][prefix + name][time] = abs(value) if value is not None else None
         elif event["kind"] == "motor_telemetry":
             for sample in event["samples"]:
                 if sample["source_interface"] == "Present Current":
-                    self.series["모터 전류"][sample["joint"]][time] = (
+                    self.series["모터 전류"][prefix + sample["joint"]][time] = (
                         sample["value"] if sample["validity"] == "valid" else None
                     )
         elif event["kind"] == "joint_state":
-            positions = {
-                sample["joint"]: sample["position"] for sample in event["samples"]
-                if sample["source"] == "follower" and sample["position_validity"] == "valid"
-            }
-            if not any(sample["source"] == "follower" for sample in event["samples"]):
-                return
-            joints = [positions.get(f"joint{i}") for i in range(1, 6)]
-            xyz = tool_xyz(joints) if all(v is not None and isfinite(v) for v in joints) else (None,) * 3
-            for axis, value in zip("XYZ", xyz):
-                self.series["팔 끝 위치 XYZ"][axis][time] = value
+            for role, label in (("follower", ""), ("follower_left", "L "), ("follower_right", "R ")):
+                rows = [sample for sample in event["samples"] if sample["source"] == role]
+                if not rows:
+                    continue
+                positions = {row["joint"]: row["position"] for row in rows if row["position_validity"] == "valid"}
+                joints = [positions.get(f"joint{i}") for i in range(1, 6)]
+                xyz = tool_xyz(joints) if all(v is not None and isfinite(v) for v in joints) else (None,) * 3
+                for axis, value in zip("XYZ", xyz):
+                    self.series["팔 끝 위치 XYZ"][label + axis][time] = value
 
 
 def shade_current(book, sheet, row, first, last):
@@ -123,8 +124,6 @@ def finish_replay(book, sheet, replay, header, frame_rows=()):
         display_row += 2
     if "모터 전류" not in {group for group, _, _ in groups}:
         dashboard.write(display_row, 0, "Joint 4 · Joint 5 · 그리퍼 전류 (mA): 미기록")
-    else:
-        dashboard.write_url("A14", f"internal:'{REPLAY}'!R16", string="모터 전류 그래프 열기")
     dashboard.set_column("L:Q", 12, None, {"hidden": True})
     markers = []
     for index, (group, unit, lines) in enumerate(groups):
@@ -167,6 +166,9 @@ def finish_replay(book, sheet, replay, header, frame_rows=()):
         for column, low, high in markers:
             dashboard.write_formula(row, column, "=$B$4", None, 0)
             dashboard.write_number(row, column + 1, low if row == 12 else high)
+    # In constant-memory mode writing the link earlier would flush marker row 13.
+    if any(group == "모터 전류" for group, _, _ in groups):
+        dashboard.write_url("A14", f"internal:'{REPLAY}'!R16", string="모터 전류 그래프 열기")
     return steps
 
 

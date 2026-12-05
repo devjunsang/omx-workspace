@@ -17,7 +17,12 @@ main{padding-top:1.5rem;padding-bottom:3rem}.section-title{display:flex;align-it
 .isaac-card{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.6rem;padding:.8rem .95rem;margin-bottom:1rem}
 .isaac-card button{background:#21435b;color:#e4edf6;border:1px solid #588ba6;border-radius:.4rem;padding:.45rem .7rem;font:inherit;cursor:pointer}.isaac-card button:disabled{opacity:.52;cursor:default}.joint-grid>section{padding:.85rem;overflow:auto}.joint-grid>section>p{margin:.25rem 0 .55rem;font-size:.85rem}
 .session-recording[hidden]{display:none}.session-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}.session-actions a{color:#9edcff}.session-actions button:first-child:not(:disabled){background:#285569}
-table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{text-align:left;padding:.42rem .5rem;border-bottom:1px solid #28394d}th{color:#99afc4;font-size:.78rem;font-weight:600}td:first-child{font-weight:650}tr:last-child td{border-bottom:0}
+table{border-collapse:collapse;width:100%;table-layout:fixed;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{text-align:left;padding:.42rem .5rem;border-bottom:1px solid #28394d}th{color:#99afc4;font-size:.78rem;font-weight:600}td:first-child{font-weight:650}tr:last-child td{border-bottom:0}
+.joint-grid table{min-width:22rem}
+.joint-grid th:first-child{width:26%}
+.joint-grid th,.joint-grid td{padding-inline:.35rem}
+.joint-grid td:not(:first-child){letter-spacing:-.02em}
+
 .online{color:#8ce4bd}.warning{color:#f4ce96}.muted{color:#99afc4}.plot-section{padding:1rem}canvas{display:block;width:100%;height:13rem;margin-top:.75rem}select{font:inherit;background:#172536;color:inherit;border:1px solid #314357;padding:.25rem .45rem;border-radius:.35rem;margin:0 .6rem .45rem .2rem}.controls{display:flex;flex-wrap:wrap;align-items:baseline;gap:.4rem}
 @media(max-width:700px){
   .joint-grid{grid-template-columns:1fr}.feed{aspect-ratio:4/3}.camera-head{padding:.5rem}
@@ -53,6 +58,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;whit
     <div class="section-title"><h2 id="camera-heading">카메라</h2><p class="meta" id="camera-mode">핸드와 탑뷰</p></div>
     <div class="cameras">
       <figure class="card" data-view="front"><figcaption class="camera-head"><h3>핸드 카메라</h3><span class="badge muted">대기</span></figcaption><div class="feed"><img alt="핸드 카메라 영상" hidden><p class="camera-note">프레임 대기 중</p></div></figure>
+      <figure class="card" data-view="right" hidden><figcaption class="camera-head"><h3>오른쪽 핸드 카메라</h3><span class="badge muted">대기</span></figcaption><div class="feed"><img alt="오른쪽 핸드 카메라 영상" hidden><p class="camera-note">프레임 대기 중</p></div></figure>
       <figure class="card" data-view="top"><figcaption class="camera-head"><h3>탑뷰 카메라</h3><span class="badge muted">대기</span></figcaption><div class="feed"><img alt="탑뷰 카메라 영상" hidden><p class="camera-note">프레임 대기 중</p></div></figure>
     </div>
   </section>
@@ -97,8 +103,13 @@ const isaacLabels = {
 };
 let isaacPending = false;
 function showSessionRecording(record) {
-  recordPanel.hidden = !record;
-  if (!record) return;
+  recordPanel.hidden = false;
+  if (!record) {
+    recordArm.disabled = recordStop.disabled = true;
+    recordStatus.textContent = "Excel 레코딩 비활성 · OMX 대시보드 또는 --dual / --session-record-dir로 실행하세요.";
+    recordReport.hidden = recordArchive.hidden = true;
+    return;
+  }
   const statuses = {
     idle: "레코딩을 누르면 첫 조작을 기다립니다.",
     armed: "조작 대기 중 · 관절 목표가 바뀌면 기록합니다.",
@@ -214,7 +225,7 @@ isaacButton.onclick = async () => {
 refreshIsaac();
 let mockMode = false;
 const cameraPanels = [...document.querySelectorAll("[data-view]")].map(panel => ({
-  view: panel.dataset.view, image: panel.querySelector("img"),
+  panel, view: panel.dataset.view, image: panel.querySelector("img"),
   note: panel.querySelector(".camera-note"), badge: panel.querySelector(".badge"), url: null,
 }));
 async function refreshCamera(camera) {
@@ -225,6 +236,7 @@ async function refreshCamera(camera) {
     const response = await fetch(`/api/cameras/${camera.view}`, {cache:"no-store", signal:AbortSignal.timeout(1500)});
     if (!response.ok) throw new Error(`Camera ${response.status}`);
     const url = URL.createObjectURL(await response.blob());
+    camera.panel.hidden = false;
     camera.image.src = url;
     camera.image.hidden = false;
     camera.note.hidden = true;
@@ -248,12 +260,13 @@ async function refreshCamera(camera) {
 }
 for (const camera of cameraPanels) refreshCamera(camera);
 const sources = document.getElementById("sources");
-const labels = {follower:"Follower", leader:"Leader"};
+const labels = {follower:"Follower", leader:"Leader", follower_left:"Follower Left", follower_right:"Follower Right", leader_left:"Leader Left", leader_right:"Leader Right"};
 const states = {waiting:"데이터 대기", receiving:"수신 중", stale:"수신 중단"};
 const invalid = {missing:"미제공", invalid_length:"배열 길이 오류", nonfinite:"유효하지 않음"};
 const panels = {};
 for (const [key, label] of Object.entries(labels)) {
   const section = document.createElement("section");
+  section.hidden = true;
   section.classList.add("card");
   const heading = document.createElement("h3");
   heading.textContent = label;
@@ -268,8 +281,8 @@ const jointSelect = document.getElementById("joint");
 const fieldSelect = document.getElementById("field");
 const plot = document.getElementById("plot");
 const context = plot.getContext("2d");
-const history = {leader:new Map(), follower:new Map()};
-const colors = {leader:"#84e4bd", follower:"#8fb9ff"};
+const history = Object.fromEntries(Object.keys(labels).map(key => [key, new Map()]));
+const colors = {leader:"#84e4bd", follower:"#8fb9ff", follower_left:"#8fb9ff", follower_right:"#f1bd6e", leader_left:"#84e4bd", leader_right:"#dd9ceb"};
 const windowSeconds = 30;
 const maxSamples = 240;
 function addHistory(key, source, load) {
@@ -350,13 +363,17 @@ function render(data) {
   moveit.title = data.moveit.service;
   moveit.className = ready ? "online" : "warning";
   recording.textContent = data.recording_error ? "CSV 기록 오류" : data.recording ? "CSV 기록 중" : "CSV 기록 꺼짐";
-  const current = new Map((data.motor_telemetry ?? [])
-    .filter(sample => sample.source_interface === "Present Current" && sample.validity === "valid")
-    .map(sample => [sample.joint, sample.value]));
+  if (data.sources.follower_left) {
+    document.querySelector('[data-view="front"] h3').textContent = "왼쪽 핸드 카메라";
+  }
   for (const [key, source] of Object.entries(data.sources)) {
     const panel = panels[key];
     if (!panel) continue;
-    const load = key === "follower" && source.state === "receiving" ? data.follower_load_percent ?? {} : {};
+    panel.body.closest("section").hidden = false;
+    const load = data.follower_loads?.[key] ?? {};
+    const current = new Map((data.follower_motors?.[key] ?? [])
+      .filter(sample => sample.source_interface === "Present Current" && sample.validity === "valid")
+      .map(sample => [sample.joint, sample.value]));
     addHistory(key, source, load);
     panel.status.textContent = states[source.state] + (source.age_ms === null ? "" : ` · 마지막 수신 ${source.age_ms} ms 전`);
     if (source.invalid_messages) panel.status.textContent += ` · 잘못된 메시지 ${source.invalid_messages}건`;
@@ -376,7 +393,7 @@ function render(data) {
         const direction = signedLoad === 0 ? "방향 없음" : signedLoad > 0 ? "양의 방향" : "음의 방향";
         loadCell.title = `모터 보고값 ${signedLoad.toFixed(1)}% · ${direction}`;
       }
-      const amps = key === "follower" ? current.get(sample.joint) : undefined;
+      const amps = current.get(sample.joint);
       row.insertCell().textContent = Number.isFinite(amps) ? `${amps} (|${Math.abs(amps)}|)` : "미제공";
     }
   }

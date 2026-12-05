@@ -20,7 +20,7 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
 from moveit_msgs.srv import QueryPlannerInterfaces
-from sensor_msgs.msg import JointState
+from sensor_msgs.msg import CompressedImage, JointState
 from trajectory_msgs.msg import JointTrajectory
 import uvicorn
 
@@ -78,18 +78,19 @@ def open_recording(directory):
 
 
 class Monitor:
-    def __init__(self, recording, stale_seconds, mode, session_recorder=None):
+    def __init__(self, recording, stale_seconds, mode, session_recorder=None, topics=None):
         self.lock = Lock()
         self.stale_seconds = stale_seconds
         self.latest = {}
-        self.latest_follower_load = None
+        self.latest_follower_load = {}
+        self.topics = TOPICS if topics is None else topics
         self.mode = mode
         self.moveit_response = None
         self.recording = recording
         self.session_recorder = session_recorder
         self.writer = csv.DictWriter(recording, CSV_FIELDS, lineterminator="\n") if recording else None
         self.recording_error = False
-        self.invalid_messages = dict.fromkeys(TOPICS, 0)
+        self.invalid_messages = dict.fromkeys(self.topics, 0)
         if self.writer:
             self.writer.writeheader()
 
@@ -117,21 +118,21 @@ class Monitor:
                 {item.name for item in response.planner_interfaces if item.name}
             )
 
-    def receive_follower_load(self, msg):
+    def receive_follower_load(self, msg, source="follower"):
         received_ns = time.monotonic_ns()
         received_at = received_ns / 1e9
         motors = list(decode(msg))
         load = load_percent(motors)
         with self.lock:
-            self.latest_follower_load = received_at, load, motors
+            self.latest_follower_load[source] = received_at, load, motors
         if self.session_recorder is not None:
-            self.session_recorder.load(msg, load, received_ns, motors)
+            self.session_recorder.load(msg, load, received_ns, motors, source)
 
     def snapshot(self, *, include_load=False):
         with self.lock:
             now = time.monotonic()
             sources = {}
-            for source in TOPICS:
+            for source in self.topics:
                 latest = self.latest.get(source)
                 age_ms = round((now - latest[0]) * 1000) if latest else None
                 state = "waiting"
@@ -152,13 +153,18 @@ class Monitor:
                 "recording": self.writer is not None, "recording_error": self.recording_error,
             }
             if include_load:
-                load = self.latest_follower_load
-                snapshot["follower_load_percent"] = (
-                    load[1] if load and now - load[0] < self.stale_seconds else {}
-                )
-                snapshot["motor_telemetry"] = ([] if load is None else load[2] if now - load[0] < self.stale_seconds else [
-                    dict(row, raw_value=None, value=None, validity="stale") for row in load[2]
-                ])
+                loads = {}
+                motors = {}
+                for role, (received, load, rows) in self.latest_follower_load.items():
+                    fresh = now - received < self.stale_seconds
+                    loads[role] = load if fresh else {}
+                    motors[role] = rows if fresh else [
+                        dict(row, raw_value=None, value=None, validity="stale") for row in rows
+                    ]
+                snapshot["follower_load_percent"] = loads.get("follower", {})
+                snapshot["motor_telemetry"] = motors.get("follower", [])
+                snapshot["follower_loads"] = loads
+                snapshot["follower_motors"] = motors
             return snapshot
 
 
@@ -320,6 +326,9 @@ def run_web(app, port, port_file):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--dual", action="store_true", help="Observe the existing /omx/left and /omx/right teleop")
+    parser.add_argument("--left-hand-topic", help="Left hand ROS CompressedImage topic")
+    parser.add_argument("--right-hand-topic", help="Right hand ROS CompressedImage topic")
     parser.add_argument("--stale-seconds", type=float, default=1.0)
     parser.add_argument("--record-dir", type=Path)
     parser.add_argument("--report-dir", type=Path)
@@ -331,6 +340,15 @@ def main():
     parser.add_argument("--session-record-dir", type=Path)
     parser.add_argument("--report-library", type=Path)
     args = parser.parse_args()
+    if args.dual and args.session_record_dir is None:
+        args.session_record_dir = Path.home() / "omx-data/recordings"
+        if args.report_library is None:
+            args.report_library = Path.home() / "ROBOTIS_OMX/보고서"
+    camera_topics = {view: topic for view, topic in (
+        ("front", args.left_hand_topic), ("right", args.right_hand_topic)
+    ) if topic}
+    if len(set(camera_topics.values())) != len(camera_topics):
+        parser.error("Left and right hand cameras require separate ROS topics")
     if args.report_library is not None and args.session_record_dir is None:
         parser.error("--report-library requires --session-record-dir")
     if args.shutdown_file is not None and (
@@ -369,12 +387,17 @@ def main():
             library = args.report_library.expanduser().resolve() if args.report_library else None
             session_recorder = SessionRecorder(args.session_record_dir.resolve(), cv2, mode, export_session, library)
         cameras = Cameras(args.mock_cameras, os.environ.get("OMX_CAMERAS", ""),
-                          session_recorder.frame if session_recorder else None)
+                          session_recorder.frame if session_recorder else None,
+                          ros_views=camera_topics)
     except (ValueError, ImportError) as error:
         parser.error(str(error))
     recording = open_recording(args.record_dir) if args.record_dir else None
     try:
-        monitor = Monitor(recording, args.stale_seconds, mode, session_recorder)
+        topics = ({
+            f"{role}_{side}": f"/omx/{side}/{role}/joint_states"
+            for side in ("left", "right") for role in ("leader", "follower")
+        } if args.dual else TOPICS)
+        monitor = Monitor(recording, args.stale_seconds, mode, session_recorder, topics)
         if recording:
             print(f"Recording: {recording.name}", flush=True)
         rclpy.init(args=[], signal_handler_options=SignalHandlerOptions.NO)
@@ -382,13 +405,23 @@ def main():
         executor = SingleThreadedExecutor()
         executor.add_node(node)
         moveit = MoveItHealth(node, monitor)
-        for source, topic in TOPICS.items():
+        for source, topic in topics.items():
             node.create_subscription(JointState, topic, lambda msg, role=source: monitor.receive(role, msg),
                                      qos_profile_sensor_data)
-        node.create_subscription(DynamicJointState, FOLLOWER_LOAD_TOPIC, monitor.receive_follower_load,
-                                 qos_profile_sensor_data)
-        if session_recorder is not None:
-            node.create_subscription(JointTrajectory, COMMAND_TOPIC, session_recorder.command,
+        followers = ({f"follower_{side}": f"/omx/{side}" for side in ("left", "right")}
+                     if args.dual else {"follower": ""})
+        for role, prefix in followers.items():
+            load_topic = f"{prefix}/follower/dynamic_joint_states" if prefix else FOLLOWER_LOAD_TOPIC
+            node.create_subscription(DynamicJointState, load_topic,
+                                     lambda msg, source=role: monitor.receive_follower_load(msg, source),
+                                     qos_profile_sensor_data)
+            if session_recorder is not None:
+                node.create_subscription(JointTrajectory, f"{prefix}{COMMAND_TOPIC}",
+                                         lambda msg, source=role: session_recorder.command(msg, source),
+                                         qos_profile_sensor_data)
+        for view, topic in camera_topics.items():
+            node.create_subscription(CompressedImage, topic,
+                                     lambda msg, role=view: cameras.receive_compressed(role, msg),
                                      qos_profile_sensor_data)
         ros = Thread(target=executor.spin, name="OMX telemetry")
         ros.start()
