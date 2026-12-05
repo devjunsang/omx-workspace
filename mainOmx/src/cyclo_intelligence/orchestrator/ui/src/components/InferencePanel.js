@@ -86,7 +86,8 @@ const InferencePanel = () => {
   const isInferencing =
     inferenceStatus.inferencePhase === InferencePhase.INFERENCING;
   const inferenceMode = info.inferenceMode || 'simulation';
-  const isRobotMode = inferenceMode === 'robot';
+  const isDualOmx = robotType === 'omx_dual';
+  const isRobotMode = !isDualOmx && inferenceMode === 'robot';
   const actionRequestMode =
     String(info.actionRequestMode || '').trim().toLowerCase() === 'sync'
       ? 'sync'
@@ -496,10 +497,10 @@ const InferencePanel = () => {
           <button
             type="button"
             onClick={() => handleDeployModeChange('robot')}
-            disabled={isModeSwitchLocked}
+            disabled={isModeSwitchLocked || isDualOmx}
             className={deployButtonClass(isRobotMode, true)}
             aria-label="Use Real Robot Deploy"
-            title="Real Robot Deploy"
+            title={isDualOmx ? 'OMX Dual supports preview only' : 'Real Robot Deploy'}
           >
             <MdPrecisionManufacturing size={17} className="shrink-0" />
             <span className="truncate">Real Robot Deploy</span>

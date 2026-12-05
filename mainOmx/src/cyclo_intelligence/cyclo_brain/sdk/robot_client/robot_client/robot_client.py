@@ -206,6 +206,14 @@ class RobotClient:
         self._defer_subscriptions = bool(defer_subscriptions)
         self._subscription_selection = None
         self._action_groups = robot_schema.get_action_groups(section)
+        self._preview_action_groups = {}
+        if robot_type == "omx_dual" and not self._action_groups:
+            for group, cfg in robot_schema.get_recording_action_groups(section).items():
+                self._preview_action_groups[group] = {
+                    "msg_type": cfg["msg_type"],
+                    "joint_names": [f"{group}.{name}" for name in cfg["joint_names"]],
+                }
+                self._config["joint_groups"][f"follower_{group}"]["policy_joint_prefix"] = group
 
         # Thread-safe data stores
         self._lock = threading.Lock()
@@ -1220,14 +1228,15 @@ class RobotClient:
         action_keys: Optional[list[str]] = None,
     ) -> tuple[list[str], np.ndarray]:
         """Build a single joint trajectory point for preview-only consumers."""
-        keys = list(action_keys) if action_keys else self._action_keys
+        preview_groups = getattr(self, "_preview_action_groups", {}) or self._action_groups
+        keys = list(action_keys) if action_keys else sorted(preview_groups)
         values = np.asarray(action, dtype=np.float64).reshape(-1)
         joint_names: list[str] = []
         positions: list[float] = []
         offset = 0
         for action_key in keys:
             publish_key = self._resolve_action_key(action_key)
-            cfg = self._action_groups.get(publish_key)
+            cfg = preview_groups.get(publish_key)
             if cfg is None:
                 continue
             msg_type = cfg["msg_type"]
@@ -1239,6 +1248,11 @@ class RobotClient:
             names = list(cfg.get("joint_names", []))
             joint_names.extend(names)
             positions.extend(float(v) for v in segment[:len(names)])
+        if getattr(self, "_preview_action_groups", {}) and (
+            len(keys) != len(preview_groups) or set(keys) != set(preview_groups)
+            or len(values) != offset or not np.isfinite(values).all()
+        ):
+            return [], np.empty(0, dtype=np.float64)
         return joint_names, np.asarray(positions, dtype=np.float64)
 
     def publish_action_preview(

@@ -173,6 +173,8 @@ class ControlLoop:
         execution_contract: ExecutionContract | None = None,
         action_steps: int = 0,
     ) -> None:
+        if robot_type == "omx_dual" and publish_to_robot:
+            raise ValueError("OMX Dual inference supports preview only")
         duration_s = float(initial_pose_sync_duration_s)
         if not math.isfinite(duration_s) or not 1.0 <= duration_s <= 60.0:
             raise ValueError(
@@ -211,7 +213,7 @@ class ControlLoop:
             )
             self._robot = RobotClient(
                 robot_type,
-                enable_command_publishers=True,
+                enable_command_publishers=(robot_type != "omx_dual"),
                 enable_preview_publisher=True,
                 subscribe_images=False,
                 subscribe_state=bool(publish_to_robot),
@@ -589,6 +591,8 @@ class ControlLoop:
             self._set_publish_to_robot_locked(bool(publish_to_robot))
 
     def _set_publish_to_robot_locked(self, publish_to_robot: bool) -> None:
+        if publish_to_robot and getattr(self._robot, "_robot_type", None) == "omx_dual":
+            raise ValueError("OMX Dual inference supports preview only")
         if self._step_schedule and not publish_to_robot:
             raise ValueError("step execution requires command receipts; preview-only is unsupported")
         if (not publish_to_robot and self._input_execution_contract.request_after

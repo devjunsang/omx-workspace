@@ -38,6 +38,7 @@ export default function useJointStateSubscription(
   const lastJointUpdateRef = useRef(0);
   const lastActionUpdateRef = useRef(0);
   const visualizationSource = options.visualizationSource || 'state';
+  const previewJointPrefix = options.previewJointPrefix || '';
   const liveUpdateHz =
     typeof options.liveUpdateHz === 'number' && options.liveUpdateHz > 0
       ? options.liveUpdateHz
@@ -77,24 +78,28 @@ export default function useJointStateSubscription(
     (msg) => {
       if (!msg.joint_names || !msg.points || msg.points.length === 0) return;
 
-      const firstPoint = msg.points[0];
-      const positions = firstPoint?.positions;
+      let names = msg.joint_names;
+      let points = msg.points.map((point) => point.positions);
+      if (previewJointPrefix) {
+        const indices = names.flatMap((name, index) => name.startsWith(previewJointPrefix) ? [index] : []);
+        if (!indices.length || points.some((point) => point?.length !== names.length)) return;
+        names = indices.map((index) => names[index].slice(previewJointPrefix.length));
+        points = points.map((point) => indices.map((index) => point[index]));
+      }
+      const positions = points[0];
       if (visualizationSource === 'action' && positions && positions.length > 0) {
         const now = Date.now();
         if (now - lastActionUpdateRef.current >= throttleMs) {
           lastActionUpdateRef.current = now;
-          setJointValues({ name: msg.joint_names, position: positions });
+          setJointValues({ name: names, position: positions });
         }
       }
 
       if (setActionChunk) {
-        setActionChunk({
-          names: msg.joint_names,
-          points: msg.points.map((p) => p.positions),
-        });
+        setActionChunk({ names, points });
       }
     },
-    [setJointValues, setActionChunk, visualizationSource, throttleMs]
+    [setJointValues, setActionChunk, visualizationSource, throttleMs, previewJointPrefix]
   );
 
   const handleActionCommand = useCallback(

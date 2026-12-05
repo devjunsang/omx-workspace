@@ -199,7 +199,7 @@ export default function InferencePage({ isActive = true }) {
             isDualOmx && 'items-stretch justify-start')}>
             {show3DViewer && isDualOmx && isActive && (
               <div className="min-w-0 max-w-[640px] basis-3/5 flex-1 pt-8">
-                <DualOmxView />
+                <DualOmxView showInferencePreview />
               </div>
             )}
             {show3DViewer && !isDualOmx && (

@@ -68,3 +68,16 @@ def test_only_selected_groups_receive_prediction_hold_and_slow_start():
     bot.publish_initial_pose_sync(values, keys)
     for key in bot._action_groups:
         assert len(bot._command_publishers[f"leader_{key}"].messages) == (3 if key in keys else 0)
+
+
+def test_dual_preview_qualifies_both_arms_without_robot_commands():
+    bot = RobotClient("omx_dual", defer_subscriptions=True)
+    assert not bot._action_groups
+    assert not bot._command_publishers
+    prediction = np.arange(12, dtype=np.float64)
+    names, values = bot.build_action_preview(prediction, ["left", "right"])
+    assert names[:2] == ["left.joint1", "left.joint2"]
+    assert names[6:8] == ["right.joint1", "right.joint2"]
+    np.testing.assert_array_equal(values, prediction)
+    assert bot.build_action_preview(prediction[:-1], ["left", "right"])[0] == []
+    assert bot.build_action_preview(prediction[:6], ["left"])[0] == []

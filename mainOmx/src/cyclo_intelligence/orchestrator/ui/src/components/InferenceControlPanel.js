@@ -312,9 +312,9 @@ export default function InferenceControlPanel() {
   const executeStartIntent = useCallback(async (intent, inferenceMode) => {
     if (!intent) return;
     await executeCommand(intent.commandName, intent.commandString, {
-      inferenceMode,
+      inferenceMode: robotType === 'omx_dual' ? 'simulation' : inferenceMode,
     });
-  }, [executeCommand]);
+  }, [executeCommand, robotType]);
 
   const handleStart = useCallback(async () => {
     let readiness = backendReadiness;
@@ -359,7 +359,7 @@ export default function InferenceControlPanel() {
       return;
     }
 
-    const inferenceMode = taskInfo.inferenceMode || 'simulation';
+    const inferenceMode = robotType === 'omx_dual' ? 'simulation' : (taskInfo.inferenceMode || 'simulation');
     const willRunInitialPoseSync = Boolean(
       taskInfo.initialPoseSync &&
       startIntent.commandString === 'start_inference'
@@ -392,6 +392,7 @@ export default function InferenceControlPanel() {
     backendReadiness,
     refreshBackendStatus,
     canResume,
+    robotType,
     taskInfo.policyPath,
     taskInfo.inferenceMode,
     taskInfo.initialPoseSync,

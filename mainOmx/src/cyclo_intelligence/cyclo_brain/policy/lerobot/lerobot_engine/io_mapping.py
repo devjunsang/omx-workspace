@@ -23,7 +23,9 @@ Owns:
 
 from __future__ import annotations
 
+import json
 import logging
+from pathlib import Path
 from typing import Dict, Iterable
 
 from .constants import IMAGE_KEY_PREFIX as _IMAGE_KEY_PREFIX
@@ -35,6 +37,26 @@ from robot_client.camera_mapping import resolve_camera_mappings
 
 
 logger = logging.getLogger("lerobot_engine")
+
+
+def _read_training_dataset_mapping(model_path, dataset_root=Path("/workspace/lerobot")):
+    from cyclo_lerobot_io.mapping import mapping_from_features
+
+    try:
+        training = json.loads((Path(model_path) / "train_config.json").read_text())
+        dataset = training["dataset"]
+        root = Path(dataset["root"]).relative_to("/workspace/lerobot")
+        info_path = (dataset_root / root / "meta/info.json").resolve()
+        info_path.relative_to(dataset_root.resolve())
+        info = json.loads(info_path.read_text())
+        mapping = mapping_from_features(
+            info["features"], repo_id=dataset.get("repo_id"), revision=dataset.get("revision"),
+        )
+    except (OSError, TypeError, ValueError, KeyError) as exc:
+        raise ValueError("OMX Dual requires cyclo_io_mapping.json or the original local training dataset metadata") from exc
+    if mapping is None:
+        raise ValueError("OMX Dual training dataset metadata must include named state and action channels")
+    return mapping
 
 
 class IoMappingMixin:
@@ -93,9 +115,10 @@ class IoMappingMixin:
 
         from cyclo_lerobot_io.mapping import read_mapping
 
-        self._channel_mapping = ChannelMapping(
-            self._robot, self._policy.config, read_mapping(self._loaded_model_path), modalities,
-        )
+        channel_metadata = read_mapping(self._loaded_model_path)
+        if robot_type == "omx_dual" and channel_metadata is None:
+            channel_metadata = _read_training_dataset_mapping(self._loaded_model_path)
+        self._channel_mapping = ChannelMapping(self._robot, self._policy.config, channel_metadata, modalities)
         self._channel_mapping.validate_processors(self._preprocessor, getattr(self, "_postprocessor", None))
         self._robot.configure_joint_views(self._channel_mapping.joint_views)
         self._state_modalities = modalities

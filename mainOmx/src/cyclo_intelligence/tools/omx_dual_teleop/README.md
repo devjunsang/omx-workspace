@@ -178,7 +178,13 @@ L/R 표기 반전은 두 세트를 종료하고 `devices.json`의 `pairs.left`�
 변환 결과는 **L 6개 + R 6개**의 12차원 상태와 12차원 행동, 카메라 4대다.
 열 이름은 `left.joint1`부터 `left.gripper_joint_1`, 이어서 같은 순서의 `right.*`다.
 이 데이터로 양팔 ACT를 새로 학습할 때 같은 12차원 구조와 카메라 입력을 사용한다.
-프로필에는 실물 추론용 명령 발행 토픽을 정의하지 않는다.
+### Inference 탭에서 양팔 예측 보기
+
+`omx_dual`을 선택하고 **Inference → 3D Sim Deploy**에서 양팔 ACT 체크포인트의 `pretrained_model` 폴더를 지정한다. **Start Inference**를 누르면 **L Follower**와 **R Follower**에 각 팔의 예측값이 표시된다. 각 모델의 소스 선택기로 실시간 관절 상태를 볼 수 있다. 모델을 불러오려면 좌우 관절 상태와 체크포인트가 요구하는 카메라 입력이 수신되어야 한다.
+
+로더는 체크포인트의 `cyclo_io_mapping.json`을 사용한다. 이 파일이 없는 기존 체크포인트는 `train_config.json`에 기록된 `/workspace/lerobot/` 아래 학습 데이터의 `meta/info.json`을 읽는다. 다른 PC로 옮길 때는 채널 매핑 파일 또는 원래 데이터셋의 메타데이터도 같은 경로에 준비한다.
+
+이 프로필에서 추론 출력은 화면 미리보기에만 사용된다. **Real Robot Deploy**는 비활성화되어 있다.
 
 ## 비구동 검증
 
