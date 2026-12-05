@@ -3,6 +3,7 @@
 #   1. open_manipulator container
 #   2. Follower launch (omx_f_follower_ai) and wait for arm_controller
 #   3. Leader launch (omx_l_leader_ai), only after the operator confirms
+#      (--smooth: Leader through scripts/motion_smoothing/smoother.py instead)
 #   4. Cyclo Intelligence (web UI)
 #   5. Optional: cyclo_sync.sh, LeRobot worker
 #
@@ -12,6 +13,7 @@
 #   scripts/start_mainomx.sh --sync      # also register repo robot configs in Cyclo
 #   scripts/start_mainomx.sh --lerobot   # also start the LeRobot worker (training/inference only)
 #   scripts/start_mainomx.sh --no-leader # Follower only (no motion commands)
+#   scripts/start_mainomx.sh --smooth    # Leader -> smoother -> Follower (speed/accel limited, slow first sync)
 #
 # Only calls the existing mainOmx scripts and official launch files; it changes
 # no settings. Prerequisite: scripts/setup_mainomx.sh (or --setup) and the ports in mainOmx/.env.
@@ -19,6 +21,9 @@
 # SAFETY: once the Leader starts, the official Follower controller follows
 # /leader/joint_trajectory with no speed limit and no Control Manager
 # (AGENTS.md section 8). The Leader therefore never starts without confirmation.
+# --smooth limits speed/acceleration with UNVERIFIED test values and changes
+# what Cyclo records as action (the smoothed command); see
+# Docs/devjunsang/MOTION_SMOOTHING_REPORT.html.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -29,15 +34,17 @@ LEROBOT=0
 LEADER=1
 ASSUME_YES=0
 SETUP=0
+SMOOTH=0
 for arg in "$@"; do
     case "$arg" in
         --all) SYNC=1; LEROBOT=1 ;;
         --setup) SETUP=1 ;;
+        --smooth) SMOOTH=1 ;;
         --sync) SYNC=1 ;;
         --lerobot) LEROBOT=1 ;;
         --no-leader) LEADER=0 ;;
         --yes) ASSUME_YES=1 ;;
-        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
         *) omx_die "알 수 없는 옵션: $arg (--help 참고)" ;;
     esac
 done
@@ -105,8 +112,22 @@ fi
 # 3. Leader -------------------------------------------------------------------
 if [ "$LEADER" = 0 ]; then
     omx_log "Leader: skipped (--no-leader)"
-elif launch_running omx_l_leader_ai.launch.py; then
+elif [ "$SMOOTH" = 0 ] && launch_running leader_raw.launch.py; then
+    omx_log "Leader: smoothing Leader is running (to switch: scripts/motion_smoothing/test_smoothing.sh stop)"
+elif [ "$SMOOTH" = 1 ] && launch_running omx_smoothing/smoother.py; then
+    omx_log "Leader: smoothing already running"
+elif [ "$SMOOTH" = 1 ] && launch_running omx_l_leader_ai.launch.py; then
+    omx_die "공식 Leader가 실행 중입니다. Follower를 받친 뒤 scripts/stop_mainomx.sh로 끄고 다시 --smooth로 실행하세요"
+elif [ "$SMOOTH" = 0 ] && launch_running omx_l_leader_ai.launch.py; then
     omx_log "Leader: already running"
+elif [ "$SMOOTH" = 1 ]; then
+    omx_log "Leader: starting with motion smoothing (Follower moves to the Leader pose at 0.3 rad/s first)"
+    if [ "$ASSUME_YES" = 1 ] || [ ! -t 0 ]; then
+        [ "$ASSUME_YES" = 1 ] || omx_die "확인을 받을 터미널이 없습니다. 터미널에서 직접 실행하거나 --yes를 붙이세요"
+        "${ROOT}/scripts/motion_smoothing/test_smoothing.sh" start --yes </dev/null
+    else
+        "${ROOT}/scripts/motion_smoothing/test_smoothing.sh" start
+    fi
 else
     cat <<'EOF'
 
