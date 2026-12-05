@@ -2,15 +2,17 @@
 import argparse
 import asyncio
 import csv
+import errno
 from datetime import datetime, timezone
 import math
 import os
 from pathlib import Path
+import socket
 from threading import Lock, Thread
 import time
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, Response
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
@@ -21,6 +23,7 @@ from sensor_msgs.msg import JointState
 import uvicorn
 
 from cameras import Cameras, VIEWS
+from isaac_launcher import IsaacLauncher
 from telemetry_schema import CSV_FIELDS, FIELDS
 
 
@@ -154,7 +157,7 @@ class MoveItHealth:
             self.sent_at = now
 
 
-def create_app(monitor, cameras):
+def create_app(monitor, cameras, isaac=None):
     app = FastAPI(openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
@@ -167,7 +170,17 @@ def create_app(monitor, cameras):
         snapshot = monitor.snapshot()
         for source in snapshot["sources"].values():
             del source["samples"]
+        if isaac is not None:
+            snapshot["isaac"] = isaac.snapshot()
         return snapshot
+
+    if isaac is not None:
+        @app.post("/api/isaac/start")
+        def start_isaac(request: Request):
+            if request.headers.get("origin") != f"http://{request.headers.get('host')}":
+                return Response(status_code=403)
+            code, state = isaac.start()
+            return JSONResponse(state, status_code=code, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/cameras/{view}")
     def camera(view: str):
@@ -204,6 +217,32 @@ def create_app(monitor, cameras):
     return app
 
 
+def run_web(app, port, port_file):
+    options = {"host": "127.0.0.1", "port": port, "ws": "websockets", "access_log": False}
+    if port_file is None:
+        uvicorn.run(app, **options)
+        return
+    with socket.socket() as listening:
+        try:
+            listening.bind(("127.0.0.1", port))
+        except OSError as error:
+            if error.errno != errno.EADDRINUSE:
+                raise
+            listening.bind(("127.0.0.1", 0))
+        chosen = listening.getsockname()[1]
+        pending = port_file.with_suffix(".tmp")
+        pending.write_text(f"{chosen}\n", encoding="utf-8")
+        pending.replace(port_file)
+        options["port"] = chosen
+        server = uvicorn.Server(uvicorn.Config(app, **options))
+        try:
+            server.run(sockets=[listening])
+        except KeyboardInterrupt:
+            pass
+        if not server.started:
+            raise SystemExit(3)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
@@ -211,7 +250,17 @@ def main():
     parser.add_argument("--record-dir", type=Path)
     parser.add_argument("--report-dir", type=Path)
     parser.add_argument("--mock-cameras", action="store_true")
+    parser.add_argument("--port-file", type=Path)
+    parser.add_argument("--isaac-launcher", type=Path)
+    parser.add_argument("--isaac-logs", type=Path)
     args = parser.parse_args()
+    if bool(args.isaac_launcher) != bool(args.isaac_logs):
+        parser.error("--isaac-launcher and --isaac-logs must be specified together")
+    isaac = None
+    if args.isaac_launcher:
+        if not args.isaac_launcher.is_absolute():
+            parser.error("--isaac-launcher must be a fixed absolute path")
+        isaac = IsaacLauncher(args.isaac_launcher, args.isaac_logs)
     if not math.isfinite(args.stale_seconds) or args.stale_seconds <= 0:
         parser.error("--stale-seconds must be positive")
     if args.report_dir is not None:
@@ -245,11 +294,10 @@ def main():
         ros.start()
         try:
             cameras.start()
-            uvicorn.run(
-                create_app(monitor, cameras), host="127.0.0.1",
-                port=args.port, ws="websockets", access_log=False,
-            )
+            run_web(create_app(monitor, cameras, isaac), args.port, args.port_file)
         finally:
+            if isaac is not None:
+                isaac.close()
             cameras.close()
             executor.shutdown()
             ros.join()

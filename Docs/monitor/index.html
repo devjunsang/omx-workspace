@@ -12,7 +12,9 @@ h1,h2,h3,p,figure{margin:0}h1{font-size:1.35rem;letter-spacing:-.04em}.brand{dis
 main{padding-top:1.5rem;padding-bottom:3rem}.section-title{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem}h2{font-size:1.15rem;font-weight:700}h3{font-size:1rem}.meta,small{color:#99afc4;font-size:.82rem}
 .cameras,.joint-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem}.card,.plot-section{background:#111c29;border:1px solid #28394d;border-radius:.8rem;overflow:hidden}
 .camera-head{display:flex;justify-content:space-between;align-items:center;gap:.4rem;padding:.65rem .9rem}.feed{position:relative;background:#0b1420;aspect-ratio:16/9;display:grid;place-items:center;overflow:hidden}.feed img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}.feed img[hidden]{display:none}.feed[aria-busy=true] .camera-note{opacity:.72}.camera-note{color:#9bb1c8;text-align:center;padding:1rem}.camera-note[hidden]{display:none}
-.telemetry,.plot-section{margin-top:1.3rem}.joint-grid>section{padding:.85rem;overflow:auto}.joint-grid>section>p{margin:.25rem 0 .55rem;font-size:.85rem}
+.telemetry,.plot-section{margin-top:1.3rem}
+.isaac-card{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.6rem;padding:.8rem .95rem;margin-bottom:1rem}.isaac-card[hidden]{display:none}
+.isaac-card button{background:#21435b;color:#e4edf6;border:1px solid #588ba6;border-radius:.4rem;padding:.45rem .7rem;font:inherit;cursor:pointer}.isaac-card button:disabled{opacity:.52;cursor:default}.joint-grid>section{padding:.85rem;overflow:auto}.joint-grid>section>p{margin:.25rem 0 .55rem;font-size:.85rem}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{text-align:left;padding:.42rem .5rem;border-bottom:1px solid #28394d}th{color:#99afc4;font-size:.78rem;font-weight:600}td:first-child{font-weight:650}tr:last-child td{border-bottom:0}
 .online{color:#8ce4bd}.warning{color:#f4ce96}.muted{color:#99afc4}.plot-section{padding:1rem}canvas{display:block;width:100%;height:13rem;margin-top:.75rem}select{font:inherit;background:#172536;color:inherit;border:1px solid #314357;padding:.25rem .45rem;border-radius:.35rem;margin:0 .6rem .45rem .2rem}.controls{display:flex;flex-wrap:wrap;align-items:baseline;gap:.4rem}
 @media(max-width:700px){
@@ -31,6 +33,10 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;whit
   </div>
 </header>
 <main>
+  <section class="card isaac-card" id="isaac-panel" hidden aria-labelledby="isaac-title">
+    <div><h2 id="isaac-title">Isaac Sim</h2><p class="meta" id="isaac-state" role="status">실행 대기</p></div>
+    <button type="button" id="isaac-start">Isaac Sim 시작</button>
+  </section>
   <section aria-labelledby="camera-heading">
     <div class="section-title"><h2 id="camera-heading">카메라</h2><p class="meta" id="camera-mode">정면과 탑뷰</p></div>
     <div class="cameras">
@@ -61,6 +67,53 @@ const recording = document.getElementById("recording");
 const mode = document.getElementById("mode");
 const moveit = document.getElementById("moveit");
 const cameraMode = document.getElementById("camera-mode");
+const isaacPanel = document.getElementById("isaac-panel");
+const isaacButton = document.getElementById("isaac-start");
+const isaacStatus = document.getElementById("isaac-state");
+const isaacLabels = {
+  idle: "실행 대기", starting: "시작 중", running: "Isaac Sim 실행 중",
+  slow: "시작 응답 대기 중", stopped: "종료됨", failed: "시작 실패 또는 비정상 종료",
+};
+let isaacPending = false;
+function showIsaac(state) {
+  isaacPanel.hidden = false;
+  isaacButton.disabled = isaacPending || ["starting", "running", "slow"].includes(state.state);
+  isaacStatus.textContent = isaacLabels[state.state] || "상태 확인 불가";
+  if ((state.state === "failed" || state.state === "slow") && state.log_file) {
+    isaacStatus.textContent += ` · ${state.log_file}`;
+  }
+}
+async function refreshIsaac() {
+  try {
+    const reply = await fetch("/api/status", {cache:"no-store", signal:AbortSignal.timeout(1800)});
+    if (!reply.ok) throw new Error("Status unavailable");
+    const payload = await reply.json();
+    if (!payload.isaac) return;
+    if (!isaacPending) showIsaac(payload.isaac);
+  } catch {
+    if (!isaacPanel.hidden && !isaacPending) {
+      isaacStatus.textContent = "Isaac Sim 상태 연결 끊김";
+      isaacButton.disabled = true;
+    }
+  }
+  setTimeout(refreshIsaac, 1000);
+}
+isaacButton.onclick = async () => {
+  isaacPending = true;
+  isaacButton.disabled = true;
+  isaacStatus.textContent = "실행 요청 중";
+  try {
+    const reply = await fetch("/api/isaac/start", {method:"POST", signal:AbortSignal.timeout(4000)});
+    if (![202, 409, 503].includes(reply.status)) throw new Error("Start unavailable");
+    const state = await reply.json();
+    isaacPending = false;
+    showIsaac(state);
+  } catch {
+    isaacPending = false;
+    isaacStatus.textContent = "실행 요청 결과 확인 중";
+  }
+};
+refreshIsaac();
 let mockMode = false;
 const cameraPanels = [...document.querySelectorAll("[data-view]")].map(panel => ({
   view: panel.dataset.view, image: panel.querySelector("img"),

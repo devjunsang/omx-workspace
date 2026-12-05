@@ -12,7 +12,12 @@ if [[ "${ROS_DOMAIN_ID:-}" != 173 && "${ROS_DOMAIN_ID:-}" != 176 ]]; then
     printf '%s\n' 'Expected the existing OMX desktop ROS domain.' >&2
     exit 2
 fi
-port="${OMX_DASHBOARD_PORT:-8766}"
+preferred_port="${OMX_DASHBOARD_PORT:-8766}"
+port_file="$desktop_logs/dashboard-port"
+isaac_args=()
+if [[ -n "${OMX_ISAAC_LAUNCHER:-}" ]]; then
+    isaac_args=(--isaac-launcher "$OMX_ISAAC_LAUNCHER" --isaac-logs "$desktop_logs")
+fi
 export OMX_MONITOR_DESKTOP=1
 moveit_pid=
 server_pid=
@@ -60,13 +65,15 @@ else
     unset OMX_MONITOR_MOCK OMX_DOMAIN
     mock_args=()
 fi
-setsid "$directory/../monitor/start_monitor.sh" --port "$port" "${mock_args[@]}" \
+setsid "$directory/../monitor/start_monitor.sh" --port "$preferred_port" --port-file "$port_file" "${mock_args[@]}" "${isaac_args[@]}" \
     --record-dir "$desktop_logs/raw/telemetry" --report-dir "$desktop_logs/reports" &
 server_pid=$!
 
 for ((attempt=0; attempt<40; attempt++)); do
     kill -0 "$server_pid" "$moveit_pid" || exit 1
-    if /usr/bin/python3 - "$port" <<'PY'
+    port=""
+    if [[ -r "$port_file" ]]; then read -r port < "$port_file"; fi
+    if [[ "$port" =~ ^[0-9]+$ ]] && /usr/bin/python3 - "$port" <<'PY'
 import json
 import sys
 from urllib.error import URLError
