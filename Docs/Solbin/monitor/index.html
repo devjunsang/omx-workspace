@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OMX 관절 모니터</title>
+<style>
+:root{color-scheme:dark;background:#0a111a;color:#e4edf6;font:15px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0}main,.topbar{max-width:90rem;margin:auto;padding-inline:clamp(1rem,4vw,3.5rem)}
+header{border-bottom:1px solid #27384a;background:#0d1723}.topbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.8rem;padding-block:1.1rem}
+h1,h2,h3,p,figure{margin:0}h1{font-size:1.35rem;letter-spacing:-.04em}.brand{display:flex;gap:.75rem;align-items:center}.mark{background:#65c9eb;color:#102032;font-weight:800;border-radius:.55rem;padding:.35rem .5rem;font-size:.83rem;letter-spacing:.04em}
+.statusline{display:flex;gap:.45rem;flex-wrap:wrap}.statusline span,.badge{background:#172536;border:1px solid #314357;border-radius:999px;padding:.25rem .65rem;font-size:.8rem}
+#shutdown{background:#49262d;color:#ffe6e9;border:1px solid #a7616b;border-radius:.4rem;padding:.35rem .7rem;font:inherit;cursor:pointer}#shutdown:disabled{opacity:.55;cursor:default}
+main{padding-top:1.5rem;padding-bottom:3rem}.section-title{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem}h2{font-size:1.15rem;font-weight:700}h3{font-size:1rem}.meta,small{color:#99afc4;font-size:.82rem}
+.cameras,.joint-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem}.card,.plot-section{background:#111c29;border:1px solid #28394d;border-radius:.8rem;overflow:hidden}
+.camera-head{display:flex;justify-content:space-between;align-items:center;gap:.4rem;padding:.65rem .9rem}.feed{position:relative;background:#0b1420;aspect-ratio:16/9;display:grid;place-items:center;overflow:hidden}.feed img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}.feed img[hidden]{display:none}.feed[aria-busy=true] .camera-note{opacity:.72}.camera-note{color:#9bb1c8;text-align:center;padding:1rem}.camera-note[hidden]{display:none}
+.telemetry,.plot-section{margin-top:1.3rem}
+.isaac-card{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.6rem;padding:.8rem .95rem;margin-bottom:1rem}
+.isaac-card button{background:#21435b;color:#e4edf6;border:1px solid #588ba6;border-radius:.4rem;padding:.45rem .7rem;font:inherit;cursor:pointer}.isaac-card button:disabled{opacity:.52;cursor:default}.joint-grid>section{padding:.85rem;overflow:auto}.joint-grid>section>p{margin:.25rem 0 .55rem;font-size:.85rem}
+.session-recording[hidden]{display:none}.session-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}.session-actions a{color:#9edcff}.session-actions button:first-child:not(:disabled){background:#285569}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{text-align:left;padding:.42rem .5rem;border-bottom:1px solid #28394d}th{color:#99afc4;font-size:.78rem;font-weight:600}td:first-child{font-weight:650}tr:last-child td{border-bottom:0}
+.online{color:#8ce4bd}.warning{color:#f4ce96}.muted{color:#99afc4}.plot-section{padding:1rem}canvas{display:block;width:100%;height:13rem;margin-top:.75rem}select{font:inherit;background:#172536;color:inherit;border:1px solid #314357;padding:.25rem .45rem;border-radius:.35rem;margin:0 .6rem .45rem .2rem}.controls{display:flex;flex-wrap:wrap;align-items:baseline;gap:.4rem}
+@media(max-width:700px){
+  .joint-grid{grid-template-columns:1fr}.feed{aspect-ratio:4/3}.camera-head{padding:.5rem}
+  .camera-head h3{font-size:.85rem}.camera-head .badge{padding:.14rem .36rem;font-size:.68rem}
+  .joint-grid>section{padding:.65rem}table{table-layout:fixed;white-space:normal}
+  th,td{padding:.35rem .2rem;overflow-wrap:anywhere}th:first-child{width:35%}
+  th{font-size:.7rem}td{font-size:.77rem}
+}
+@media(max-width:255px){.cameras{grid-template-columns:1fr}}
+</style>
+<header>
+  <div class="topbar">
+    <div class="brand"><b class="mark" aria-hidden="true">OMX</b><h1>OMX 모니터</h1></div>
+    <div class="statusline" aria-live="polite"><span id="mode">모드 확인 중</span><span id="moveit">MoveIt 확인 중</span><span id="connection">서버 연결 중</span></div>
+    <button type="button" id="shutdown" hidden disabled>OMX 전체 종료</button>
+  </div>
+</header>
+<main>
+  <section class="card isaac-card" aria-labelledby="isaac-title">
+    <div><h2 id="isaac-title">Isaac Sim</h2><p class="meta" id="isaac-state" role="status">실행 상태 확인 중</p></div>
+    <button type="button" id="isaac-start" disabled>Isaac Sim 시작</button>
+  </section>
+  <section class="card isaac-card session-recording" id="session-recording" aria-labelledby="session-title" hidden>
+    <div><h2 id="session-title">조작 레코딩</h2><p class="meta" id="session-status" role="status"></p></div>
+    <div class="session-actions">
+      <button type="button" id="record-arm" disabled>레코딩</button>
+      <button type="button" id="record-stop" disabled>정지</button>
+      <a id="record-report" hidden>Excel 보고서</a>
+      <a id="record-archive" hidden>영상·보고서 묶음</a>
+    </div>
+  </section>
+  <section aria-labelledby="camera-heading">
+    <div class="section-title"><h2 id="camera-heading">카메라</h2><p class="meta" id="camera-mode">핸드와 탑뷰</p></div>
+    <div class="cameras">
+      <figure class="card" data-view="front"><figcaption class="camera-head"><h3>핸드 카메라</h3><span class="badge muted">대기</span></figcaption><div class="feed"><img alt="핸드 카메라 영상" hidden><p class="camera-note">프레임 대기 중</p></div></figure>
+      <figure class="card" data-view="top"><figcaption class="camera-head"><h3>탑뷰 카메라</h3><span class="badge muted">대기</span></figcaption><div class="feed"><img alt="탑뷰 카메라 영상" hidden><p class="camera-note">프레임 대기 중</p></div></figure>
+    </div>
+  </section>
+  <section class="telemetry" aria-labelledby="joint-heading">
+    <div class="section-title"><h2 id="joint-heading">실시간 관절 상태</h2><p id="recording" class="meta">기록 상태 확인 중</p></div>
+    <div id="sources" class="joint-grid"></div>
+  </section>
+  <section class="plot-section">
+    <div class="section-title"><h2>최근 30초</h2><small><span style="color:#84e4bd">●</span> Leader　<span style="color:#8fb9ff">●</span> Follower</small></div>
+    <div class="controls">
+      <label>관절 <select id="joint"></select></label>
+      <label>항목 <select id="field">
+        <option value="position">위치 (rad)</option>
+        <option value="velocity">속도 (rad/s)</option>
+        <option value="load_percent">부하 크기 (%)</option>
+      </select></label>
+    </div>
+    <canvas id="plot" role="img" aria-label="선택한 관절의 수신 시각 기준 최근 30초 그래프"></canvas>
+  </section>
+</main>
+<script>
+const connection = document.getElementById("connection");
+const recording = document.getElementById("recording");
+const mode = document.getElementById("mode");
+const moveit = document.getElementById("moveit");
+const cameraMode = document.getElementById("camera-mode");
+const isaacButton = document.getElementById("isaac-start");
+const isaacStatus = document.getElementById("isaac-state");
+const shutdownButton = document.getElementById("shutdown");
+const recordPanel = document.getElementById("session-recording");
+const recordStatus = document.getElementById("session-status");
+const recordArm = document.getElementById("record-arm");
+const recordStop = document.getElementById("record-stop");
+const recordReport = document.getElementById("record-report");
+const recordArchive = document.getElementById("record-archive");
+let recordingActionPending = false;
+let shutdownPending = false;
+let shutdownRequested = false;
+const isaacLabels = {
+  idle: "실행 대기", starting: "시작 중", running: "Isaac Sim 실행 중",
+  slow: "시작 응답 대기 중", stopped: "종료됨", failed: "시작 실패 또는 비정상 종료",
+};
+let isaacPending = false;
+function showSessionRecording(record) {
+  recordPanel.hidden = !record;
+  if (!record) return;
+  const statuses = {
+    idle: "레코딩을 누르면 첫 조작을 기다립니다.",
+    armed: "조작 대기 중 · 관절 목표가 바뀌면 기록합니다.",
+    recording: "기록 중 · 관절, 부하, 핸드·탑뷰",
+    saving: "영상과 Excel 보고서 저장 중",
+    ready: "보고서 저장 완료",
+    error: "기록 또는 보고서 저장 실패",
+  };
+  recordStatus.textContent = statuses[record.state] + (record.error ? ` · ${record.error}` : "");
+  recordArm.disabled = shutdownRequested || recordingActionPending || ["armed", "recording", "saving"].includes(record.state);
+  recordStop.disabled = shutdownRequested || recordingActionPending || !["armed", "recording"].includes(record.state);
+  recordStop.textContent = record.state === "armed" ? "대기 취소" : "정지";
+  for (const [link, url] of [[recordReport, record.report], [recordArchive, record.archive]]) {
+    link.hidden = !url;
+    if (url) link.href = url;
+    else link.removeAttribute("href");
+  }
+}
+async function changeSessionRecording(action) {
+  recordingActionPending = true;
+  recordArm.disabled = recordStop.disabled = true;
+  try {
+    const response = await fetch(`/api/recording/${action}`, {method:"POST", signal:AbortSignal.timeout(4000)});
+    if (!response.ok) throw new Error("Recording unavailable");
+    const state = await response.json();
+    recordingActionPending = false;
+    showSessionRecording(state);
+  } catch {
+    recordStatus.textContent = "레코딩 요청 결과 확인 중";
+  } finally {
+    recordingActionPending = false;
+  }
+}
+recordArm.onclick = () => changeSessionRecording("arm");
+recordStop.onclick = () => changeSessionRecording("stop");
+function showIsaac(state) {
+  isaacButton.disabled = shutdownRequested || isaacPending || !["idle", "stopped", "failed"].includes(state.state);
+  isaacStatus.textContent = isaacLabels[state.state] || "상태 확인 불가";
+  if ((state.state === "failed" || state.state === "slow") && state.log_file) {
+    isaacStatus.textContent += ` · ${state.log_file}`;
+  }
+}
+function showShutdownRequested() {
+  shutdownRequested = true;
+  shutdownButton.disabled = true;
+  shutdownButton.textContent = "OMX 종료 중";
+  isaacButton.disabled = true;
+  recordArm.disabled = recordStop.disabled = true;
+  connection.textContent = "장치 및 기록 정리 중";
+  connection.className = "warning";
+}
+shutdownButton.onclick = async () => {
+  if (!window.confirm("이 OMX 세션의 로봇 연결, Isaac Sim, MoveIt과 웹 모니터를 종료할까요?")) return;
+  shutdownPending = true;
+  shutdownButton.disabled = true;
+  try {
+    const reply = await fetch("/api/shutdown", {method:"POST", signal:AbortSignal.timeout(4000)});
+    if (reply.status !== 202) throw new Error("Shutdown unavailable");
+    showShutdownRequested();
+  } catch {
+    shutdownButton.textContent = "OMX 종료 다시 시도";
+    shutdownButton.disabled = false;
+  } finally {
+    shutdownPending = false;
+  }
+};
+async function refreshIsaac() {
+  if (shutdownRequested) return;
+  try {
+    const reply = await fetch("/api/status", {cache:"no-store", signal:AbortSignal.timeout(1800)});
+    if (!reply.ok) throw new Error("Status unavailable");
+    const payload = await reply.json();
+    if (!recordingActionPending) showSessionRecording(payload.session_recording);
+    shutdownButton.hidden = !payload.shutdown;
+    shutdownButton.disabled = shutdownPending || !payload.shutdown || shutdownRequested;
+    if (payload.shutdown?.requested) {
+      showShutdownRequested();
+      return;
+    }
+    if (!payload.isaac) {
+      isaacStatus.textContent = "Isaac Sim 실행 설정 없음 · 바탕화면 OMX로 실행하세요";
+      isaacButton.disabled = true;
+      return;
+    }
+    if (!isaacPending) showIsaac(payload.isaac);
+  } catch {
+    shutdownButton.disabled = true;
+    recordArm.disabled = recordStop.disabled = true;
+    if (!isaacPending) {
+      isaacStatus.textContent = "Isaac Sim 상태 연결 끊김";
+      isaacButton.disabled = true;
+    }
+  } finally {
+    setTimeout(refreshIsaac, 1000);
+  }
+}
+isaacButton.onclick = async () => {
+  isaacPending = true;
+  isaacButton.disabled = true;
+  isaacStatus.textContent = "실행 요청 중";
+  try {
+    const reply = await fetch("/api/isaac/start", {method:"POST", signal:AbortSignal.timeout(4000)});
+    if (![202, 409, 503].includes(reply.status)) throw new Error("Start unavailable");
+    const state = await reply.json();
+    isaacPending = false;
+    showIsaac(state);
+  } catch {
+    isaacPending = false;
+    isaacStatus.textContent = "실행 요청 결과 확인 중";
+  }
+};
+refreshIsaac();
+let mockMode = false;
+const cameraPanels = [...document.querySelectorAll("[data-view]")].map(panel => ({
+  view: panel.dataset.view, image: panel.querySelector("img"),
+  note: panel.querySelector(".camera-note"), badge: panel.querySelector(".badge"), url: null,
+}));
+async function refreshCamera(camera) {
+  if (shutdownRequested) return;
+  let next = 200;
+  try {
+    const response = await fetch(`/api/cameras/${camera.view}`, {cache:"no-store", signal:AbortSignal.timeout(1500)});
+    if (!response.ok) throw new Error(`Camera ${response.status}`);
+    const url = URL.createObjectURL(await response.blob());
+    camera.image.src = url;
+    camera.image.hidden = false;
+    camera.note.hidden = true;
+    if (camera.url) URL.revokeObjectURL(camera.url);
+    camera.url = url;
+    camera.badge.textContent = mockMode ? "모의 영상" : "수신 중";
+    camera.badge.className = "badge online";
+  } catch {
+    if (camera.url) URL.revokeObjectURL(camera.url);
+    camera.url = null;
+    camera.image.removeAttribute("src");
+    camera.image.hidden = true;
+    camera.note.hidden = false;
+    camera.note.textContent = "영상 없음 · 카메라 연결과 설정 확인";
+    camera.badge.textContent = "신호 없음";
+    camera.badge.className = "badge warning";
+    next = 1000;
+  } finally {
+    setTimeout(() => refreshCamera(camera), next);
+  }
+}
+for (const camera of cameraPanels) refreshCamera(camera);
+const sources = document.getElementById("sources");
+const labels = {follower:"Follower", leader:"Leader"};
+const states = {waiting:"데이터 대기", receiving:"수신 중", stale:"수신 중단"};
+const invalid = {missing:"미제공", invalid_length:"배열 길이 오류", nonfinite:"유효하지 않음"};
+const panels = {};
+for (const [key, label] of Object.entries(labels)) {
+  const section = document.createElement("section");
+  section.classList.add("card");
+  const heading = document.createElement("h3");
+  heading.textContent = label;
+  const status = document.createElement("p");
+  const table = document.createElement("table");
+  table.innerHTML = "<thead><tr><th>관절</th><th>위치 (rad)</th><th>속도 (rad/s)</th><th>부하 크기 (%)</th></tr></thead><tbody></tbody>";
+  section.append(heading, status, table);
+  sources.append(section);
+  panels[key] = {status, body:table.tBodies[0]};
+}
+const jointSelect = document.getElementById("joint");
+const fieldSelect = document.getElementById("field");
+const plot = document.getElementById("plot");
+const context = plot.getContext("2d");
+const history = {leader:new Map(), follower:new Map()};
+const colors = {leader:"#84e4bd", follower:"#8fb9ff"};
+const windowSeconds = 30;
+const maxSamples = 240;
+function addHistory(key, source, load) {
+  if (source.state !== "receiving") return;
+  for (const sample of source.samples) {
+    if (![...jointSelect.options].some(option => option.value === sample.joint)) {
+      jointSelect.add(new Option(sample.joint, sample.joint));
+    }
+    const records = history[key].get(sample.joint) || [];
+    if (records.at(-1)?.received_utc_ns === sample.received_utc_ns) continue;
+    const signedLoad = load[sample.joint];
+    records.push({...sample, load_percent: Number.isFinite(signedLoad) ? Math.abs(signedLoad) : null});
+    if (records.length > maxSamples) records.shift();
+    history[key].set(sample.joint, records);
+  }
+}
+function draw() {
+  const ratio = window.devicePixelRatio || 1;
+  const width = plot.clientWidth, height = plot.clientHeight;
+  if (width < 120 || height < 80) return;
+  plot.width = Math.round(width * ratio);
+  plot.height = Math.round(height * ratio);
+  context.setTransform(ratio,0,0,ratio,0,0);
+  context.font = "12px system-ui";
+  const field = fieldSelect.value;
+  const recent = Date.now() / 1000;
+  const points = Object.fromEntries(Object.entries(history).map(([key, joints]) => [
+    key, (joints.get(jointSelect.value) || []).map(sample => ({
+      age:recent - sample.received_utc_ns / 1e9, value:sample[field],
+    })).filter(point => point.age >= -1 && point.age <= windowSeconds),
+  ]));
+  const values = Object.values(points).flat().map(point => point.value).filter(Number.isFinite);
+  context.fillStyle = "#aebfd2";
+  if (!values.length) {
+    context.fillText("선택한 항목의 유효한 데이터가 없습니다.", 8, 24);
+    return;
+  }
+  const minimum = Math.min(...values), maximum = Math.max(...values);
+  const padding = Math.max((maximum - minimum) * 0.1, 0.001);
+  const low = field === "load_percent" ? Math.max(0, minimum - padding) : minimum - padding;
+  const high = maximum + padding;
+  const left = 58, top = 16, right = width - 15, bottom = height - 28;
+  context.strokeStyle = "#314256";
+  context.strokeRect(left, top, right-left, bottom-top);
+  context.fillText(high.toPrecision(3), 2, top + 4);
+  context.fillText(low.toPrecision(3), 2, bottom);
+  context.fillText("-30초", left, height - 7);
+  context.fillText("현재", right - 28, height - 7);
+  for (const [key, series] of Object.entries(points)) {
+    context.strokeStyle = colors[key];
+    context.fillStyle = colors[key];
+    context.beginPath();
+    let last = null;
+    for (const point of series) {
+      if (!Number.isFinite(point.value)) { last = null; continue; }
+      const x = right - Math.max(0, point.age) / windowSeconds * (right-left);
+      const y = bottom - (point.value-low) / (high-low) * (bottom-top);
+      if (last === null || last - point.age > 0.5) context.moveTo(x, y);
+      else context.lineTo(x, y);
+      context.fillRect(x-1, y-1, 2, 2);
+      last = point.age;
+    }
+    context.stroke();
+  }
+}
+jointSelect.addEventListener("change", draw);
+fieldSelect.addEventListener("change", draw);
+new ResizeObserver(draw).observe(plot);
+function render(data) {
+  mockMode = data.mode === "mock";
+  mode.textContent = mockMode ? "MOCK · 실물 미연결" : "실물 상태 모니터";
+  mode.className = mockMode ? "warning" : "muted";
+  cameraMode.textContent = mockMode ? "모의 영상 · 카메라 경로 테스트" : "핸드와 탑뷰";
+  const ready = data.moveit.state === "ready";
+  const planner = data.moveit.planners.join(" / ");
+  moveit.textContent = ready ? (planner ? `MoveIt 응답 · ${planner}` : "MoveIt 응답")
+    : data.moveit.state === "stale" ? "MoveIt 응답 중단" : "MoveIt 연결 대기";
+  moveit.title = data.moveit.service;
+  moveit.className = ready ? "online" : "warning";
+  recording.textContent = data.recording_error ? "CSV 기록 오류" : data.recording ? "CSV 기록 중" : "CSV 기록 꺼짐";
+  for (const [key, source] of Object.entries(data.sources)) {
+    const panel = panels[key];
+    if (!panel) continue;
+    const load = key === "follower" && source.state === "receiving" ? data.follower_load_percent ?? {} : {};
+    addHistory(key, source, load);
+    panel.status.textContent = states[source.state] + (source.age_ms === null ? "" : ` · 마지막 수신 ${source.age_ms} ms 전`);
+    if (source.invalid_messages) panel.status.textContent += ` · 잘못된 메시지 ${source.invalid_messages}건`;
+    panel.status.className = source.state === "receiving" ? "online" : "warning";
+    panel.body.replaceChildren();
+    for (const sample of source.samples) {
+      const row = panel.body.insertRow();
+      row.insertCell().textContent = sample.joint;
+      for (const field of ["position", "velocity"]) {
+        const state = sample[`${field}_validity`];
+        row.insertCell().textContent = state === "valid" ? sample[field].toFixed(4) : (invalid[state] || "—");
+      }
+      const signedLoad = load[sample.joint];
+      const loadCell = row.insertCell();
+      loadCell.textContent = Number.isFinite(signedLoad) ? Math.abs(signedLoad).toFixed(1) : "미제공";
+      if (Number.isFinite(signedLoad)) {
+        const direction = signedLoad === 0 ? "방향 없음" : signedLoad > 0 ? "양의 방향" : "음의 방향";
+        loadCell.title = `모터 보고값 ${signedLoad.toFixed(1)}% · ${direction}`;
+      }
+    }
+  }
+  draw();
+}
+function connect() {
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(`${protocol}//${location.host}/ws/telemetry`);
+  socket.onopen = () => { connection.textContent = "서버 연결됨"; connection.className = "online"; };
+  socket.onmessage = event => render(JSON.parse(event.data));
+  socket.onclose = () => {
+    if (shutdownRequested) {
+      connection.textContent = "서버 연결 종료 · 바탕화면 OMX에서 다시 실행하세요";
+      return;
+    }
+    connection.textContent = "서버 연결 끊김 · 재연결 중";
+    connection.className = "warning";
+    recording.textContent = "기록 상태 확인 불가";
+    moveit.textContent = "MoveIt 상태 확인 불가";
+    moveit.className = "warning";
+    for (const {status, body} of Object.values(panels)) {
+      status.textContent = "연결 중단";
+      status.className = "warning";
+      body.replaceChildren();
+    }
+    setTimeout(connect, 1000);
+  };
+}
+connect();
+</script>
+</html>

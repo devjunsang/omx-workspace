@@ -1,0 +1,11 @@
+[package]
+version = "1.0.0"
+title = "ROBOTIS OMX Auto Mirror"
+description = "Display live feedback from both physical OMX arms in the matching USD."
+
+[dependencies]
+"omni.usd" = {}
+"omni.timeline" = {}
+
+[[python.module]]
+name = "robotis_omx_auto_mirror"

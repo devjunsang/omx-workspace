@@ -1,0 +1,32 @@
+--- a/open_manipulator_description/ros2_control/omx_f.ros2_control.xacro
++++ b/open_manipulator_description/ros2_control/omx_f.ros2_control.xacro
+@@ -78,6 +78,9 @@
+         <command_interface name="Goal Position"/>
+         <state_interface name="Present Position"/>
+         <state_interface name="Present Velocity"/>
++        <xacro:unless value="${use_mock_hardware or use_sim}">
++          <state_interface name="Present Load"/>
++        </xacro:unless>
+         <param name="Drive Mode">4</param>
+         <param name="Operating Mode">4</param>
+         <param name="Return Delay Time">0</param>
+@@ -93,6 +96,9 @@
+         <command_interface name="Goal Position"/>
+         <state_interface name="Present Position"/>
+         <state_interface name="Present Velocity"/>
++        <xacro:unless value="${use_mock_hardware or use_sim}">
++          <state_interface name="Present Load"/>
++        </xacro:unless>
+         <param name="Drive Mode">4</param>
+         <param name="Operating Mode">3</param>
+         <param name="Return Delay Time">0</param>
+@@ -110,6 +116,9 @@
+         <command_interface name="Goal Position"/>
+         <state_interface name="Present Position"/>
+         <state_interface name="Present Velocity"/>
++        <xacro:unless value="${use_mock_hardware or use_sim}">
++          <state_interface name="Present Load"/>
++        </xacro:unless>
+         <param name="Drive Mode">4</param>
+         <param name="Operating Mode">3</param>
+         <param name="Return Delay Time">0</param>
