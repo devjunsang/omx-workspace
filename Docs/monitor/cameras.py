@@ -1,4 +1,4 @@
-"""Latest-frame V4L2 capture with independently recovering front and top views."""
+"""Latest-frame V4L2 capture with independently recovering hand and top views."""
 import math
 import os
 from pathlib import Path
@@ -24,7 +24,7 @@ def camera_paths(setting):
             raise ValueError(f"{role} camera is configured twice")
         paths[role] = device
     if len({path.resolve() for path in paths.values()}) != len(paths):
-        raise ValueError("Front and top must use separate camera devices")
+        raise ValueError("Hand and top must use separate camera devices")
     return paths
 
 
@@ -125,6 +125,6 @@ class Cameras:
         for point in points:
             cv.circle(image, point, 12, (227, 227, 218), -1, cv.LINE_AA)
             cv.circle(image, point, 5, (86, 61, 36), -1, cv.LINE_AA)
-        cv.putText(image, f"MOCK_ONLY / {role.upper()}", (30, 45),
+        cv.putText(image, f"MOCK_ONLY / {'HAND' if role == 'front' else 'TOP'}", (30, 45),
                    cv.FONT_HERSHEY_SIMPLEX, 0.68, (242, 216, 163), 1, cv.LINE_AA)
         return image

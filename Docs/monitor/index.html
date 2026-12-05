@@ -38,10 +38,10 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;whit
     <button type="button" id="isaac-start">Isaac Sim 시작</button>
   </section>
   <section aria-labelledby="camera-heading">
-    <div class="section-title"><h2 id="camera-heading">카메라</h2><p class="meta" id="camera-mode">정면과 탑뷰</p></div>
+    <div class="section-title"><h2 id="camera-heading">카메라</h2><p class="meta" id="camera-mode">핸드와 탑뷰</p></div>
     <div class="cameras">
-      <figure class="card" data-view="front"><figcaption class="camera-head"><h3>정면</h3><span class="badge muted">대기</span></figcaption><div class="feed"><img alt="정면 카메라 영상" hidden><p class="camera-note">프레임 대기 중</p></div></figure>
-      <figure class="card" data-view="top"><figcaption class="camera-head"><h3>탑뷰</h3><span class="badge muted">대기</span></figcaption><div class="feed"><img alt="탑뷰 카메라 영상" hidden><p class="camera-note">프레임 대기 중</p></div></figure>
+      <figure class="card" data-view="front"><figcaption class="camera-head"><h3>핸드 카메라</h3><span class="badge muted">대기</span></figcaption><div class="feed"><img alt="핸드 카메라 영상" hidden><p class="camera-note">프레임 대기 중</p></div></figure>
+      <figure class="card" data-view="top"><figcaption class="camera-head"><h3>탑뷰 카메라</h3><span class="badge muted">대기</span></figcaption><div class="feed"><img alt="탑뷰 카메라 영상" hidden><p class="camera-note">프레임 대기 중</p></div></figure>
     </div>
   </section>
   <section class="telemetry" aria-labelledby="joint-heading">
@@ -240,7 +240,7 @@ function render(data) {
   mockMode = data.mode === "mock";
   mode.textContent = mockMode ? "MOCK · 실물 미연결" : "실물 상태 모니터";
   mode.className = mockMode ? "warning" : "muted";
-  cameraMode.textContent = mockMode ? "모의 영상 · 카메라 경로 테스트" : "정면과 탑뷰";
+  cameraMode.textContent = mockMode ? "모의 영상 · 카메라 경로 테스트" : "핸드와 탑뷰";
   const ready = data.moveit.state === "ready";
   const planner = data.moveit.planners.join(" / ");
   moveit.textContent = ready ? (planner ? `MoveIt 응답 · ${planner}` : "MoveIt 응답")

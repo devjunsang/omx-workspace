@@ -31,12 +31,12 @@ OMX_WS="$HOME/omx_ws" ./start_demo.sh
 
 MoveIt 배지는 기존 표준 `/query_planner_interface` 서비스의 실제 응답 유무를 표시합니다. 관절값은 기존 JointState에서 옵니다. 양쪽과 비교용 카메라를 독립적으로 검증할 수 있으며, 이 UI에는 이동 명령 기능이 없습니다.
 
-## USB 정면·탑뷰 지정
+## USB 핸드·탑뷰 지정
 
 실물 상태 화면은 `Docs/config.env` 또는 실행 환경의 기존 `OMX_CAMERAS` 설정을 읽습니다. 물리 위치를 확인한 뒤 명칭을 `front`와 `top`으로 지정합니다. 기존 별도 카메라 프로그램은 실행을 종료해 동일 장치 중복 점유를 피합니다.
 
 ```bash
-OMX_CAMERAS='front=/dev/v4l/by-id/<정면 장치>;top=/dev/v4l/by-id/<탑뷰 장치>' \
+OMX_CAMERAS='front=/dev/v4l/by-id/<핸드 장치>;top=/dev/v4l/by-id/<탑뷰 장치>' \
 OMX_DOMAIN=173 ./start_monitor.sh
 ```
 
@@ -58,3 +58,5 @@ OMX_DOMAIN=173 ./start_monitor.sh
 `--report-dir`을 지정한 기록은 Ctrl+C로 정상 종료한 뒤 Excel로 내보냅니다. 동일 이름의 Excel이 있으면 순번을 붙입니다. XlsxWriter 3.2.5(BSD-2-Clause)는 보고서 옵션에서만 사용합니다. 대안인 기존 CSV 직접 열기는 의존성이 추가되지 않지만 통계와 그래프를 자동 생성하지 않습니다. 가상환경에만 설치합니다.
 
 `.venv/bin/python check_report.py`로 파일, 수치, 원본 보존을 확인할 수 있습니다. ROS Jazzy 환경에서는 `.venv/bin/python check_mock.py --check-report`로 기록 종료 후 자동 생성까지 검증합니다.
+
+웹에서 핸드 카메라로 표시되는 기존 슬롯의 설정 키와 JPEG 주소는 호환성을 위해 `front`를 사용합니다. 탑뷰는 `top`입니다. 장치 번호가 바뀌어도 다시 연결될 수 있도록 `/dev/v4l/by-id/…-video-index0`를 지정합니다.
