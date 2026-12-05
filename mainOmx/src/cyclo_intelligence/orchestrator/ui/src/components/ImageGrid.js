@@ -20,6 +20,7 @@ import clsx from 'clsx';
 import toast from 'react-hot-toast';
 import { useRosServiceCaller } from '../hooks/useRosServiceCaller';
 import ImageGridCell from './ImageGridCell';
+import CameraSettingsDialog from './CameraSettingsDialog';
 import ImageTopicSelectModal from './ImageTopicSelectModal';
 import { setImageTopicList, setAssignedImageTopics } from '../features/ros/rosSlice';
 
@@ -29,9 +30,10 @@ const DEFAULT_LAYOUT = [
   { aspect: '16/9' },
   { aspect: '3/4' },
 ];
+const FOUR_CAMERA_LAYOUT = Array.from({ length: 4 }, () => ({ aspect: '4/3' }));
 const MANUAL_ROTATION_DEG = 270;
 
-const emptyAssignment = () => Array(DEFAULT_LAYOUT.length).fill(null);
+const emptyAssignment = () => Array(FOUR_CAMERA_LAYOUT.length).fill(null);
 
 const normalizeAssignment = (topics) => {
   const normalized = emptyAssignment();
@@ -46,10 +48,10 @@ const hasAssignedTopic = (topics) => (
   Array.isArray(topics) && topics.some((topic) => Boolean(topic))
 );
 
-const assignTopicsToLayout = (imageTopics) => {
+export const assignTopicsToLayout = (imageTopics) => {
   const assigned = emptyAssignment();
-  const assignmentOrder = [1, 0, 2];
   const topics = (Array.isArray(imageTopics) ? imageTopics : []).filter(Boolean);
+  const assignmentOrder = topics.length >= 4 ? [0, 1, 2, 3] : [1, 0, 2];
   for (let i = 0; i < Math.min(topics.length, assignmentOrder.length); i += 1) {
     assigned[assignmentOrder[i]] = topics[i];
   }
@@ -100,6 +102,7 @@ export default function ImageGrid({ isActive = true }) {
   const robotType = useSelector((state) => state.tasks.robotType);
 
   const [modalOpen, setModalOpen] = React.useState(false);
+  const [settingsCamera, setSettingsCamera] = useState(null);
   const [selectedIdx, setSelectedIdx] = React.useState(null);
   const [isLoadingTopics, setIsLoadingTopics] = useState(false);
   const [topicListError, setTopicListError] = useState(null);
@@ -122,7 +125,8 @@ export default function ImageGrid({ isActive = true }) {
 
   const { getImageTopicList } = useRosServiceCaller();
 
-  const layout = DEFAULT_LAYOUT;
+  const fourCameraView = imageTopicList.length >= 4;
+  const layout = fourCameraView ? FOUR_CAMERA_LAYOUT : DEFAULT_LAYOUT;
 
   const rotationDegrees = useMemo(
     () => Array.from({ length: layout.length }, (_, idx) => (
@@ -147,7 +151,8 @@ export default function ImageGrid({ isActive = true }) {
     if (
       !force &&
       saved &&
-      savedTopicsMatchAvailableTopics(saved, imageTopics)
+      savedTopicsMatchAvailableTopics(saved, imageTopics) &&
+      (imageTopics.length < 4 || saved.filter(Boolean).length === 4)
     ) {
       return;
     }
@@ -162,16 +167,6 @@ export default function ImageGrid({ isActive = true }) {
     setTopicRotationMap({});
     setRotationOverrides({});
   }, [robotType, store]);
-
-  // Sync list length when layout length changes (extend or trim)
-  useEffect(() => {
-    setAsignedImageTopicList((prev) => {
-      const L = layout.length;
-      if (prev.length === L) return prev;
-      if (prev.length < L) return [...prev, ...Array(L - prev.length).fill(null)];
-      return prev.slice(0, L);
-    });
-  }, [layout]);
 
   // Persist topic assignment to Redux so it survives remounts (page swap).
   // Compare against the latest store value via getState() so we never
@@ -287,14 +282,14 @@ export default function ImageGrid({ isActive = true }) {
   };
 
   const classImageGridArea = clsx(
-    'flex', 'flex-row', 'justify-center', 'items-center',
-    'gap-[0.5vw]', 'w-full', 'h-full', 'max-w-full', 'max-h-full', 'overflow-hidden'
+    'gap-[0.5vw]', 'w-full', 'h-full', 'max-w-full', 'max-h-full', 'overflow-hidden',
+    fourCameraView ? 'grid grid-cols-2 grid-rows-2' : 'flex flex-row justify-center items-center'
   );
 
   const classImageGridCell = (idx) =>
     clsx('min-w-0', 'min-h-0', 'flex', 'items-center', 'justify-center', 'relative', {
-      'flex-[7_1_0]': idx === 1,
-      'flex-[3_1_0]': idx !== 1,
+      'flex-[7_1_0]': !fourCameraView && idx === 1,
+      'flex-[3_1_0]': !fourCameraView && idx !== 1,
     });
 
   const classTopicLabel = clsx(
@@ -305,7 +300,9 @@ export default function ImageGrid({ isActive = true }) {
   return (
     <div className="w-full h-full overflow-hidden">
       <div className={classImageGridArea}>
-        {layout.map((cell, idx) => (
+        {layout.map((cell, idx) => {
+          const camera = /^\/omx\/cameras\/(camera[1-4])\/image_raw(?:\/compressed)?$/.exec(asignedImageTopicList[idx] || '')?.[1];
+          return (
           <div key={idx} className={classImageGridCell(idx)} data-cell-idx={idx}>
             <ImageGridCell
               topic={asignedImageTopicList[idx]}
@@ -315,11 +312,17 @@ export default function ImageGrid({ isActive = true }) {
               idx={idx}
               onClose={handleCellClose}
               onPlusClick={handlePlusClick}
+              onSettingsClick={camera ? () => setSettingsCamera(camera) : undefined}
               isActive={isActive}
+              style={fourCameraView ? { height: '100%', width: 'auto', maxWidth: '100%' } : undefined}
             />
             <div className={classTopicLabel}>{asignedImageTopicList[idx] || ''}</div>
           </div>
-        ))}
+          );
+        })}
+        {settingsCamera && (
+          <CameraSettingsDialog key={settingsCamera} camera={settingsCamera} onClose={() => setSettingsCamera(null)} />
+        )}
         {modalOpen && (
           <ImageTopicSelectModal
             topicList={imageTopicList}

@@ -247,3 +247,26 @@ def test_malformed_topic_entries_are_ignored():
     assert robot_schema.get_joint_state_topics(section) == []
     assert robot_schema.get_action_topics(section) == []
     assert robot_schema.get_action_topic_types(section) == []
+
+
+def test_omx_preview_topics_are_independent_of_observation_topics():
+    section = robot_schema.load_robot_section("omx_f")
+    preview = robot_schema.get_preview_image_topics(section)
+
+    assert [camera["topic"] for camera in preview.values()] == [
+        f"/omx/cameras/camera{i}/image_raw/compressed" for i in range(1, 5)
+    ]
+    assert robot_schema.get_image_topics(section)["camera1"]["topic"] == "/camera1/image_raw/compressed"
+
+
+def test_omx_dual_recording_has_separate_sources_and_no_command_targets():
+    section = robot_schema.load_robot_section("omx_dual")
+    assert robot_schema.get_joint_state_topics(section) == [
+        f"/omx/{side}/follower/joint_states" for side in ("left", "right")
+    ]
+    assert [group["topic"] for group in robot_schema.get_recording_action_groups(section).values()] == [
+        f"/omx/{side}/leader/joint_trajectory" for side in ("left", "right")
+    ]
+    assert len(robot_schema.get_image_topics(section)) == 4
+    assert len(robot_schema.get_mcap_record_topics(section)) == 6
+    assert robot_schema.get_action_topics(section) == []

@@ -16,7 +16,7 @@
 
 import React, { useCallback, useEffect, useRef } from 'react';
 import clsx from 'clsx';
-import { MdClose, MdScreenRotation } from 'react-icons/md';
+import { MdClose, MdScreenRotation, MdTune } from 'react-icons/md';
 import { useSelector } from 'react-redux';
 import { CYCLO_WEB_VIDEO_SERVER_PORT } from '../config/runtimeConfig';
 
@@ -82,6 +82,7 @@ export default function ImageGridCell({
   idx,
   onClose,
   onPlusClick,
+  onSettingsClick,
   isActive = true,
   style = {},
 }) {
@@ -262,6 +263,12 @@ export default function ImageGridCell({
           <button type="button" className={classCloseBtn} onClick={handleClose}>
             <MdClose size={20} />
           </button>
+          {onSettingsClick && (
+            <button type="button" onClick={onSettingsClick} aria-label="Camera settings" title="Camera settings"
+              className="absolute bottom-2 right-2 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80">
+              <MdTune size={20} />
+            </button>
+          )}
         </>
       )}
       <div ref={containerRef} className="w-full h-full relative overflow-hidden rounded-3xl flex items-center justify-center">

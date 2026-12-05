@@ -18,7 +18,15 @@ function JointDataPanel({
   hasActionData,
   actionNames,
   handleChartSeek,
+  robotType,
 }) {
+  const groups = robotType === 'omx_dual'
+    ? [
+      { label: 'L Follower', names: allJointNames.filter((name) => name.startsWith('left.')) },
+      { label: 'R Follower', names: allJointNames.filter((name) => name.startsWith('right.')) },
+    ]
+    : [{ label: '', names: allJointNames }];
+
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Header with legend and expand/collapse all buttons */}
@@ -64,20 +72,27 @@ function JointDataPanel({
       {/* Joint charts grid */}
       {(stateChartData.length > 0 || actionChartData.length > 0) && allJointNames.length > 0 ? (
         <div className="flex-1 overflow-y-auto min-h-0">
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
-            {allJointNames.map((name) => (
-              <JointChart
-                key={name}
-                name={name}
-                stateData={stateChartData}
-                actionData={actionChartData}
-                currentTime={currentTime}
-                duration={duration}
-                isExpanded={expandedJoints.has(name)}
-                onToggle={() => toggleJoint(name)}
-                hasAction={hasActionData && actionNames.includes(name)}
-                onSeek={handleChartSeek}
-              />
+          <div className={groups.length === 2 ? 'grid grid-cols-2 gap-2' : ''}>
+            {groups.map(({ label, names }) => (
+              <section key={label} className="min-w-0">
+                {label && <h3 className="mb-1 text-sm font-semibold">{label}</h3>}
+                <div className={label ? 'grid gap-2' : 'grid grid-cols-1 xl:grid-cols-2 gap-2'}>
+                  {names.map((name) => (
+                    <JointChart
+                      key={name}
+                      name={name}
+                      stateData={stateChartData}
+                      actionData={actionChartData}
+                      currentTime={currentTime}
+                      duration={duration}
+                      isExpanded={expandedJoints.has(name)}
+                      onToggle={() => toggleJoint(name)}
+                      hasAction={hasActionData && actionNames.includes(name)}
+                      onSeek={handleChartSeek}
+                    />
+                  ))}
+                </div>
+              </section>
             ))}
           </div>
         </div>

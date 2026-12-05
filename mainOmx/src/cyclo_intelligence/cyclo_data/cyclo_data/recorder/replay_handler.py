@@ -154,6 +154,7 @@ class ReplayDataHandler:
                 raw = yaml.safe_load(f) or {}
             section = raw["orchestrator"]["ros__parameters"][robot_type]
             observation = section.get("observation") or {}
+            recording = section.get("recording") or {}
             urdf_path = str(section.get("urdf_path") or "")
             if urdf_path:
                 path = Path(urdf_path)
@@ -167,7 +168,8 @@ class ReplayDataHandler:
                     ) or [])
                 ),
                 "state": observation.get("state") or {},
-                "action": section.get("action") or {},
+                "action": recording.get("actions", section.get("action")) or {},
+                "qualify_joint_names": bool(recording.get("qualify_joint_names")),
             }
         except Exception as exc:
             self._log_error(
@@ -196,6 +198,17 @@ class ReplayDataHandler:
                     existing.add(name)
 
         return topic_order, names_by_topic
+
+    def _qualified_replay_names(self, groups, topic, names, qualify):
+        if qualify:
+            for group, config in (groups or {}).items():
+                if config.get("topic") == topic:
+                    return [f"{group}.{name}" for name in names]
+        return names
+
+    def _has_valid_joint_sample(self, names, values, expected):
+        positions = dict(zip(names, values))
+        return all(name in positions and math.isfinite(positions[name]) for name in expected)
 
     def _topic_order(
         self,
@@ -335,6 +348,7 @@ class ReplayDataHandler:
             result["robot_type"] = str(episode_info.get("robot_type") or "")
 
         semantic_layout = self._load_robot_semantic_layout(result["robot_type"])
+        qualify_joint_names = semantic_layout.get("qualify_joint_names", False)
         result["urdf_path"] = str(semantic_layout.get("urdf_path") or "")
         result["end_effector_links"] = list(
             semantic_layout.get("end_effector_links") or []
@@ -445,8 +459,17 @@ class ReplayDataHandler:
 
                 # Handle JointState messages - check if it's action or state
                 if topic_type == "sensor_msgs/msg/JointState":
+                    if (qualify_joint_names and topic not in state_names_by_topic_config
+                            and topic not in action_names_by_topic_config):
+                        continue
                     try:
                         msg = deserialize_message(data, JointState)
+                        if qualify_joint_names and not self._has_valid_joint_sample(
+                            msg.name, msg.position, state_names_by_topic_config.get(
+                                topic, action_names_by_topic_config.get(topic, [])
+                            )
+                        ):
+                            continue
                         is_action = (
                             topic in action_names_by_topic_config
                             or (
@@ -509,10 +532,17 @@ class ReplayDataHandler:
 
                 # Handle JointTrajectory messages (leader topics are action)
                 elif topic_type == "trajectory_msgs/msg/JointTrajectory":
+                    if qualify_joint_names and topic not in action_names_by_topic_config:
+                        continue
                     try:
                         msg = deserialize_message(data, JointTrajectory)
                         # Leader topics are action data - store per topic
                         if msg.points and len(msg.points) > 0:
+                            if qualify_joint_names and not self._has_valid_joint_sample(
+                                msg.joint_names, msg.points[0].positions,
+                                action_names_by_topic_config[topic],
+                            ):
+                                continue
                             if topic not in action_data_by_topic:
                                 action_data_by_topic[topic] = []
                             action_data_by_topic[topic].append(
@@ -695,7 +725,9 @@ class ReplayDataHandler:
                             topic, state_data_by_topic[topic][0][1]
                         )
                         state_topic_joint_names[topic] = names
-                        all_joint_names.extend(names)
+                        all_joint_names.extend(self._qualified_replay_names(
+                            semantic_layout.get("state"), topic, names, qualify_joint_names
+                        ))
 
                 result["joint_names"] = all_joint_names
 
@@ -724,6 +756,13 @@ class ReplayDataHandler:
                 # Build flat array with forward fill for missing topics
                 last_state_values: Dict[str, List[float]] = {}
                 for ts_key in sorted(state_timestamp_data.keys()):
+                    if qualify_joint_names:
+                        last_state_values.update(
+                            (topic, values) for topic, (_, values)
+                            in state_timestamp_data[ts_key].items()
+                        )
+                        if not all(topic in last_state_values for topic in state_topic_joint_names):
+                            continue
                     result["joint_timestamps"].append(ts_key - min_time)
                     for topic in state_topic_order:
                         if topic in state_timestamp_data[ts_key]:
@@ -761,7 +800,9 @@ class ReplayDataHandler:
                             topic, action_data_by_topic[topic][0][1]
                         )
                         topic_joint_names[topic] = names
-                        all_action_names.extend(names)
+                        all_action_names.extend(self._qualified_replay_names(
+                            semantic_layout.get("action"), topic, names, qualify_joint_names
+                        ))
 
                 result["action_names"] = all_action_names
 
@@ -791,6 +832,12 @@ class ReplayDataHandler:
                 # Build action values in correct order (with forward fill for missing data)
                 last_values_by_topic = {}  # Store last known values for each topic
                 for ts_key in sorted(timestamp_data.keys()):
+                    if qualify_joint_names:
+                        last_values_by_topic.update(
+                            (topic, values) for topic, (_, values) in timestamp_data[ts_key].items()
+                        )
+                        if not all(topic in last_values_by_topic for topic in topic_joint_names):
+                            continue
                     result["action_timestamps"].append(ts_key - min_time)
                     for topic in topic_order:
                         if topic in timestamp_data[ts_key]:

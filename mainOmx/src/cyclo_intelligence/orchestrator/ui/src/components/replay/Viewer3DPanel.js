@@ -1,6 +1,19 @@
 import React, { useMemo } from 'react';
 import RobotViewer3D from '../RobotViewer3D';
 
+export function selectReplayArm(jointData, side) {
+  const prefix = `${side}.`;
+  const columns = jointData.names.flatMap((name, index) => name.startsWith(prefix) ? [index] : []);
+  const width = jointData.names.length;
+  return {
+    timestamps: jointData.timestamps,
+    names: columns.map((column) => jointData.names[column].slice(prefix.length)),
+    positions: jointData.timestamps.flatMap((_, frame) => (
+      columns.map((column) => jointData.positions[frame * width + column])
+    )),
+  };
+}
+
 function Viewer3DPanel({
   robotType,
   jointTimestamps,
@@ -27,23 +40,33 @@ function Viewer3DPanel({
     values: actionValues,
   }), [actionTimestamps, actionNames, actionValues]);
 
+  const models = useMemo(() => robotType === 'omx_dual'
+    ? [
+      { label: 'L Follower', data: selectReplayArm(jointData, 'left') },
+      { label: 'R Follower', data: selectReplayArm(jointData, 'right') },
+    ]
+    : [{ label: '3D Robot View', data: jointData }], [jointData, robotType]);
+
   return (
-    <div className="w-full h-full bg-gray-900 rounded-lg overflow-hidden relative" style={{ minHeight: 0, minWidth: 0 }}>
-      <div className="absolute top-2 left-2 z-10 px-2 py-1 bg-black bg-opacity-60 text-white text-xs rounded font-medium">
-        3D Robot View
-      </div>
-      <RobotViewer3D
-        mode="replay"
-        robotTypeOverride={robotType}
-        jointData={jointData}
-        actionData={actionData}
-        urdfPathOverride={urdfPath}
-        endEffectorLinksOverride={endEffectorLinks}
-        currentTime={currentTime}
-        isPlaying={isPlaying}
-        playbackSpeed={playbackSpeed}
-        className="w-full h-full"
-      />
+    <div className={`grid w-full h-full min-h-0 min-w-0 gap-1 ${models.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+      {models.map(({ label, data }) => (
+        <section key={label} aria-label={label} className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg bg-gray-900">
+          <div className="px-2 py-1 text-xs font-medium text-white">{label}</div>
+          <div className="relative min-h-0 flex-1">
+            <RobotViewer3D
+              mode="replay"
+              robotTypeOverride={robotType}
+              jointData={data}
+              actionData={actionData}
+              urdfPathOverride={urdfPath}
+              endEffectorLinksOverride={endEffectorLinks}
+              currentTime={currentTime}
+              isPlaying={isPlaying}
+              playbackSpeed={playbackSpeed}
+            />
+          </div>
+        </section>
+      ))}
     </div>
   );
 }

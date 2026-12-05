@@ -74,7 +74,7 @@ class Communicator:
         # /tf + camera_info (data-conversion concern, not training input).
         image_groups = robot_schema.get_image_topics(robot_section)
         state_groups = robot_schema.get_state_groups(robot_section)
-        action_groups = robot_schema.get_action_groups(robot_section)
+        action_groups = robot_schema.get_recording_action_groups(robot_section)
 
         self.camera_topics: Dict[str, str] = {
             name: cfg['topic'] for name, cfg in image_groups.items()
@@ -289,21 +289,18 @@ class Communicator:
     # ========== Service Callbacks ==========
 
     def get_image_topic_list_callback(self, request, response):
-        # Walk the yaml's observation.images in insertion order so the
-        # topic list and the rotation_deg list stay parallel-indexed.
-        # camera_topics keeps the same order (Python 3.7+ dict
-        # preserves insertion); going back to image_groups gives us
-        # rotation_deg without an extra lookup.
-        image_groups = robot_schema.get_image_topics(self.robot_section)
-        camera_topic_list: List[str] = []
-        rotation_deg_list: List[int] = []
-        for cam_name, cfg in image_groups.items():
-            # Skip cams that aren't part of the recording inventory
-            # (camera_topics is filtered by recording role).
-            if cam_name not in self.camera_topics:
-                continue
-            camera_topic_list.append(cfg['topic'])
-            rotation_deg_list.append(int(cfg.get('rotation_deg', 0) or 0))
+        image_groups = robot_schema.get_preview_image_topics(self.robot_section)
+        recording_images = {
+            name: cfg for name, cfg in robot_schema.get_image_topics(self.robot_section).items()
+            if name in self.camera_topics
+        }
+        if not image_groups or (
+            any(self.node.count_publishers(cfg['topic']) for cfg in recording_images.values())
+            and not any(self.node.count_publishers(cfg['topic']) for cfg in image_groups.values())
+        ):
+            image_groups = recording_images
+        camera_topic_list = [cfg['topic'] for cfg in image_groups.values()]
+        rotation_deg_list = [int(cfg.get('rotation_deg', 0) or 0) for cfg in image_groups.values()]
 
         if len(camera_topic_list) == 0:
             self.node.get_logger().error('No image topics found')

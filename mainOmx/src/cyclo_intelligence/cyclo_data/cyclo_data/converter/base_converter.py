@@ -452,6 +452,7 @@ class RosbagToLerobotConverterBase:
         self._camera_rotations: Dict[str, int] = {}  # camera_name -> rotation_deg
         self._joint_order: List[str] = []  # Ordered list of joints to include
         self._joint_order_by_group: Dict[str, List[str]] = {}  # group_key -> joint names
+        self._qualify_joint_names = False
         self._state_topic_key_map: Dict[str, str] = {}  # topic -> group key
         self._action_topic_key_map: Dict[str, str] = {}  # topic -> group key
 
@@ -852,7 +853,8 @@ class RosbagToLerobotConverterBase:
             return
 
         state_groups = robot_schema.get_state_groups(section)
-        action_groups = robot_schema.get_action_groups(section)
+        action_groups = robot_schema.get_recording_action_groups(section)
+        self._qualify_joint_names = bool((section.get("recording") or {}).get("qualify_joint_names"))
         image_groups = robot_schema.get_image_topics(section)
 
         state_topics: Dict[str, str] = {}
@@ -914,8 +916,14 @@ class RosbagToLerobotConverterBase:
         )
         names: List[str] = []
         for k in keys:
-            names.extend(self._joint_order_by_group[k])
+            names.extend(self._dataset_joint_names(k, self._joint_order_by_group[k]))
         return names
+
+    def _dataset_joint_names(self, group_key: str, names: List[str]) -> List[str]:
+        if not self._qualify_joint_names:
+            return names
+        group = group_key.removeprefix("leader_").removeprefix("follower_")
+        return [f"{group}.{name}" for name in names]
 
     def _resolve_filter_target_names(self, group_key: str) -> List[str]:
         """Resolve the ordered joint_names a given state/action group should
@@ -3292,10 +3300,10 @@ class RosbagToLerobotConverterBase:
         for topic in sorted_topics:
             group_key = topic_to_group[topic]
             if group_key in self._joint_order_by_group:
-                combined_names.extend(self._joint_order_by_group[group_key])
+                combined_names.extend(self._dataset_joint_names(group_key, self._joint_order_by_group[group_key]))
             else:
                 names = action_joint_names_by_topic.get(topic, [])
-                combined_names.extend(names)
+                combined_names.extend(self._dataset_joint_names(group_key, names))
         self._action_joint_names = combined_names
 
         filter_indices_by_topic: Dict[str, Optional[np.ndarray]] = {}
@@ -3433,10 +3441,10 @@ class RosbagToLerobotConverterBase:
             group_key = topic_to_group[topic]
             target = self._resolve_filter_target_names(group_key)
             if target:
-                combined_names.extend(target)
+                combined_names.extend(self._dataset_joint_names(group_key, target))
             else:
                 names = state_joint_names_by_topic.get(topic, [])
-                combined_names.extend(names)
+                combined_names.extend(self._dataset_joint_names(group_key, names))
         self._state_joint_names = combined_names
 
         filter_indices_by_topic: Dict[str, Optional[np.ndarray]] = {}

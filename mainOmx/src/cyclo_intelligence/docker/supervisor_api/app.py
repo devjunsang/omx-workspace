@@ -71,7 +71,7 @@ import docker
 from docker.errors import DockerException, ImageNotFound, NotFound
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 # Tests load this file directly under the synthetic module name
 # ``supervisor_api_app``. Pin the package parent and load the navigation
@@ -1360,6 +1360,42 @@ _include_router_with_eager_routes(app, navigation_router)
 _include_router_with_eager_routes(app, navigation_spots_router)
 _include_router_with_eager_routes(app, navigation_missions_router)
 _include_router_with_eager_routes(app, bt_trees_router)
+
+
+class CameraSettingsRequest(BaseModel):
+    values: Dict[str, StrictInt] = Field(max_length=12)
+
+
+def _omx_camera_settings(camera: str, values: Optional[Dict[str, int]] = None):
+    if not re.fullmatch(r"camera[1-4]", camera):
+        raise HTTPException(404, "Unknown OMX USB camera")
+    command = [
+        "docker", "exec", "open_manipulator", "python3", "-B",
+        "/tmp/omx_dual_teleop/camera_settings.py",
+        "get" if values is None else "save", camera,
+    ]
+    if values is not None:
+        command.append(json.dumps(values))
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=80)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise HTTPException(503, "Camera settings are unavailable") from exc
+    if result.returncode:
+        detail = result.stderr.strip()
+        if "can't open file" in detail:
+            raise HTTPException(503, "Run omx.py prepare to install camera settings support")
+        raise HTTPException(400, detail[:400] or "Camera rejected the operation")
+    return json.loads(result.stdout)
+
+
+@app.get("/camera-settings/{camera}")
+def get_camera_settings(camera: str):
+    return _omx_camera_settings(camera)
+
+
+@app.put("/camera-settings/{camera}")
+def save_camera_settings(camera: str, request: CameraSettingsRequest):
+    return _omx_camera_settings(camera, request.values)
 
 
 # Inference trial results share the existing API and persistent workspace.

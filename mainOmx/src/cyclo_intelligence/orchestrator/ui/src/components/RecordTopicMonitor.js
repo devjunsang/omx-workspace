@@ -36,6 +36,13 @@ const statusLabel = {
 
 const shortenTopic = (name) => {
   const parts = (name || '').split('/').filter(Boolean);
+  if (parts[0] === 'omx' && ['left', 'right'].includes(parts[1])) {
+    const side = parts[1] === 'left' ? 'L' : 'R';
+    return `${side} ${parts.slice(2).join('/')}`;
+  }
+  if (parts[0] === 'omx' && parts[1] === 'cameras') {
+    return parts.slice(2).join('/');
+  }
   if (parts.length <= 2) return name;
   return '.../' + parts.slice(-2).join('/');
 };
@@ -112,7 +119,7 @@ export default function RecordTopicMonitor() {
           <MdRefresh className={clsx('w-4 h-4', isRefreshing && 'animate-spin')} />
         </button>
       </div>
-      <table className="w-full text-xs">
+      <table className="w-full table-fixed text-xs">
         <thead>
           <tr className="text-gray-500 border-b border-gray-100">
             <th className="text-left py-1 font-medium">Topic</th>
@@ -124,7 +131,7 @@ export default function RecordTopicMonitor() {
           {sorted.map((t) => (
             <tr key={`${t.source}:${t.name}`} className="border-b border-gray-50 last:border-0">
               <td
-                className="py-1 truncate max-w-[160px]"
+                className="py-1 truncate"
                 title={t.source === 'camera' && t.cameraName
                   ? `${t.name} (${t.cameraName})`
                   : t.name}

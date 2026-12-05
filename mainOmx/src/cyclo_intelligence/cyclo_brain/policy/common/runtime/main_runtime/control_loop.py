@@ -55,6 +55,11 @@ ACTION_REQUEST_MODE_ASYNC = "async"
 ACTION_REQUEST_MODE_SYNC = "sync"
 ACTION_REQUEST_MODES = {ACTION_REQUEST_MODE_ASYNC, ACTION_REQUEST_MODE_SYNC}
 
+# Experimental OMX position-command LPF. Real publication is separately gated.
+OMX_LPF_ENABLED = True
+OMX_LPF_REAL_ENABLED = False
+OMX_LPF_ALPHA = 0.4  # per output tick; initial comparison at 15 Hz
+
 
 def positive_finite_or_default(value: object, default: float) -> float:
     try:
@@ -121,6 +126,8 @@ class ControlLoop:
         self._action_steps = 0
         self._observed_chunk_size = 0
         self._fault_callback = fault_callback
+        self._lpf_omx = False
+        self._lpf_previous = None
 
         self._lock = threading.RLock()
         self._robot: Optional[RobotClient] = None
@@ -185,6 +192,7 @@ class ControlLoop:
             raise ValueError("execution prerequisite requires command receipts; preview-only is unsupported")
         with self._lock:
             self.deconfigure()
+            self._lpf_omx = robot_type == "omx_f" and not contract.is_step
             self._input_execution_contract = contract
             self._action_steps = action_steps
             self._control_hz = positive_finite_or_default(
@@ -265,6 +273,8 @@ class ControlLoop:
 
     def deconfigure(self) -> None:
         with self._lock:
+            self._lpf_omx = False
+            self._lpf_previous = None
             self._running = False
             self._task_instruction = ""
             self._action_keys = []
@@ -688,6 +698,7 @@ class ControlLoop:
             else:
                 action = processor.pop_action()
             if action is not None:
+                action = self._apply_omx_lpf(action, action_keys, publish_to_robot)
                 preview = getattr(robot, "publish_action_preview", None)
                 if callable(preview):
                     try:
@@ -870,7 +881,34 @@ class ControlLoop:
             except Exception as e:
                 logger.error("policy runtime fault callback failed: %s", e)
 
+    def _apply_omx_lpf(self, action, action_keys, publish_to_robot):
+        """Smooth only the verified OMX six-position action layout (arm + gripper).
+
+        Called under the control-loop lock; no filtering of hold/pose-sync/idle.
+        The first action after a reset passes unchanged; state spans chunks.
+        """
+        if (not OMX_LPF_ENABLED or not self._lpf_omx
+                or (publish_to_robot and not OMX_LPF_REAL_ENABLED)
+                or list(action_keys) not in (["arm"], ["arm", "gripper"])
+                or np.shape(action) != (6,)):
+            self._lpf_previous = None
+            return action
+        alpha = OMX_LPF_ALPHA
+        if not 0.0 < alpha <= 1.0:
+            self._lpf_previous = None
+            return action
+        out = np.asarray(action, dtype=np.float64).copy()
+        if self._lpf_previous is None:
+            logger.info("[OMX-LPF] active: alpha=%g, real=%s, keys=%s",
+                        alpha, publish_to_robot, action_keys)
+            print(f"[OMX-LPF] active: alpha={alpha:g}, real={publish_to_robot}, keys={action_keys}", flush=True)
+        elif alpha < 1.0:
+            out[:5] = (1.0 - alpha) * self._lpf_previous + alpha * out[:5]
+        self._lpf_previous = out[:5].copy()
+        return out
+
     def _clear_plan_locked(self, reason, phase):
+        self._lpf_previous = None
         self._preparation_needed = self._initial_action_timeout_s is not None
         if self._step_schedule:
             self._step_schedule.reset()

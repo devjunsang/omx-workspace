@@ -25,6 +25,7 @@ const EMPTY_ROBOT_INFO = {
   actionTopicTypes: [],
   endEffectorLinks: [],
 };
+const NO_EXTRA_LINKS = [];
 
 function RobotModel({ robot }) {
   const groupRef = useRef();
@@ -276,8 +277,8 @@ function applyInterpolatedJointFrame(robot, source, time) {
     const joint = robot.joints[name];
     if (!joint) return;
 
-    const lowerValue = Number(source.positions[lowerStart + j] || 0);
-    const upperValue = Number(source.positions[upperStart + j] || lowerValue);
+    const lowerValue = Number(source.positions[lowerStart + j] ?? 0);
+    const upperValue = Number(source.positions[upperStart + j] ?? lowerValue);
     const value = lowerValue + (upperValue - lowerValue) * frame.alpha;
     joint.setJointValue(Number.isFinite(value) ? value : 0);
   });
@@ -491,7 +492,9 @@ export default function RobotViewer3D({
   liveUpdateHz = 15,
   defaultVisualizationSource = 'state',
   urdfPathOverride = '',
-  endEffectorLinksOverride = [],
+  endEffectorLinksOverride = NO_EXTRA_LINKS,
+  stateJointTopicsOverride,
+  showLiveStatus = false,
 }) {
   const globalRobotType = useSelector((state) => state.tasks.robotType);
   const robotType = robotTypeOverride || globalRobotType;
@@ -504,11 +507,12 @@ export default function RobotViewer3D({
     return {
       ...EMPTY_ROBOT_INFO,
       urdfPath,
+      stateJointTopics: stateJointTopicsOverride || EMPTY_ROBOT_INFO.stateJointTopics,
       endEffectorLinks: Array.isArray(endEffectorLinksOverride)
         ? endEffectorLinksOverride
         : [],
     };
-  }, [urdfPathOverride, endEffectorLinksOverride]);
+  }, [urdfPathOverride, endEffectorLinksOverride, stateJointTopicsOverride]);
 
   useEffect(() => {
     if (!webglAvailable || (!robotType && !replayRobotInfo)) {
@@ -573,6 +577,14 @@ export default function RobotViewer3D({
   const [trajectoryPaths, setTrajectoryPaths] = useState(null);
   const [hasTrajectory, setHasTrajectory] = useState(false);
   const actionPreviewEnabled = showSourceSelector && visualizationSource === 'action';
+  const lastStateAt = useRef(0);
+  const [stateLive, setStateLive] = useState(false);
+
+  useEffect(() => {
+    if (!showLiveStatus) return undefined;
+    const timer = setInterval(() => setStateLive(Date.now() - lastStateAt.current < 1500), 350);
+    return () => clearInterval(timer);
+  }, [showLiveStatus]);
 
   useEffect(() => {
     if (showSourceSelector) {
@@ -581,6 +593,7 @@ export default function RobotViewer3D({
   }, [defaultVisualizationSource, showSourceSelector]);
 
   const handleJointState = useCallback((data) => {
+    lastStateAt.current = Date.now();
     setJointValues(data);
   }, [setJointValues]);
 
@@ -693,6 +706,11 @@ export default function RobotViewer3D({
         <MdCenterFocusStrong size={22} />
       </button>
         </>
+      )}
+      {showLiveStatus && (
+        <span role="status" className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-xs text-white">
+          {stateLive ? 'Live' : 'No joint data'}
+        </span>
       )}
     </div>
   );

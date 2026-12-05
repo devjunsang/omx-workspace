@@ -43,6 +43,8 @@ around what a VLA dataset / training pipeline cares about:
       joint_names: [<name>, ...]
   recording:
     extra_topics: [<topic>, ...]          # /tf, camera_info, ...
+    actions: <optional action groups>    # recording targets only
+    qualify_joint_names: <bool>           # prefix dataset names with group names
   urdf_path: <path>
   robot_name: <human readable>            # optional
 
@@ -177,7 +179,15 @@ def get_image_topics(section: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     image type the conversion + web video pipelines support today. yaml
     can override per-camera if a non-compressed source ever lands.
     """
-    images = (section.get("observation") or {}).get("images") or {}
+    return _parse_image_topics((section.get("observation") or {}).get("images") or {})
+
+
+def get_preview_image_topics(section: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Return optional viewer topics independent of policy and recording cameras."""
+    return _parse_image_topics(section.get("preview_images") or {})
+
+
+def _parse_image_topics(images: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     result: Dict[str, Dict[str, Any]] = {}
     for name, cfg in images.items():
         if not isinstance(cfg, dict) or "topic" not in cfg:
@@ -242,7 +252,18 @@ def get_action_groups(section: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     publishes here) AND the rosbag record target. ``joint_names`` is the
     dimension layout for that slice of the action vector.
     """
-    actions = section.get("action") or {}
+    return _parse_action_groups(section.get("action") or {})
+
+
+def get_recording_action_groups(section: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Action signals recorded and converted into training data."""
+    recording = section.get("recording") or {}
+    if "actions" in recording:
+        return _parse_action_groups(recording["actions"] or {})
+    return get_action_groups(section)
+
+
+def _parse_action_groups(actions: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     result: Dict[str, Dict[str, Any]] = {}
     for modality, cfg in actions.items():
         if not isinstance(cfg, dict) or "topic" not in cfg:
@@ -335,7 +356,7 @@ def get_mcap_record_topics(section: Dict[str, Any]) -> List[str]:
         topics.append(cfg["topic"])
     for cfg in get_tactile_topics(section).values():
         topics.append(cfg["topic"])
-    for cfg in get_action_groups(section).values():
+    for cfg in get_recording_action_groups(section).values():
         topics.append(cfg["topic"])
     for extra in get_recording_extra_topics(section):
         if extra in info_topics:
@@ -359,7 +380,7 @@ def get_recording_topics(section: Dict[str, Any]) -> List[str]:
         topics.append(cfg["topic"])
     for cfg in get_tactile_topics(section).values():
         topics.append(cfg["topic"])
-    for cfg in get_action_groups(section).values():
+    for cfg in get_recording_action_groups(section).values():
         topics.append(cfg["topic"])
     topics.extend(get_recording_extra_topics(section))
     return topics

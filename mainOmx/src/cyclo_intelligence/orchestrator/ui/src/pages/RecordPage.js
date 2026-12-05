@@ -25,6 +25,7 @@ import HeartbeatStatus from '../components/HeartbeatStatus';
 import InlineSystemStatus from '../components/InlineSystemStatus';
 import ImageGrid from '../components/ImageGrid';
 import RobotViewer3D from '../components/RobotViewer3D';
+import DualOmxView from '../components/DualOmxView';
 import SegmentPanel from '../components/SegmentPanel';
 import RecordTopicMonitor from '../components/RecordTopicMonitor';
 import { setIsFirstLoadFalse } from '../features/ui/uiSlice';
@@ -186,13 +187,19 @@ export default function RecordPage({ isActive = true }) {
             </div>
             <ImageGrid isActive={isActive} />
           </div>
-          <div className="flex-[4] min-h-[120px] flex flex-row items-center justify-center mx-1 gap-2 h-full relative">
-            {show3DViewer && (
+          <div className={clsx('flex-[4] min-h-[120px] flex flex-row items-center justify-center mx-1 gap-2 h-full relative',
+            robotType === 'omx_dual' && 'items-stretch justify-start')}>
+            {show3DViewer && robotType === 'omx_dual' && isActive && (
+              <div className="min-w-0 max-w-[640px] basis-3/5 flex-1 pt-8">
+                <DualOmxView />
+              </div>
+            )}
+            {show3DViewer && robotType !== 'omx_dual' && (
               <div className="h-[85%] rounded-2xl overflow-hidden relative" style={{ aspectRatio: '4/3' }}>
                 <RobotViewer3D mode="live" />
               </div>
             )}
-            <div className="h-[85%]" style={{ aspectRatio: '4/3' }}>
+            <div className={robotType === 'omx_dual' ? 'min-w-0 flex-[1_0_36%] py-2' : 'h-[85%]'} style={robotType === 'omx_dual' ? undefined : { aspectRatio: '4/3' }}>
               <RecordTopicMonitor />
             </div>
             <button

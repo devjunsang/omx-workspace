@@ -1,4 +1,10 @@
-import { buildTopicRotationMap, normalizeRotationDeg } from './ImageGrid';
+import { assignTopicsToLayout, buildTopicRotationMap, normalizeRotationDeg } from './ImageGrid';
+
+test('assigns all four configured cameras in order and retains the smaller layout order', () => {
+  const topics = ['camera1', 'camera2', 'camera3', 'camera4'];
+  expect(assignTopicsToLayout(topics)).toEqual(topics);
+  expect(assignTopicsToLayout(topics.slice(0, 2))).toEqual(['camera2', 'camera1', null, null]);
+});
 
 describe('ImageGrid rotation helpers', () => {
   test('normalizes camera rotations to css-friendly degrees', () => {

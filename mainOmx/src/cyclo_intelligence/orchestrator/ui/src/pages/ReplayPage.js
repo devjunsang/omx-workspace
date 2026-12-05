@@ -1351,6 +1351,7 @@ function ReplayPage({ isActive }) {
               }
               jointDataPanelContent={
                 <JointDataPanel
+                  robotType={robotType}
                   allJointNames={allJointNames}
                   stateChartData={stateChartData}
                   actionChartData={actionChartData}

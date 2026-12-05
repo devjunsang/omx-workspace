@@ -1118,6 +1118,7 @@ class Mp4ConversionWorker:
             '_state_joint_names',
             '_action_joint_names',
             '_joint_order_by_group',
+            '_qualify_joint_names',
             '_staleness_reports',
             '_quality_reports',
         ):
