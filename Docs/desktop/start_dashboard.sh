@@ -35,6 +35,14 @@ cleanup() {
         done
         if kill -0 -- "-$moveit_pid" 2>/dev/null; then
             kill -TERM -- "-$moveit_pid" 2>/dev/null || true
+            for ((attempt=0; attempt<25; attempt++)); do
+                kill -0 -- "-$moveit_pid" 2>/dev/null || break
+                sleep .2
+            done
+            if kill -0 -- "-$moveit_pid" 2>/dev/null; then
+                # This is the planning-only process group started by this script.
+                kill -KILL -- "-$moveit_pid" 2>/dev/null || true
+            fi
         fi
     fi
     if [[ -n "$server_pid" ]]; then wait "$server_pid" || true; fi
