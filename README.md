@@ -34,8 +34,10 @@ omx-workspace/
 
 ### 실행과 종료
 
+아래 시작 스크립트는 Leader–Follower 한 세트를 실행합니다. `--all`은 기존 UI 빌드 결과를 사용하므로, 처음 실행하거나 UI 소스 변경을 받은 경우에는 먼저 `mainOmx/scripts/cyclo_ui.sh build`를 실행합니다.
+
 ```bash
-scripts/start_mainomx.sh --all          # 로봇 + Cyclo 웹 UI(http://localhost:7080) + 로봇 설정 등록 + LeRobot 워커
+scripts/start_mainomx.sh --all          # 로봇 + Cyclo UI 복사·설정 등록 + LeRobot 워커
 scripts/start_mainomx.sh                # 로봇 + Cyclo 웹 UI만
 scripts/start_mainomx.sh --setup --all  # 새 PC: 설치·빌드부터 실행까지 한 번에
 
@@ -46,6 +48,12 @@ scripts/stop_mainomx.sh --all           # 컨테이너까지 종료
 이미 켜져 있는 부분은 건너뜁니다. 다른 옵션은 `--help`, 단계별 수동 실행은 [수동 실행 절차](Docs/devjunsang/MAINOMX_MANUAL.md)를 참고하세요.
 
 > **주의:** Leader를 켜는 순간 Follower가 Leader 자세로 **속도 제한 없이** 움직입니다. 공식 Follower 컨트롤러가 `/leader/joint_trajectory`를 직접 받아 `AGENTS.md` §8의 안전 계층을 거치지 않기 때문입니다. 스크립트는 Leader를 켜기 전과 종료 전에 확인을 받습니다. 종료하면 토크가 풀리니 Follower를 받치세요.
+
+### Cyclo UI와 양팔 설정 반영
+
+- Cyclo 컨테이너가 이미 실행 중이면, 새 UI를 빌드한 뒤 `mainOmx/scripts/cyclo_sync.sh`로 UI 복사와 `omx_dual` 등록을 적용합니다. 컨테이너를 새로 만들었을 때도 기존 빌드 결과를 다시 반영합니다. 브라우저를 새로고침하고 로봇 타입 목록에서 `omx_dual`을 확인합니다.
+- **양팔·카메라 4대**는 [양팔 가이드](mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/README.md)의 실행 절차를 따릅니다. 저장소 루트에서 `mainOmx/src/cyclo_intelligence`로 이동한 뒤 가이드의 `tools/omx_dual_teleop/` 명령을 실행합니다. 다른 PC나 USB 포트를 사용하면 가이드의 `devices.json`에서 장치 매핑을 확인합니다.
+- 녹화 원본, 변환 데이터셋, 모델은 기본적으로 `mainOmx/data/cyclo/workspace/` 아래 `rosbag2/`, `lerobot/`, `model/`에 저장됩니다. `mainOmx/.env`의 `OMX_DATA_DIR`로 호스트 위치를 바꿀 수 있습니다. 컨테이너에서는 `/workspace`로 보이며, 이 데이터와 모델은 팀에서 별도로 전달받습니다.
 
 ### 검증 상태 (2026-12-05, RTX 5070 Ti Laptop)
 
