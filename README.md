@@ -9,7 +9,7 @@ omx-workspace/
 ├── Docs/                 문서 (GitHub 작성자별)
 │   ├── devjunsang/       설정 가이드 HTML
 │   └── Solbin/           Solbin 작업 설명 (runtime·monitor·control·desktop·isaac)
-├── scripts/              start_mainomx.sh / stop_mainomx.sh (mainOmx 한 번에 실행·종료)
+├── scripts/              setup_mainomx.sh (한 번에 설치·빌드), start/stop_mainomx.sh (한 번에 실행·종료)
 ├── mainOmx/              ROBOTIS 공식 패키지 기반 환경 (컨테이너)
 │   ├── .env.example      PC별 설정 예시 (.env로 복사)
 │   ├── scripts/
@@ -69,11 +69,27 @@ ROBOTIS 소스는 포함하지 않으며 `get_sources.sh`가 공식 저장소에
 
 ROBOTIS 공식 컨테이너로 OMX Leader·Follower를 연결하고 Cyclo Intelligence 웹 UI와 LeRobot 워커를 실행합니다. 모든 명령은 저장소 루트에서 실행합니다.
 
-### 한 번에 실행
+### 한 번에 설치·빌드
 
-처음 설정(아래 0~2단계)을 마친 뒤에는 스크립트 하나로 3~5단계를 순서대로 실행합니다. 이미 켜져 있는 부분은 건너뜁니다.
+0단계(NVIDIA Container Toolkit)와 1단계(`mainOmx/.env` 포트)를 마친 뒤, 스크립트 하나로 2단계와 이미지 준비를 끝냅니다. 이미 된 단계는 건너뛰므로 여러 번 실행해도 안전합니다.
 
 ```bash
+scripts/setup_mainomx.sh                    # 사전 점검 → setup.sh → 공식 이미지 받기 → LeRobot 워커 빌드 → check.sh
+scripts/setup_mainomx.sh --no-lerobot       # LeRobot 워커 빌드 생략 (빌드는 약 1시간, 이미지 약 47 GB)
+scripts/setup_mainomx.sh --rebuild-lerobot  # 워커 이미지가 있어도 다시 빌드
+```
+
+- 컨테이너를 켜거나 모터를 움직이지 않고, 시스템 패키지도 설치하지 않습니다.
+- `mainOmx/.env`의 포트는 확인만 하고 고치지 않습니다. 비어 있으면 연결된 보드 목록을 보여 줍니다.
+- 처음 설치할 때 디스크가 최대 약 150 GB 필요합니다(이미지 약 97 GB + 빌드 캐시 약 48 GB). 빌드가 끝나면 `docker builder prune -a`로 캐시를 지워도 됩니다.
+
+### 한 번에 실행
+
+설치를 마친 뒤에는 스크립트 하나로 3~5단계를 순서대로 실행합니다. 이미 켜져 있는 부분은 건너뜁니다.
+
+```bash
+scripts/start_mainomx.sh --setup --all  # 새 PC: 설치·빌드부터 전부 실행까지 한 번에
+scripts/start_mainomx.sh --all        # 로봇 + Cyclo 웹 UI + 로봇 설정 등록 + LeRobot 워커
 scripts/start_mainomx.sh              # 로봇(Follower → Leader) + Cyclo 웹 UI
 scripts/start_mainomx.sh --sync       # + 저장소의 로봇 설정을 Cyclo에 등록 (cyclo_sync.sh)
 scripts/start_mainomx.sh --lerobot    # + LeRobot 워커 (학습·추론할 때만)

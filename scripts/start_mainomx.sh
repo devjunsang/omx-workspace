@@ -7,12 +7,14 @@
 #   5. Optional: cyclo_sync.sh, LeRobot worker
 #
 #   scripts/start_mainomx.sh             # robot + Cyclo UI
+#   scripts/start_mainomx.sh --all       # robot + Cyclo UI + cyclo_sync.sh + LeRobot worker
+#   scripts/start_mainomx.sh --setup --all  # run scripts/setup_mainomx.sh first (new PC: build + run)
 #   scripts/start_mainomx.sh --sync      # also register repo robot configs in Cyclo
 #   scripts/start_mainomx.sh --lerobot   # also start the LeRobot worker (training/inference only)
 #   scripts/start_mainomx.sh --no-leader # Follower only (no motion commands)
 #
 # Only calls the existing mainOmx scripts and official launch files; it changes
-# no settings. Prerequisite: mainOmx/.env and mainOmx/scripts/setup.sh (README).
+# no settings. Prerequisite: scripts/setup_mainomx.sh (or --setup) and the ports in mainOmx/.env.
 #
 # SAFETY: once the Leader starts, the official Follower controller follows
 # /leader/joint_trajectory with no speed limit and no Control Manager
@@ -26,13 +28,16 @@ SYNC=0
 LEROBOT=0
 LEADER=1
 ASSUME_YES=0
+SETUP=0
 for arg in "$@"; do
     case "$arg" in
+        --all) SYNC=1; LEROBOT=1 ;;
+        --setup) SETUP=1 ;;
         --sync) SYNC=1 ;;
         --lerobot) LEROBOT=1 ;;
         --no-leader) LEADER=0 ;;
         --yes) ASSUME_YES=1 ;;
-        -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
         *) omx_die "알 수 없는 옵션: $arg (--help 참고)" ;;
     esac
 done
@@ -59,7 +64,12 @@ start_launch() {  # <launch file> <log>
     docker exec -d "$OM_CONTAINER" bash -c "${ROS_SETUP}; exec ros2 launch open_manipulator_bringup $1 > $2 2>&1"
 }
 
-# 0. Settings and devices -----------------------------------------------------
+# 0. Setup (optional), settings and devices ------------------------------------
+if [ "$SETUP" = 1 ]; then
+    omx_log "setup_mainomx.sh: 설치·빌드 먼저 실행"
+    if [ "$LEROBOT" = 1 ]; then "${ROOT}/scripts/setup_mainomx.sh"
+    else "${ROOT}/scripts/setup_mainomx.sh" --no-lerobot; fi
+fi
 [ -f "${MAINOMX_DIR}/.env" ] || omx_die "mainOmx/.env가 없습니다 (README의 mainOmx 시작 1단계 참고)"
 omx_load_env
 [ -n "${OMX_FOLLOWER_PORT:-}" ] && [ -n "${OMX_LEADER_PORT:-}" ] \
