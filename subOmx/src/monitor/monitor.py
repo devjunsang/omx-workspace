@@ -194,7 +194,7 @@ class MoveItHealth:
             self.sent_at = now
 
 
-def create_app(monitor, cameras, isaac=None, shutdown_file=None):
+def create_app(monitor, cameras, isaac=None, shutdown_file=None, recording_unavailable=None):
     app = FastAPI(openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
@@ -216,6 +216,8 @@ def create_app(monitor, cameras, isaac=None, shutdown_file=None):
             snapshot["shutdown"] = {"requested": shutdown_file.exists()}
         if monitor.session_recorder is not None:
             snapshot["session_recording"] = monitor.session_recorder.snapshot()
+        elif recording_unavailable:
+            snapshot["recording_unavailable"] = recording_unavailable
         return snapshot
 
     if monitor.session_recorder is not None:
@@ -337,13 +339,18 @@ def main():
     parser.add_argument("--isaac-launcher", type=Path)
     parser.add_argument("--isaac-logs", type=Path)
     parser.add_argument("--shutdown-file", type=Path)
-    parser.add_argument("--session-record-dir", type=Path)
+    recording_options = parser.add_mutually_exclusive_group()
+    recording_options.add_argument("--session-record-dir", type=Path)
+    recording_options.add_argument("--no-session-recording", action="store_true",
+                                   help="Open the monitor without Excel/MP4 recording")
     parser.add_argument("--report-library", type=Path)
     args = parser.parse_args()
-    if args.dual and args.session_record_dir is None:
-        args.session_record_dir = Path.home() / "omx-data/recordings"
+    default_recording = (args.dual or os.environ.get("OMX_MONITOR_DEFAULT_RECORDING") == "1")
+    use_default_recording = default_recording and args.session_record_dir is None and not args.no_session_recording
+    if use_default_recording:
+        args.session_record_dir = Path(os.environ.get("OMX_SESSION_RECORD_DIR", Path.home() / "omx-data/recordings"))
         if args.report_library is None:
-            args.report_library = Path.home() / "ROBOTIS_OMX/보고서"
+            args.report_library = Path(os.environ.get("OMX_REPORT_LIBRARY", Path.home() / "ROBOTIS_OMX/보고서"))
     camera_topics = {view: topic for view, topic in (
         ("front", args.left_hand_topic), ("right", args.right_hand_topic)
     ) if topic}
@@ -378,14 +385,26 @@ def main():
     mode = "mock" if mock_domain else "live"
     if args.mock_cameras and not mock_domain:
         parser.error("--mock-cameras is available through the isolated Mock launcher")
+    recording_unavailable = None
     try:
         session_recorder = None
         if args.session_record_dir is not None:
-            import cv2
-            from session_report import export_session
-
-            library = args.report_library.expanduser().resolve() if args.report_library else None
-            session_recorder = SessionRecorder(args.session_record_dir.resolve(), cv2, mode, export_session, library)
+            try:
+                import cv2
+                from session_report import export_session
+            except ImportError as error:
+                if not use_default_recording:
+                    raise
+                recording_unavailable = (
+                    f"Excel 레코딩을 시작할 수 없습니다 ({error.name or error}). "
+                    "requirements-report.txt와 python3-opencv 설치를 확인하세요."
+                )
+                print(recording_unavailable, flush=True)
+            else:
+                library = args.report_library.expanduser().resolve() if args.report_library else None
+                session_recorder = SessionRecorder(
+                    args.session_record_dir.expanduser().resolve(), cv2, mode, export_session, library,
+                )
         cameras = Cameras(args.mock_cameras, os.environ.get("OMX_CAMERAS", ""),
                           session_recorder.frame if session_recorder else None,
                           ros_views=camera_topics)
@@ -427,7 +446,8 @@ def main():
         ros.start()
         try:
             cameras.start()
-            run_web(create_app(monitor, cameras, isaac, args.shutdown_file), args.port, args.port_file)
+            run_web(create_app(monitor, cameras, isaac, args.shutdown_file, recording_unavailable),
+                    args.port, args.port_file)
         finally:
             if session_recorder is not None:
                 session_recorder.stop()

@@ -7,11 +7,11 @@ Ubuntu 24.04의 ROS 2 Jazzy 시스템 Python으로 가상환경을 만듭니다.
 ```bash
 cd subOmx/src/monitor
 /usr/bin/python3 -m venv --system-site-packages .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements.txt -r requirements-report.txt
 OMX_DOMAIN=42 ./start_monitor.sh --record-dir "$HOME/omx-data/raw/telemetry"
 ```
 
-브라우저에서 `http://127.0.0.1:8765`를 엽니다. `OMX_DOMAIN`은 현재 구동 중인 ROS 작업에 맞춥니다. 팀 teleop 기본값은 42이며 기존 바탕화면 OMX는 173입니다. 종료는 실행한 터미널에서 Ctrl+C입니다. `--record-dir`을 생략하면 브라우저에서만 볼 수 있습니다.
+브라우저에서 `http://127.0.0.1:8765`를 엽니다. `OMX_DOMAIN`은 현재 구동 중인 ROS 작업에 맞춥니다. 팀 teleop 기본값은 42이며 기존 바탕화면 OMX는 173입니다. 종료는 실행한 터미널에서 Ctrl+C입니다. `--record-dir`은 연속 CSV 기록 옵션입니다. `start_monitor.sh`는 **레코딩**과 정지 후 Excel/MP4 저장을 기본으로 제공합니다. OpenCV는 시스템 Python에서 `python3-opencv`가 필요합니다. 레코딩 의존성이 빠져 있으면 버튼 영역에 이유가 표시됩니다. 관찰만 하려면 `--no-session-recording`을 사용하세요.
 
 `GET /api/status`는 출처별 수신 상태와 경과 시간을 반환합니다. `/ws/telemetry`는 약 6.7 Hz로 최신 상태와 관절 표본을 보냅니다. 웹 화면에서 관절과 항목을 선택해 최근 30초를 비교합니다. 그래프는 관절·출처마다 최대 240표본을 보관하며 ROS 상태 수집과 CSV 기록은 화면 갱신 주기에 의존하지 않습니다. 브라우저 연결과 제어기 건강 상태는 별개입니다. 이름이 없거나 중복되는 ROS 메시지는 거절하고 건수를 상태에 표시합니다. CSV 파일은 UTC 시각과 순번으로 생성하며 기존 파일은 덮어쓰지 않습니다.
 
@@ -99,9 +99,9 @@ Ubuntu에서 VLC와 배포판의 `xdg-utils`, 그리고 `/opt/libreoffice*/progr
 ### Left·Right 양팔 Excel 레코딩
 
 Cyclo의 `Record` 화면은 MCAP을 저장합니다. Excel과 MP4 묶음은 OMX
-모니터의 **레코딩** 화면에서 생성합니다. 저장소를 pull한 뒤 기본 모니터만
-실행하면 Excel 레코딩은 비활성화됩니다. OMX 데스크톱 실행기 또는
-`--dual` / `--session-record-dir` 옵션으로 Excel 레코딩을 켭니다.
+모니터의 **레코딩** 화면에서 생성합니다. OMX 데스크톱 실행기나 `subOmx/src/monitor/start_monitor.sh`를 실행하고
+`http://127.0.0.1:8765`(직접 실행 기본 주소)에서 **레코딩**을 사용합니다.
+`--session-record-dir`으로 원본 저장 위치를 바꿀 수 있습니다.
 
 양팔 teleop은 기존 방식으로 시작하고, 같은 ROS 환경에서 모니터만 별도로
 실행합니다. 듀얼 설정의 ROS 도메인 30, `rmw_zenoh_cpp`, 같은 Zenoh

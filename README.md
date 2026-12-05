@@ -87,4 +87,4 @@ OMX_WS="$HOME/omx_ws" subOmx/src/moveit/check_mock.sh
 
 ## 로컬 관절 모니터
 
-MoveIt 상태, Leader·Follower 관절값, 정면·탑뷰 카메라를 한 화면에서 봅니다. 하드웨어 없는 데모와 CSV 기록은 [모니터 가이드](Docs/Solbin/monitor/README.md)를 참고하세요.
+MoveIt 상태, Leader·Follower 관절값, 카메라를 한 화면에서 봅니다. 조작 녹화와 Excel/MP4 저장은 Cyclo(7080)와 별도로 OMX 모니터에서 제공합니다. 의존성을 설치한 뒤 `subOmx/src/monitor/start_monitor.sh`로 실행하고 `http://127.0.0.1:8765`에서 **레코딩**을 누릅니다. 양팔 설정과 설치 방법은 [모니터 가이드](Docs/Solbin/monitor/README.md)를 참고하세요.

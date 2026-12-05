@@ -149,12 +149,12 @@ def main(dual=False):
             port_file = temp / "port"
             recordings = temp / "sessions"
             library = temp / "보고서"
-            program = Path(__file__).with_name("monitor.py")
-            process = subprocess.Popen([sys.executable, str(program), "--port", "0",
+            launcher = Path(__file__).with_name("start_monitor.sh")
+            env = dict(os.environ, OMX_MONITOR_PYTHON=sys.executable,
+                       OMX_SESSION_RECORD_DIR=str(recordings), OMX_REPORT_LIBRARY=str(library))
+            process = subprocess.Popen(["bash", str(launcher), "--port", "0",
                                         "--port-file", str(port_file), "--mock-cameras",
-                                        "--session-record-dir", str(recordings),
-                                        "--report-library", str(library),
-                                        *(["--dual", "--right-hand-topic", "/test/right/compressed"] if dual else [])])
+                                        *(["--dual", "--right-hand-topic", "/test/right/compressed"] if dual else [])], env=env)
             try:
                 port = wait_for(lambda: port_file.read_text().strip() if port_file.exists() else None)
                 base = f"http://127.0.0.1:{port}"
@@ -168,6 +168,8 @@ def main(dual=False):
                     return json.loads(request("/api/status"))["session_recording"]
 
                 assert wait_for(status)["state"] == "idle"
+                page = request("/").decode()
+                assert 'id="session-recording" aria-labelledby="session-title">' in page
                 assert (library / "부하 영상").is_dir()
                 try:
                     request("/api/recording/arm", "http://example.invalid")

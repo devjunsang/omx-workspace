@@ -45,7 +45,7 @@ table{border-collapse:collapse;width:100%;table-layout:fixed;font-variant-numeri
     <div><h2 id="isaac-title">Isaac Sim</h2><p class="meta" id="isaac-state" role="status">실행 상태 확인 중</p></div>
     <button type="button" id="isaac-start" disabled>Isaac Sim 시작</button>
   </section>
-  <section class="card isaac-card session-recording" id="session-recording" aria-labelledby="session-title" hidden>
+  <section class="card isaac-card session-recording" id="session-recording" aria-labelledby="session-title">
     <div><h2 id="session-title">조작 레코딩</h2><p class="meta" id="session-status" role="status"></p></div>
     <div class="session-actions">
       <button type="button" id="record-arm" disabled>레코딩</button>
@@ -102,11 +102,11 @@ const isaacLabels = {
   slow: "시작 응답 대기 중", stopped: "종료됨", failed: "시작 실패 또는 비정상 종료",
 };
 let isaacPending = false;
-function showSessionRecording(record) {
+function showSessionRecording(record, unavailable) {
   recordPanel.hidden = false;
   if (!record) {
     recordArm.disabled = recordStop.disabled = true;
-    recordStatus.textContent = "Excel 레코딩 비활성 · OMX 대시보드 또는 --dual / --session-record-dir로 실행하세요.";
+    recordStatus.textContent = unavailable || "Excel 레코딩 비활성 · start_monitor.sh로 실행하거나 --session-record-dir를 지정하세요.";
     recordReport.hidden = recordArchive.hidden = true;
     return;
   }
@@ -183,7 +183,7 @@ async function refreshIsaac() {
     const reply = await fetch("/api/status", {cache:"no-store", signal:AbortSignal.timeout(1800)});
     if (!reply.ok) throw new Error("Status unavailable");
     const payload = await reply.json();
-    if (!recordingActionPending) showSessionRecording(payload.session_recording);
+    if (!recordingActionPending) showSessionRecording(payload.session_recording, payload.recording_unavailable);
     shutdownButton.hidden = !payload.shutdown;
     shutdownButton.disabled = shutdownPending || !payload.shutdown || shutdownRequested;
     if (payload.shutdown?.requested) {
