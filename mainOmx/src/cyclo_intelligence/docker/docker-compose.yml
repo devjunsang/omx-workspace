@@ -1,0 +1,470 @@
+# cyclo_intelligence — Docker Compose
+#
+# Main service and independent policy Workers:
+#   cyclo_intelligence   main image (PLAN §4.5) — orchestrator +
+#                         cyclo_data + UI + nginx + Policy Runtime. Always
+#                         started first.
+#   lerobot              policy container, built locally and started on demand
+#                         by the UI via supervisor_api or container.sh.
+#   groot, rldx          independent policy environments, started on demand.
+#
+# Usage: prefer the container.sh wrapper — it auto-detects ARCH from
+# `uname -m` and sets the compose env:
+#   docker/container.sh start              # → cyclo_intelligence only
+#   docker/container.sh start-lerobot      # → lerobot (no ROBOT_TYPE
+#                                          #    needed; passed at LOAD)
+#   docker/container.sh enter              # → bash inside cyclo_intelligence
+#   docker/container.sh logs               # → compose logs -f
+#   docker/container.sh stop               # → compose down
+#
+# Direct compose (ARCH defaults to arm64 since Jetson is the primary
+# target):
+#   docker compose -f docker/docker-compose.yml up -d --build cyclo_intelligence
+#   docker compose -f docker/docker-compose.yml up -d --build lerobot
+
+# Explicit project name. Without this, compose defaults the project to
+# the parent dir name ('docker') — same default used by every other
+# repo whose compose file sits under <repo>/docker/, including
+# other ROBOTIS container suites (zenoh_daemon, ai_worker,
+# novnc-server, talos_ui). Sharing the project name means compose
+# treats those containers as 'orphans' of our project and
+# --remove-orphans wipes them. Pin our own name so down/up only ever
+# touches cyclo_intelligence's own containers.
+name: cyclo_intelligence
+
+services:
+  # ABot-M0 uses its own environment; ARM64 is not yet supported.
+  abot:
+    container_name: abot_server
+    image: robotis/abot-zenoh:dev-${ARCH:-amd64}
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: cyclo_brain/policy/abot/Dockerfile.${ARCH:-amd64}
+      network: host
+      args:
+        FLASH_ATTN_CUDA_ARCHS: ${ABOT_FLASH_ATTN_CUDA_ARCHS:-120}
+        MAX_JOBS: ${FLASH_ATTN_BUILD_JOBS:-2}
+    network_mode: host
+    ipc: host
+    ulimits:
+      memlock: 8428281856
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - PYTHONUNBUFFERED=1
+      - ABOT_BASE_VLM=${ABOT_BASE_VLM:-}
+    volumes:
+      - /dev/shm:/dev/shm
+      - ./workspace:/workspace
+      - ./huggingface:/root/.cache/huggingface
+      - ./zenoh_cache:/root/.cache/zenoh_ros2_sdk:rw
+      - ../cyclo_brain/policy/abot/abot_engine:/app/abot_engine:ro
+      - ../cyclo_brain/policy/abot/configs:/app/configs:ro
+      - ../cyclo_brain/policy/abot/manifest.yaml:/app/policy_manifest.yaml:ro
+      - ../cyclo_brain/policy/common/runtime:/policy_runtime:ro
+      - ../cyclo_brain/policy/common/catalog:/catalog:ro
+      - ../cyclo_brain/sdk/zenoh_ros2_sdk:/zenoh_sdk:ro
+      - ../cyclo_brain/sdk/robot_client:/robot_client_sdk:ro
+      - ../shared/shared/robot_configs:/orchestrator_config:ro
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+    restart: "no"
+    runtime: nvidia
+    healthcheck:
+      test: ["CMD-SHELL", "/command/s6-svstat -o up /run/service/engine-process | grep -q true && test -s /run/cyclo/engine-process.ready"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+
+  # LingBot-VLA 2.0 has its own pinned Torch/Transformers environment (AMD64).
+  lingbot_vla:
+    container_name: lingbot_vla_server
+    image: robotis/lingbot-vla-zenoh:dev-${ARCH:-amd64}
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: cyclo_brain/policy/lingbot_vla/Dockerfile.${ARCH:-amd64}
+      network: host
+      args:
+        FLASH_ATTN_CUDA_ARCHS: ${LINGBOT_VLA_FLASH_ATTN_CUDA_ARCHS:-120}
+        MAX_JOBS: ${FLASH_ATTN_BUILD_JOBS:-2}
+    network_mode: host
+    ipc: host
+    ulimits:
+      memlock: 8428281856
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - /dev/shm:/dev/shm
+      - ./workspace:/workspace
+      - ./huggingface:/root/.cache/huggingface
+      - ./zenoh_cache:/root/.cache/zenoh_ros2_sdk:rw
+      - ../cyclo_brain/policy/lingbot_vla/lingbot_vla_engine:/app/lingbot_vla_engine:ro
+      - ../cyclo_brain/policy/lingbot_vla/configs:/app/configs:ro
+      - ../cyclo_brain/policy/lingbot_vla/manifest.yaml:/app/policy_manifest.yaml:ro
+      - ../cyclo_brain/policy/common/runtime:/policy_runtime:ro
+      - ../cyclo_brain/policy/common/catalog:/catalog:ro
+      - ../cyclo_brain/sdk/zenoh_ros2_sdk:/zenoh_sdk:ro
+      - ../cyclo_brain/sdk/robot_client:/robot_client_sdk:ro
+      - ../shared/shared/robot_configs:/orchestrator_config:ro
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+    restart: "no"
+    runtime: nvidia
+    healthcheck:
+      test: ["CMD-SHELL", "/command/s6-svstat -o up /run/service/engine-process | grep -q true && test -s /run/cyclo/engine-process.ready"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+
+  # RLDX is currently validated on NVIDIA AMD64 hosts only.
+  rldx:
+    container_name: rldx_server
+    image: robotis/rldx-zenoh:dev-${ARCH:-amd64}
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: cyclo_brain/policy/rldx/Dockerfile.${ARCH:-amd64}
+      network: host
+      args:
+        FLASH_ATTN_CUDA_ARCHS: ${RLDX_FLASH_ATTN_CUDA_ARCHS:-120}
+        MAX_JOBS: ${FLASH_ATTN_BUILD_JOBS:-2}
+    network_mode: host
+    ipc: host
+    ulimits:
+      memlock: 8428281856
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - /dev/shm:/dev/shm
+      - ./workspace:/workspace
+      - ./huggingface:/root/.cache/huggingface
+      - ./zenoh_cache:/root/.cache/zenoh_ros2_sdk:rw
+      - ../cyclo_brain/policy/rldx/rldx_engine:/app/rldx_engine:ro
+      - ../cyclo_brain/policy/rldx/configs:/app/configs:ro
+      - ../cyclo_brain/policy/rldx/manifest.yaml:/app/policy_manifest.yaml:ro
+      - ../cyclo_brain/policy/common/runtime:/policy_runtime:ro
+      - ../cyclo_brain/policy/common/catalog:/catalog:ro
+      - ../cyclo_brain/sdk/zenoh_ros2_sdk:/zenoh_sdk:ro
+      - ../cyclo_brain/sdk/robot_client:/robot_client_sdk:ro
+      - ../shared/shared/robot_configs:/orchestrator_config:ro
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+    restart: "no"
+    runtime: nvidia
+    healthcheck:
+      test: ["CMD-SHELL", "/command/s6-svstat -o up /run/service/engine-process | grep -q true && test -s /run/cyclo/engine-process.ready"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+
+  # ============================================================
+  # cyclo_intelligence main container (PLAN §4.5).
+  # Multi-stage image (docker/Dockerfile.{arm64,amd64}) carries the
+  # UI static assets, the ROS2 workspace (orchestrator + cyclo_data
+  # + interfaces + shared), nginx, rosbridge, web_video_server, and
+  # the s6-agent / supervisor_api control plane.
+  # ============================================================
+  cyclo_intelligence:
+    container_name: cyclo_intelligence
+    image: robotis/cyclo-intelligence:1.5.1
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.${ARCH:-arm64}
+      # Tegra (Jetson) 5.15.x kernels ship without iptable_raw, so
+      # BuildKit can't create the per-step bridge network. host net
+      # during build is functionally identical for our needs and skips
+      # the iptables raw-table requirement entirely.
+      network: host
+
+    # SYS_NICE + rtprio so orchestrator's control thread can request
+    # real-time priority. memlock matches the production runtime value.
+    cap_add:
+      - SYS_NICE
+    ulimits:
+      rtprio: 99
+      rttime: -1
+      memlock: 8428281856
+
+    # Host network + IPC so rmw_zenoh on the orchestrator side can
+    # reach the policy containers and the externally managed Zenoh router.
+    network_mode: host
+    ipc: host
+
+    environment:
+      - DISPLAY=${DISPLAY}
+      - QT_X11_NO_MITSHM=1
+      - CYCLO_UI_PORT=${CYCLO_UI_PORT:-7080}
+      - CYCLO_ROSBRIDGE_PORT=${CYCLO_ROSBRIDGE_PORT:-7090}
+      - CYCLO_VIDEO_SERVER_PORT=${CYCLO_VIDEO_SERVER_PORT:-7082}
+      - CYCLO_WEB_VIDEO_SERVER_PORT=${CYCLO_WEB_VIDEO_SERVER_PORT:-7085}
+      - CYCLO_SUPERVISOR_API_PORT=${CYCLO_SUPERVISOR_API_PORT:-7100}
+      - CYCLO_POLICY_ROOT=/opt/cyclo/policy
+      - CYCLO_SUPERVISOR_API_COMPOSE_FILE=/opt/cyclo/docker/docker-compose.yml
+      # UI builds use the same GPU settings as host-side Worker builds.
+      - GPU_ARCH=${GPU_ARCH:-default}
+      - FLASH_ATTN_BUILD_JOBS=${FLASH_ATTN_BUILD_JOBS:-}
+      - FLASH_ATTN_NVCC_THREADS=${FLASH_ATTN_NVCC_THREADS:-}
+      - FLASH_ATTN_CUDA_ARCHS=${FLASH_ATTN_CUDA_ARCHS:-}
+      - ABOT_FLASH_ATTN_CUDA_ARCHS=${ABOT_FLASH_ATTN_CUDA_ARCHS:-}
+      - LINGBOT_VLA_FLASH_ATTN_CUDA_ARCHS=${LINGBOT_VLA_FLASH_ATTN_CUDA_ARCHS:-}
+      - RLDX_FLASH_ATTN_CUDA_ARCHS=${RLDX_FLASH_ATTN_CUDA_ARCHS:-}
+      # Mission Canvas runtime data is owned by cyclo_intelligence and
+      # persisted through the ./workspace bind mount, not the ai_worker source.
+      - CYCLO_NAVIGATION_DATA_DIR=${CYCLO_NAVIGATION_DATA_DIR:-/workspace/navigation}
+      # Action Canvas trees are user data under the same bind mount; the
+      # packaged examples are seeded into it on first use.
+      - CYCLO_BT_TREES_DIR=${CYCLO_BT_TREES_DIR:-/workspace/bt/trees}
+      - CYCLO_BT_EXAMPLE_TREES_DIR=${CYCLO_BT_EXAMPLE_TREES_DIR:-/root/ros2_ws/install/orchestrator/share/orchestrator/bt/trees}
+      # LOAD may include first-time gated backbone downloads (e.g. Cosmos).
+      # Keep this long enough that a real download is not surfaced as a
+      # false model-load failure while the container continues downloading.
+      - INFERENCE_LOAD_TIMEOUT_SEC=${INFERENCE_LOAD_TIMEOUT_SEC:-7200}
+      - LOAD_POLICY_TIMEOUT_S=${LOAD_POLICY_TIMEOUT_S:-7200}
+      - CMD_VEL_LINEAR_DEADBAND=0.02
+      - CMD_VEL_ANGULAR_DEADBAND=0.02
+      - PYTHONUNBUFFERED=1
+
+    volumes:
+      # AI Worker-style source workspace. Build/install remain container-local.
+      - type: bind
+        source: ..
+        target: /root/ros2_ws/src/cyclo_intelligence
+        bind:
+          create_host_path: false
+      # Serve robot assets without traversing the private /root workspace.
+      - ../shared/shared/robot_configs/urdf:/usr/share/nginx/html/urdf/urdf:ro
+      - ../shared/shared/robot_configs/ffw_description:/usr/share/nginx/html/urdf/ffw_description:ro
+      - ../shared/shared/robot_configs/open_manipulator_description:/usr/share/nginx/html/urdf/open_manipulator_description:ro
+      # Capability checks use the same robot config bundle as the Workers.
+      - ../shared/shared/robot_configs:/orchestrator_config:ro
+      # Keep s6 ROS/Zenoh env sourcing current for pre-built main images.
+      - ./s6-services/common/ros2_service_run.sh:/usr/local/lib/s6-services/ros2_service_run.sh:ro
+      - /dev:/dev
+      - /dev/shm:/dev/shm
+      - ./workspace:/workspace
+      - ./huggingface:/root/.cache/huggingface
+      - ./zenoh_cache:/root/.cache/zenoh_ros2_sdk:rw
+      # Model dropboxes live under /workspace/model/{lerobot,groot}.
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      # supervisor_api manages lerobot / groot lifecycle via Docker SDK
+      # (PLAN §4.8). Socket mount makes that possible without DinD.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # s6-agent UDS — cyclo_manager FastAPI listens here for
+      # system-wide control requests from the host side.
+      - ${CYCLO_AGENT_SOCKETS_DIR:-/var/run/robotis/agent_sockets/cyclo_intelligence}:/var/run/agent
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+
+    privileged: true
+    restart: unless-stopped
+    # Allow launch shutdown (40 s) and process-group cleanup (35 s) to finish.
+    stop_grace_period: 80s
+    runtime: nvidia
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "S6_SVSTAT=$$(ls /package/admin/s6-*/command/s6-svstat 2>/dev/null | head -1); [ -n \"$$S6_SVSTAT\" ] && \"$$S6_SVSTAT\" /run/service/nginx | grep -q up && \"$$S6_SVSTAT\" /run/service/supervisor_api | grep -q up && \"$$S6_SVSTAT\" /run/service/s6-agent | grep -q up",
+        ]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+
+  # ============================================================
+  # LeRobot Engine-only policy worker.
+  # Not in depends_on: build/reuse locally and start on demand.
+  # ============================================================
+  lerobot:
+    container_name: lerobot_server
+    image: robotis/lerobot-zenoh:1.4.2-${ARCH:-arm64}
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: cyclo_brain/policy/lerobot/Dockerfile.${ARCH:-arm64}
+      # See cyclo_intelligence.build.network for why.
+      network: host
+      args:
+        GPU_ARCH: ${GPU_ARCH:-default}
+        CYCLO_SOURCE_COMMIT: ${CYCLO_SOURCE_COMMIT:-unrecorded}
+        LEROBOT_SOURCE_COMMIT: ${LEROBOT_SOURCE_COMMIT:-unrecorded}
+        CYCLO_SOURCE_STATE: ${CYCLO_SOURCE_STATE:-unknown}
+        LEROBOT_SOURCE_STATE: ${LEROBOT_SOURCE_STATE:-unknown}
+        CYCLO_PROFILE_SHA256: ${CYCLO_PROFILE_SHA256:-}
+        LEROBOT_LOCK_SHA256: ${LEROBOT_LOCK_SHA256:-}
+
+    # Share host network + IPC so rmw_zenoh can reach the central Runtime and
+    # robot topics on the same host. /dev/shm enables Zenoh shared memory.
+    network_mode: host
+    ipc: host
+
+    # Zenoh locks mapped SHM pools (48 MiB each). Docker's default memlock
+    # limit can reject them even with free RAM. Keep the Runtime's limit.
+    ulimits:
+      memlock: 8428281856
+
+    # The Worker owns model observation and inference only. Robot commands are
+    # published by the Policy Runtime in cyclo_intelligence.
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      - PYTHONUNBUFFERED=1
+
+    volumes:
+      - /dev:/dev
+      - /dev/shm:/dev/shm
+      - ./workspace:/workspace
+      # User-visible LeRobot models live under /workspace/model/lerobot.
+      # Cyclo-owned Python sources are live; upstream models and dependencies
+      # remain image-owned. Stop inference before editing shared code.
+      - ../cyclo_brain/policy/lerobot/lerobot_engine:/app/lerobot_engine:ro
+      - ../cyclo_brain/policy/lerobot/extensions:/app/extensions:ro
+      - ../cyclo_brain/policy/lerobot/manifest.yaml:/app/policy_manifest.yaml:ro
+      - ../cyclo_brain/policy/common/runtime:/policy_runtime:ro
+      # Catalog is a sibling of runtime, as in the source tree. Avoid nesting
+      # a mount into the read-only runtime directory.
+      - ../cyclo_brain/policy/common/catalog:/catalog:ro
+      - ../cyclo_brain/sdk/zenoh_ros2_sdk:/zenoh_sdk:ro
+      - ../cyclo_brain/sdk/robot_client:/robot_client_sdk:ro
+      - ../shared/shared/robot_configs:/orchestrator_config:ro
+      - ../cyclo_brain/policy/lerobot/configs/inference_inputs:/app/configs/inference_inputs:ro
+      - ./huggingface:/root/.cache/huggingface
+      # zenoh_ros2_sdk message-definition cache. Host-managed (see
+      # docker/scripts/init_zenoh_cache.sh) so the in-container SDK
+      # doesn't have to git-fetch the upstream `master` branch (gone)
+      # and so docker-cp ownership games go away. All runtime containers share
+      # one cache.
+      - ./zenoh_cache:/root/.cache/zenoh_ros2_sdk:rw
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+
+    # Policy containers are started on demand by the UI/supervisor API.
+    # Do not auto-start them on host boot.
+    restart: "no"
+    runtime: nvidia
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "S6_SVSTAT=$$(ls /package/admin/s6-*/command/s6-svstat 2>/dev/null | head -1); [ -n \"$$S6_SVSTAT\" ] && \"$$S6_SVSTAT\" /run/service/engine-process | grep -q '^up ' && test -s /run/cyclo/engine-process.ready",
+        ]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+
+  # ============================================================
+  # GR00T N1.7 Engine-only policy worker.
+  # Built locally / started on demand by the UI
+  # via supervisor_api (PLAN §4.8).
+  # ============================================================
+  groot:
+    container_name: groot_server
+    image: robotis/groot-zenoh:1.3.5-${ARCH:-arm64}
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: cyclo_brain/policy/groot/Dockerfile.${ARCH:-arm64}
+      # See cyclo_intelligence.build.network for why.
+      network: host
+      args:
+        GPU_ARCH: ${GPU_ARCH:-default}
+        FLASH_ATTN_BUILD_JOBS: ${FLASH_ATTN_BUILD_JOBS:-1}
+        FLASH_ATTN_NVCC_THREADS: ${FLASH_ATTN_NVCC_THREADS:-1}
+        FLASH_ATTN_CUDA_ARCHS: ${FLASH_ATTN_CUDA_ARCHS:-120}
+
+    # Share host network + IPC so rmw_zenoh can reach the central Runtime and
+    # robot topics on the same host. /dev/shm enables Zenoh shared memory.
+    network_mode: host
+    ipc: host
+
+    # Engine-only workers still receive robot observations through Zenoh SHM.
+    ulimits:
+      memlock: 8428281856
+
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      - PYTHONUNBUFFERED=1
+
+    volumes:
+      - /dev:/dev
+      - /dev/shm:/dev/shm
+      - ./workspace:/workspace
+      - ./huggingface:/root/.cache/huggingface
+      # User-visible GR00T models live under /workspace/model/groot.
+      - ../cyclo_brain/policy/groot/groot_engine:/app/groot_engine:ro
+      - ../cyclo_brain/policy/groot/manifest.yaml:/app/policy_manifest.yaml:ro
+      - ../cyclo_brain/policy/common/runtime:/policy_runtime:ro
+      - ../cyclo_brain/policy/common/catalog:/catalog:ro
+      - ../cyclo_brain/sdk/zenoh_ros2_sdk:/zenoh_sdk:ro
+      - ../cyclo_brain/sdk/robot_client:/robot_client_sdk:ro
+      - ../shared/shared/robot_configs:/orchestrator_config:ro
+      # zenoh_ros2_sdk message-definition cache. Host-managed (see
+      # docker/scripts/init_zenoh_cache.sh) so the in-container SDK
+      # doesn't have to git-fetch the upstream `master` branch (gone)
+      # and so docker-cp ownership games go away. Two containers share
+      # one cache.
+      - ./zenoh_cache:/root/.cache/zenoh_ros2_sdk:rw
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+
+    # Policy containers are started on demand by the UI/supervisor API.
+    # Do not auto-start them on host boot.
+    restart: "no"
+    runtime: nvidia
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "S6_SVSTAT=$$(ls /package/admin/s6-*/command/s6-svstat 2>/dev/null | head -1); [ -n \"$$S6_SVSTAT\" ] && \"$$S6_SVSTAT\" /run/service/engine-process | grep -q '^up ' && test -s /run/cyclo/engine-process.ready",
+        ]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]

@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cyclo Brain Policy Runtime Architecture</title>
+  <style>
+    :root {
+      --ink: #17212b;
+      --muted: #5d6873;
+      --line: #cbd3da;
+      --paper: #f7f8f8;
+      --surface: #ffffff;
+      --cyclo: #176b5b;
+      --runtime: #2068a8;
+      --worker: #a84c28;
+      --wire: #7252a3;
+      --safe: #a06d09;
+      --bad: #a73838;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--paper);
+      font-family: Inter, Pretendard, "Noto Sans KR", Arial, sans-serif;
+      line-height: 1.55;
+      overflow-x: hidden;
+    }
+    button, code, pre { font: inherit; }
+    code { font-family: "SFMono-Regular", Consolas, monospace; font-size: .9em; }
+    a { color: var(--runtime); }
+    .shell { width: calc(100% - 32px); max-width: 1180px; min-width: 0; margin: 0 auto; }
+    header {
+      padding: 38px 0 28px;
+      color: #fff;
+      background: #132c39;
+      border-bottom: 5px solid #2b8b78;
+    }
+    header .eyebrow { margin: 0 0 8px; color: #9cd7cb; font-size: 13px; font-weight: 800; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(30px, 5vw, 54px); line-height: 1.08; letter-spacing: 0; }
+    header p { max-width: 780px; margin: 14px 0 0; color: #d7e3e8; font-size: 17px; overflow-wrap: anywhere; }
+    .tabs {
+      position: sticky; top: 0; z-index: 10;
+      display: flex; gap: 4px; overflow-x: auto;
+      padding: 10px max(16px, calc((100vw - 1180px) / 2));
+      background: rgba(247, 248, 248, .97);
+      border-bottom: 1px solid var(--line);
+    }
+    .tab {
+      min-height: 40px; padding: 8px 14px; flex: 0 0 auto;
+      border: 1px solid var(--line); border-radius: 5px;
+      color: var(--ink); background: var(--surface); cursor: pointer; font-weight: 750;
+    }
+    .tab[aria-selected="true"] { color: #fff; background: var(--runtime); border-color: var(--runtime); }
+    main { padding: 28px 0 56px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    h2 { margin: 0 0 8px; font-size: 28px; letter-spacing: 0; }
+    h3 { margin: 0 0 8px; font-size: 18px; letter-spacing: 0; }
+    p { margin: 0 0 12px; }
+    .intro { max-width: 880px; margin-bottom: 22px; color: var(--muted); overflow-wrap: anywhere; }
+    .notice {
+      margin: 18px 0; padding: 14px 16px; border-left: 4px solid var(--safe);
+      background: #fff7df;
+    }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
+    .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .card { padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+    .card p:last-child { margin-bottom: 0; }
+    .tag { display: inline-block; margin-bottom: 8px; padding: 3px 8px; border-radius: 4px; color: #fff; font-size: 12px; font-weight: 800; }
+    .tag.cyclo { background: var(--cyclo); }
+    .tag.runtime { background: var(--runtime); }
+    .tag.worker { background: var(--worker); }
+    .tag.wire { background: var(--wire); }
+    .architecture { display: grid; grid-template-columns: 1.25fr 58px 1fr; align-items: stretch; gap: 12px; margin: 22px 0; }
+    .container { padding: 16px; border: 2px solid var(--cyclo); background: #edf8f5; border-radius: 6px; }
+    .container.worker { border-color: var(--worker); background: #fff3ee; }
+    .container h3 { display: flex; justify-content: space-between; gap: 10px; }
+    .processes { display: grid; gap: 8px; }
+    .process { padding: 11px; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+    .process.central { border-left: 5px solid var(--runtime); }
+    .arrow { align-self: center; color: var(--wire); text-align: center; font-weight: 850; }
+    .arrow span { display: block; font-size: 24px; }
+    .flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 18px 0; }
+    .flow-step { position: relative; min-height: 118px; padding: 12px; background: #fff; border: 1px solid var(--line); border-top: 4px solid var(--runtime); border-radius: 5px; }
+    .flow-step:not(:last-child)::after { content: "→"; position: absolute; right: -17px; top: 42%; z-index: 2; color: var(--wire); font-weight: 900; }
+    .flow-step strong { display: block; margin-bottom: 6px; }
+    .flow-step small { color: var(--muted); }
+    .table-wrap { overflow-x: auto; margin: 16px 0; border: 1px solid var(--line); border-radius: 6px; }
+    table { width: 100%; min-width: 780px; border-collapse: collapse; background: #fff; }
+    th, td { padding: 11px 13px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+    th { background: #eaf0f3; font-size: 13px; }
+    tr:last-child td { border-bottom: 0; }
+    pre { overflow-x: auto; margin: 14px 0; padding: 16px; color: #e9f0f4; background: #172630; border-radius: 6px; line-height: 1.45; }
+    .sequence { display: grid; gap: 8px; counter-reset: step; margin: 16px 0; }
+    .sequence article { display: grid; grid-template-columns: 38px 1fr; gap: 10px; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 5px; }
+    .sequence article::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 30px; height: 30px; color: #fff; background: var(--runtime); border-radius: 50%; font-weight: 900; }
+    .sequence p { margin: 3px 0 0; color: var(--muted); }
+    .risk { border-left: 5px solid var(--bad); }
+    footer { padding: 22px 0 34px; color: var(--muted); border-top: 1px solid var(--line); font-size: 13px; }
+    @media (max-width: 840px) {
+      .grid, .grid.three { grid-template-columns: 1fr; }
+      .architecture { grid-template-columns: 1fr; }
+      .arrow span { transform: rotate(90deg); }
+      .flow { grid-template-columns: 1fr; }
+      .flow-step:not(:last-child)::after { content: "↓"; right: auto; top: auto; bottom: -20px; left: 50%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="shell">
+      <p class="eyebrow">Cyclo Brain / Current Operating Architecture</p>
+      <h1>Central Policy Runtime and<br>Engine-only Worker</h1>
+      <p>The Cyclo image owns inference control, while Worker images own model dependencies and inference execution. This document describes the processes, communication, safety boundaries, and file locations in the current code.</p>
+    </div>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Document sections">
+    <button class="tab" aria-selected="true" data-target="overview">Overview</button>
+    <button class="tab" aria-selected="false" data-target="runtime">Policy Runtime</button>
+    <button class="tab" aria-selected="false" data-target="worker">Worker</button>
+    <button class="tab" aria-selected="false" data-target="flows">Data Flow</button>
+    <button class="tab" aria-selected="false" data-target="safety">State and Safety</button>
+    <button class="tab" aria-selected="false" data-target="files">Code Map</button>
+  </nav>
+
+  <main class="shell">
+    <section class="panel active" id="overview">
+      <h2>Overview</h2>
+      <p class="intro">Policy Runtime is not a model. It is the central control layer responsible for the global inference session, action processing, robot commands, and safety. Workers receive camera data and state directly and return only model action chunks.</p>
+      <div class="architecture">
+        <article class="container">
+          <h3><span>cyclo_intelligence</span><span class="tag cyclo">Cyclo image</span></h3>
+          <div class="processes">
+            <div class="process"><strong>nginx / UI</strong><br><small>User input, catalog-based policy and parameter screens</small></div>
+            <div class="process"><strong>Orchestrator</strong><br><small>Converts TaskInfo into central service requests</small></div>
+            <div class="process central"><strong>Policy Runtime</strong><br><small>session, ControlLoop, action pipeline, safety</small></div>
+            <div class="process"><strong>Supervisor API</strong><br><small>Worker lifecycle and runtime interlock</small></div>
+            <div class="process"><strong>Cyclo Data</strong><br><small>Data acquisition and conversion, outside the scope of this architectural change</small></div>
+          </div>
+        </article>
+        <div class="arrow"><span>⇄</span>ROS2/Zenoh<br><small>services + topics</small></div>
+        <div class="processes">
+          <article class="container worker">
+            <h3><span>lerobot_server</span><span class="tag worker">Worker</span></h3>
+            <div class="process"><strong>Engine Process</strong><br><small>LeRobot load, observation, preprocessing, inference</small></div>
+          </article>
+          <article class="container worker">
+            <h3><span>groot_server</span><span class="tag worker">Worker</span></h3>
+            <div class="process"><strong>Engine Process</strong><br><small>GR00T load, observation, preprocessing, inference</small></div>
+          </article>
+        </div>
+      </div>
+      <div class="grid three">
+        <article class="card"><span class="tag runtime">Single Control Owner</span><h3>Central Runtime</h3><p>All policies follow the same lifecycle and safety behavior. Only one inference session is allowed at a time.</p></article>
+        <article class="card"><span class="tag worker">Direct Observation</span><h3>Engine-only Worker</h3><p>Workers subscribe directly to Zenoh topics for images and state, so the central Runtime does not relay large observation payloads.</p></article>
+        <article class="card"><span class="tag wire">Explicit Contract</span><h3>Engine Protocol</h3><p><code>DESCRIBE</code>, <code>LOAD</code>, <code>GET_ACTION</code>, <code>STATUS</code>, and <code>UNLOAD</code> separate implementations from control logic.</p></article>
+      </div>
+      <div class="notice"><strong>Compatibility:</strong> The Python package name <code>main_runtime</code> is retained for compatibility with existing imports, but the Worker's s6 <code>main-runtime</code> service has been removed. This package runs only in the Cyclo image's <code>policy-runtime</code> service.</div>
+    </section>
+
+    <section class="panel" id="runtime">
+      <h2>Policy Runtime Responsibilities</h2>
+      <p class="intro">The following objects share responsibilities within a single Python process. They are not separate services.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Module</th><th>Input</th><th>Responsibility</th><th>Output</th></tr></thead>
+        <tbody>
+          <tr><td><strong>MainRuntime</strong><br><code>main.py</code></td><td>catalog, environment configuration</td><td>Assembles shared objects and starts/stops the central services, heartbeat, and UDS control server</td><td><code>/policy/inference_command</code> and aliases</td></tr>
+          <tr><td><strong>ServiceHandler</strong><br><code>service_handler.py</code></td><td>InferenceCommand</td><td>Validates commands, selects Workers, transitions sessions, and enforces the load/start/stop/unload sequence</td><td>Response including state</td></tr>
+          <tr><td><strong>SessionState</strong><br><code>session_state.py</code></td><td>Validated state transitions</td><td>Keeps the policy, runtime, phase, signature, and error for a single session in memory</td><td>Command permission and snapshot</td></tr>
+          <tr><td><strong>WorkerRegistry</strong><br><code>worker_registry.py</code></td><td>manifest + DESCRIBE</td><td>Finds Workers by policy prefix and validates protocol, policy set, capability, and heartbeat</td><td>Compatible Worker client</td></tr>
+          <tr><td><strong>InferenceRequester</strong><br><code>inference_requester.py</code></td><td>LOAD/GET_ACTION payload</td><td>Creates EngineCommand, handles timeouts and seq_id, and keeps only one action request in flight at a time</td><td>Normalized action chunk</td></tr>
+          <tr><td><strong>ControlLoop</strong><br><code>control_loop.py</code></td><td>action chunk + timing</td><td>Buffer replenishment, interpolation, control ticks, sync/async, initial pose sync, and pause/stop hold</td><td>RobotClient command</td></tr>
+          <tr><td><strong>RuntimeControlServer</strong><br><code>runtime_control.py</code></td><td>Local UDS requests</td><td>Requires Supervisor to obtain a lease before mutating a Worker and blocks operations while active or hold-pending</td><td>Approval/denial and lease token</td></tr>
+        </tbody>
+      </table></div>
+      <h3>External Services</h3>
+      <div class="grid">
+        <article class="card"><span class="tag runtime">Primary</span><h3><code>/policy/inference_command</code></h3><p>The unified endpoint used by Orchestrator and new callers. The <code>policy_id</code> prefix determines the Worker.</p></article>
+        <article class="card"><span class="tag wire">Compatibility</span><h3><code>/lerobot/inference_command</code><br><code>/groot/inference_command</code></h3><p>These aliases are retained for one release. Internally, they use the same ServiceHandler and global session.</p></article>
+      </div>
+    </section>
+
+    <section class="panel" id="worker">
+      <h2>Engine-only Worker</h2>
+      <p class="intro">Workers own only framework dependencies and model execution. The control cycle, action buffer, robot commands, and pause/stop safety states do not reside in Workers.</p>
+      <div class="flow">
+        <article class="flow-step"><strong>Robot topics</strong><small>Subscribe directly to camera, joint state, and optional sensor topics</small></article>
+        <article class="flow-step"><strong>I/O mapping</strong><small>Map robot config aliases to checkpoint features</small></article>
+        <article class="flow-step"><strong>Preprocess</strong><small>Model-specific tensor/feature preprocessing</small></article>
+        <article class="flow-step"><strong>Inference</strong><small>Run a LeRobot or GR00T policy</small></article>
+        <article class="flow-step"><strong>Action chunk</strong><small>Return to Runtime with keys and shapes</small></article>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>EngineCommand</th><th>Worker Behavior</th><th>Purpose in the Central Runtime</th></tr></thead>
+        <tbody>
+          <tr><td><code>DESCRIBE</code></td><td>Return protocol/runtime/instance ID, policy ID, and capability</td><td>Validate compatibility between the catalog and the actual image</td></tr>
+          <tr><td><code>LOAD</code></td><td>Validate the checkpoint and policy parameters, then load the model</td><td>Prepare the session</td></tr>
+          <tr><td><code>GET_ACTION</code></td><td>Generate an action chunk from the latest observation snapshot</td><td>Replenish the ControlLoop buffer</td></tr>
+          <tr><td><code>STATUS</code></td><td>Return the loaded policy and error state</td><td>Reconnect and check status</td></tr>
+          <tr><td><code>UNLOAD</code></td><td>Release model resources and subscribers</td><td>End the session</td></tr>
+        </tbody>
+      </table></div>
+      <div class="notice"><strong>Readiness:</strong> Supervisor checks the s6 <code>engine-process</code>, ready marker, heartbeat, and <code>DESCRIBE</code> together. A running process alone does not make the backend ready.</div>
+    </section>
+
+    <section class="panel" id="flows">
+      <h2>Command and Data Flow</h2>
+      <h3>LOAD and START</h3>
+      <div class="sequence">
+        <article><div><strong>UI / BT creates TaskInfo</strong><p>It includes <code>policy_id</code>, checkpoint, timing, initial pose sync, and model parameters.</p></div></article>
+        <article><div><strong>Orchestrator calls the central Runtime</strong><p>It checks JSON syntax and sends LOAD or START to <code>/policy/inference_command</code>.</p></div></article>
+        <article><div><strong>Runtime validates the catalog and Worker</strong><p>LOAD proceeds only if the manifest schema, Worker DESCRIBE, protocol major version, capability, and heartbeat all pass validation.</p></div></article>
+        <article><div><strong>Worker collects observations directly and runs inference</strong><p>Runtime does not forward images or general sensor data to Workers.</p></div></article>
+        <article><div><strong>Runtime processes and publishes actions</strong><p>ActionChunkProcessor and ControlLoop interpolate and buffer actions, then send commands through RobotClient.</p></div></article>
+      </div>
+      <h3>Topic Subscription Ownership</h3>
+      <div class="grid three">
+        <article class="card"><h3>Worker</h3><p><strong>Always:</strong> Subscribes to the images, state, and sensors required by the model.</p></article>
+        <article class="card"><h3>Policy Runtime</h3><p><strong>Active session on a physical robot:</strong> Subscribes only to the joint state needed for hold and freshness checks.</p></article>
+        <article class="card"><h3>Cyclo Data</h3><p><strong>During recording:</strong> Subscribes separately for data acquisition. This duplication is intentional because its purpose differs from inference.</p></article>
+      </div>
+      <p class="notice"><strong>Important:</strong> No Gateway was introduced to collect observations in the central Runtime and retransmit them to Workers. This avoids adding another stage of image serialization and intermediate copying.</p>
+    </section>
+
+    <section class="panel" id="safety">
+      <h2>State and Safety Boundaries</h2>
+      <p class="intro">A safe stop takes priority over a successful service response. Until hold is confirmed, the session is not marked as having ended normally, and the Worker is not shut down.</p>
+      <div class="flow">
+        <article class="flow-step"><strong>READY</strong><small>No Worker selected, or unloaded</small></article>
+        <article class="flow-step"><strong>LOADED</strong><small>Worker and policy compatibility validated</small></article>
+        <article class="flow-step"><strong>SYNCING</strong><small>Optional initial pose sync</small></article>
+        <article class="flow-step"><strong>RUNNING</strong><small>Action loop and robot commands active</small></article>
+        <article class="flow-step"><strong>PAUSED / ERROR</strong><small>Hold succeeded or awaiting a safe stop</small></article>
+      </div>
+      <div class="grid">
+        <article class="card"><h3>Failure Detection</h3><p>Monitoring covers loss of Worker heartbeat, loss of Orchestrator heartbeat, action timeouts, Worker instance replacement, and protocol mismatches.</p></article>
+        <article class="card"><h3>Fail-safe Sequence</h3><p>Processing follows this order: clear the action buffer → zero Twist → hold the current pose using fresh joint state → transition state.</p></article>
+        <article class="card"><h3>Lifecycle interlock</h3><p>While inference is active or hold is pending, Supervisor's Worker stop/restart/recreate/update operations are rejected at the UDS lease stage.</p></article>
+        <article class="card risk"><h3>System Boundaries</h3><p>The application cannot guarantee hold during forced power loss, Docker daemon termination, or kernel failure. A command watchdog in the robot controller is essential.</p></article>
+      </div>
+    </section>
+
+    <section class="panel" id="files">
+      <h2>Code and Deployment Map</h2>
+      <pre>cyclo_brain/policy/
+├── common/
+│   ├── catalog/                         # manifest load / validation
+│   └── runtime/
+│       ├── main_runtime/                # central Policy Runtime package
+│       └── engine_process/              # shared Worker protocol/host
+├── lerobot/
+│   ├── manifest.yaml
+│   ├── lerobot_engine/                  # LeRobot adapter
+│   └── Dockerfile.*                     # Engine-only image
+└── groot/
+    ├── manifest.yaml
+    ├── groot_engine/                    # GR00T adapter entry
+    └── Dockerfile.*                     # Engine-only image
+
+docker/
+├── s6-services/policy-runtime/          # central runtime process
+├── supervisor_api/                      # catalog + lifecycle interlock
+└── docker-compose.yml                   # deployment definition</pre>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Change</th><th>Rebuild Target</th><th>Reason</th></tr></thead>
+        <tbody>
+          <tr><td>UI, Orchestrator</td><td>Cyclo</td><td>UI and orchestration code reside in the Cyclo image</td></tr>
+          <tr><td>ControlLoop, sync/async/RTC, safety</td><td>Cyclo</td><td>Owned by the central Policy Runtime</td></tr>
+          <tr><td>Catalog display/parameter schema</td><td>Cyclo</td><td>Validated manifests are included in the Cyclo image</td></tr>
+          <tr><td>LeRobot model/adapter/dependency</td><td>LeRobot Worker</td><td>Only the framework and model execution change</td></tr>
+          <tr><td>GR00T model/adapter/dependency</td><td>GR00T Worker</td><td>Only the framework and model execution change</td></tr>
+          <tr><td>Engine wire protocol or shared SDK</td><td>Cyclo + affected Workers</td><td>The serialization contract changes on both sides</td></tr>
+        </tbody>
+      </table></div>
+      <div class="grid">
+        <article class="card"><h3>Container</h3><p><code>docker-compose.yml</code> runs from the image contents and does not use source bind mounts for runtime/UI/Supervisor.</p></article>
+        <article class="card"><h3>Local iteration</h3><p>For code changes, rebuild the relevant image with <code>--build</code>. For UI-only changes, replace the static files with <code>container.sh build-ui</code>.</p></article>
+      </div>
+    </section>
+  </main>
+
+  <footer><div class="shell">Cyclo Brain architecture · central Policy Runtime / Engine-only Worker · source of truth: repository code and manifests</div></footer>
+  <script>
+    const tabs = Array.from(document.querySelectorAll('.tab'));
+    const panels = Array.from(document.querySelectorAll('.panel'));
+    tabs.forEach((tab) => tab.addEventListener('click', () => {
+      tabs.forEach((item) => item.setAttribute('aria-selected', String(item === tab)));
+      panels.forEach((panel) => panel.classList.toggle('active', panel.id === tab.dataset.target));
+      history.replaceState(null, '', `#${tab.dataset.target}`);
+    }));
+    const initial = location.hash.slice(1);
+    if (initial) {
+      document.querySelector(`.tab[data-target="${initial}"]`)?.click();
+      requestAnimationFrame(() => window.scrollTo(0, 0));
+    }
+  </script>
+</body>
+</html>
