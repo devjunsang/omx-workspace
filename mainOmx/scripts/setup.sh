@@ -56,25 +56,36 @@ omx_log "initializing submodules at the recorded commits"
 git submodule update --init -- "${SUBS[@]}"
 
 # 4. Runtime data directories (outside Git) ----------------------------------
+# docker/<name> in each package becomes a symlink to OMX_DATA_DIR. Data inside
+# the repo gets a relative link (checkout can be moved); external data an
+# absolute one. Existing data is never moved or deleted here.
 omx_log "data directory: ${OMX_DATA_DIR}"
+link_value() {  # <link> <target>
+    case "$(readlink -m "$2")" in
+        "$(readlink -m "$OMX_ROOT")"/*) realpath -m --relative-to="$(dirname "$1")" "$2" ;;
+        *) readlink -m "$2" ;;
+    esac
+}
 while IFS='|' read -r link target; do
     mkdir -p "$target"
     rel_link="${link#"${OMX_ROOT}/"}"
+    want="$(link_value "$link" "$target")"
     if [ -L "$link" ]; then
-        current="$(readlink -f "$link" || true)"
-        if [ "$current" != "$(readlink -f "$target")" ]; then
-            omx_warn "${rel_link} -> ${current} (not ${target}); left unchanged"
+        if [ "$(readlink -f "$link")" = "$(readlink -f "$target")" ]; then
+            [ "$(readlink "$link")" = "$want" ] || { ln -sfn "$want" "$link"; omx_log "relinked ${rel_link} -> ${want}"; }
+        else
+            omx_warn "${rel_link} -> $(readlink "$link") (not ${target}); left unchanged"
         fi
     elif [ -e "$link" ]; then
         if [ -z "$(ls -A "$link" 2>/dev/null)" ]; then
-            rmdir "$link" && ln -s "$target" "$link"
-            omx_log "linked ${rel_link} -> ${target}"
+            rmdir "$link" && ln -s "$want" "$link"
+            omx_log "linked ${rel_link} -> ${want}"
         else
             omx_warn "${rel_link} is a non-empty directory; left unchanged (move it into ${target} to use OMX_DATA_DIR)"
         fi
     else
-        ln -s "$target" "$link"
-        omx_log "linked ${rel_link} -> ${target}"
+        ln -s "$want" "$link"
+        omx_log "linked ${rel_link} -> ${want}"
     fi
 done < <(omx_data_links)
 mkdir -p "${OMX_DATA_DIR}/cyclo/workspace/"{rosbag2,lerobot,model,dataset}
