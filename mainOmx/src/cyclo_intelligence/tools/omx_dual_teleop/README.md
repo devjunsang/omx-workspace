@@ -92,19 +92,36 @@ launch는 경로 존재와 카메라 모델도 확인한다.
 
 호스트 터미널에서 실행한다. Docker 접근 권한이 필요하다. 권한 오류가 있을 때만 `sudo python3`를 사용한다.
 이 문서의 모든 명령은 저장소 안의 `mainOmx/src/cyclo_intelligence` 디렉터리를 기준으로 한다.
-저장소를 clone한 위치는 사람마다 다르므로, 저장소 안 어디에서든 아래처럼 이동한다.
+저장소를 clone한 위치는 사람마다 다르므로, 저장소 폴더 안에서 아래처럼 이동한다.
+저장소 밖(예: 새 터미널의 홈 디렉터리)이나 서브모듈 폴더 안에서는 이 명령이 올바른 경로를 찾지 못한다.
 
 ```bash
 cd "$(git rev-parse --show-toplevel)/mainOmx/src/cyclo_intelligence"
-python3 tools/omx_dual_teleop/omx.py check
-python3 tools/omx_dual_teleop/omx.py prepare
-python3 tools/omx_dual_teleop/omx.py probe
 ```
 
-`prepare`는 새 도구 파일만 컨테이너 `/tmp/omx_dual_teleop/`에 복사한다.
-실행 중인 로봇의 코드·매핑 교체는 거부한다. 로봇 매핑이 동일한 카메라 설정 변경은 허용한다.
-컨테이너 재생성으로 `/tmp` 파일이 없어졌으면 다시 `prepare`한다.
-`probe`는 포트가 비어 있을 때만 PING한다. 실행 중인 포트를 점검하려면 `check`와 `observe`를 사용한다.
+### 준비 명령: 필수/선택
+
+아래 세 명령은 로봇을 움직이지 않는다. 매번 실행할 필요는 없고 표의 조건에 해당할 때만 실행한다.
+
+| 명령 | 구분 | 실행 조건 | 하는 일 |
+|---|---|---|---|
+| `omx.py prepare` | **조건부 필수** | 최초 1회, `tools/omx_dual_teleop/` 코드나 `devices.json`을 바꾼 뒤, 컨테이너 재생성으로 `/tmp`가 비었을 때 | 도구 파일을 컨테이너 `/tmp/omx_dual_teleop/`에 복사한다. 실제 실행은 이 복사본으로 한다 |
+| `omx.py check` | 선택 | 재부팅 후 장치 확인, 시작 실패 원인 확인 | 시리얼·카메라 경로, 매핑 중복, router 상태, 포트 점유 프로세스를 출력한다(읽기 전용) |
+| `omx.py probe` | 선택 | 모터 연결·역할 문제 진단 | 4개 보드의 모터에 PING을 보내 역할·ID·오류를 `runtime/serial_probe.json`에 저장한다 |
+
+```bash
+python3 tools/omx_dual_teleop/omx.py prepare   # 조건부 필수
+python3 tools/omx_dual_teleop/omx.py check     # 선택
+python3 tools/omx_dual_teleop/omx.py probe     # 선택
+```
+
+- `prepare`는 팔 유닛이 실행 중이면 코드·매핑 교체를 거부한다. 로봇 매핑이 동일한 카메라 설정 변경은 허용한다.
+- `probe`는 포트가 모두 비어 있을 때만 PING한다. 실행 중인 포트를 점검하려면 `check`와 `observe`를 사용한다.
+- `start ... --armed`는 시작 직전에 해당 포트의 점유와 PING 역할·오류를 다시 검사하므로, 평소에는 `probe`를 생략해도 된다.
+  `start`가 PING 단계에서 실패하면 해당 유닛을 끈 상태에서 `probe`로 원인을 확인한다.
+
+평소 실행 흐름: (코드를 바꿨으면 `prepare`) → `start cameras` → 데이터 수집은 `start both --armed`,
+추론은 `start followers --armed`.
 
 실물 시작 전 고정 상태, 두 팔 작업 반경, 사람·물체 제거, 즉시 전원 차단 수단을 확인한다.
 `--armed`는 이 준비를 확인했다는 명시적인 실행 옵션이다. 자동으로 붙이지 않는다.
