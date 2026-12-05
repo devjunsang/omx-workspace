@@ -1,0 +1,22 @@
+# Submodules of mainOmx/src/cyclo_intelligence (imported via git subtree).
+# Mirrors mainOmx/src/cyclo_intelligence/.gitmodules (upstream file, kept unmodified
+# for subtree pulls; git only reads this root file). Keep the two in sync.
+[submodule "mainOmx/src/cyclo_intelligence/cyclo_brain/policy/lerobot/lerobot"]
+	path = mainOmx/src/cyclo_intelligence/cyclo_brain/policy/lerobot/lerobot
+	url = https://github.com/ROBOTIS-GIT/lerobot-cyclo.git
+[submodule "mainOmx/src/cyclo_intelligence/cyclo_brain/sdk/zenoh_ros2_sdk"]
+	path = mainOmx/src/cyclo_intelligence/cyclo_brain/sdk/zenoh_ros2_sdk
+	url = https://github.com/ROBOTIS-GIT/zenoh_ros2_sdk.git
+[submodule "mainOmx/src/cyclo_intelligence/cyclo_brain/policy/groot/Isaac-GR00T"]
+	path = mainOmx/src/cyclo_intelligence/cyclo_brain/policy/groot/Isaac-GR00T
+	url = https://github.com/ROBOTIS-GIT/Isaac-GR00T-n1.7.git
+[submodule "mainOmx/src/cyclo_intelligence/cyclo_brain/policy/rldx/RLDX-1"]
+	path = mainOmx/src/cyclo_intelligence/cyclo_brain/policy/rldx/RLDX-1
+	url = https://github.com/RLWRLD/RLDX-1.git
+[submodule "mainOmx/src/cyclo_intelligence/cyclo_brain/policy/lingbot_vla/lingbot-vla-v2"]
+	path = mainOmx/src/cyclo_intelligence/cyclo_brain/policy/lingbot_vla/lingbot-vla-v2
+	url = https://github.com/Robbyant/lingbot-vla-v2.git
+[submodule "mainOmx/src/cyclo_intelligence/cyclo_brain/policy/abot/ABot-Manipulation"]
+	path = mainOmx/src/cyclo_intelligence/cyclo_brain/policy/abot/ABot-Manipulation
+	url = https://github.com/amap-cvlab/ABot-Manipulation.git
+	branch = ABot-M0
