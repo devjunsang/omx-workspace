@@ -9,12 +9,14 @@
 header{border-bottom:1px solid #27384a;background:#0d1723}.topbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.8rem;padding-block:1.1rem}
 h1,h2,h3,p,figure{margin:0}h1{font-size:1.35rem;letter-spacing:-.04em}.brand{display:flex;gap:.75rem;align-items:center}.mark{background:#65c9eb;color:#102032;font-weight:800;border-radius:.55rem;padding:.35rem .5rem;font-size:.83rem;letter-spacing:.04em}
 .statusline{display:flex;gap:.45rem;flex-wrap:wrap}.statusline span,.badge{background:#172536;border:1px solid #314357;border-radius:999px;padding:.25rem .65rem;font-size:.8rem}
+#shutdown{background:#49262d;color:#ffe6e9;border:1px solid #a7616b;border-radius:.4rem;padding:.35rem .7rem;font:inherit;cursor:pointer}#shutdown:disabled{opacity:.55;cursor:default}
 main{padding-top:1.5rem;padding-bottom:3rem}.section-title{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem}h2{font-size:1.15rem;font-weight:700}h3{font-size:1rem}.meta,small{color:#99afc4;font-size:.82rem}
 .cameras,.joint-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem}.card,.plot-section{background:#111c29;border:1px solid #28394d;border-radius:.8rem;overflow:hidden}
 .camera-head{display:flex;justify-content:space-between;align-items:center;gap:.4rem;padding:.65rem .9rem}.feed{position:relative;background:#0b1420;aspect-ratio:16/9;display:grid;place-items:center;overflow:hidden}.feed img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}.feed img[hidden]{display:none}.feed[aria-busy=true] .camera-note{opacity:.72}.camera-note{color:#9bb1c8;text-align:center;padding:1rem}.camera-note[hidden]{display:none}
 .telemetry,.plot-section{margin-top:1.3rem}
-.isaac-card{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.6rem;padding:.8rem .95rem;margin-bottom:1rem}.isaac-card[hidden]{display:none}
+.isaac-card{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.6rem;padding:.8rem .95rem;margin-bottom:1rem}
 .isaac-card button{background:#21435b;color:#e4edf6;border:1px solid #588ba6;border-radius:.4rem;padding:.45rem .7rem;font:inherit;cursor:pointer}.isaac-card button:disabled{opacity:.52;cursor:default}.joint-grid>section{padding:.85rem;overflow:auto}.joint-grid>section>p{margin:.25rem 0 .55rem;font-size:.85rem}
+.session-recording[hidden]{display:none}.session-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}.session-actions a{color:#9edcff}.session-actions button:first-child:not(:disabled){background:#285569}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{text-align:left;padding:.42rem .5rem;border-bottom:1px solid #28394d}th{color:#99afc4;font-size:.78rem;font-weight:600}td:first-child{font-weight:650}tr:last-child td{border-bottom:0}
 .online{color:#8ce4bd}.warning{color:#f4ce96}.muted{color:#99afc4}.plot-section{padding:1rem}canvas{display:block;width:100%;height:13rem;margin-top:.75rem}select{font:inherit;background:#172536;color:inherit;border:1px solid #314357;padding:.25rem .45rem;border-radius:.35rem;margin:0 .6rem .45rem .2rem}.controls{display:flex;flex-wrap:wrap;align-items:baseline;gap:.4rem}
 @media(max-width:700px){
@@ -30,12 +32,22 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;whit
   <div class="topbar">
     <div class="brand"><b class="mark" aria-hidden="true">OMX</b><h1>OMX 모니터</h1></div>
     <div class="statusline" aria-live="polite"><span id="mode">모드 확인 중</span><span id="moveit">MoveIt 확인 중</span><span id="connection">서버 연결 중</span></div>
+    <button type="button" id="shutdown" hidden disabled>OMX 전체 종료</button>
   </div>
 </header>
 <main>
-  <section class="card isaac-card" id="isaac-panel" hidden aria-labelledby="isaac-title">
-    <div><h2 id="isaac-title">Isaac Sim</h2><p class="meta" id="isaac-state" role="status">실행 대기</p></div>
-    <button type="button" id="isaac-start">Isaac Sim 시작</button>
+  <section class="card isaac-card" aria-labelledby="isaac-title">
+    <div><h2 id="isaac-title">Isaac Sim</h2><p class="meta" id="isaac-state" role="status">실행 상태 확인 중</p></div>
+    <button type="button" id="isaac-start" disabled>Isaac Sim 시작</button>
+  </section>
+  <section class="card isaac-card session-recording" id="session-recording" aria-labelledby="session-title" hidden>
+    <div><h2 id="session-title">조작 레코딩</h2><p class="meta" id="session-status" role="status"></p></div>
+    <div class="session-actions">
+      <button type="button" id="record-arm" disabled>레코딩</button>
+      <button type="button" id="record-stop" disabled>정지</button>
+      <a id="record-report" hidden>Excel 보고서 (.xlsx)</a>
+      <a id="record-archive" hidden>영상·보고서 묶음</a>
+    </div>
   </section>
   <section aria-labelledby="camera-heading">
     <div class="section-title"><h2 id="camera-heading">카메라</h2><p class="meta" id="camera-mode">핸드와 탑뷰</p></div>
@@ -55,7 +67,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;whit
       <label>항목 <select id="field">
         <option value="position">위치 (rad)</option>
         <option value="velocity">속도 (rad/s)</option>
-        <option value="effort">Effort (N·m)</option>
+        <option value="load_percent">부하 크기 (%)</option>
       </select></label>
     </div>
     <canvas id="plot" role="img" aria-label="선택한 관절의 수신 시각 기준 최근 30초 그래프"></canvas>
@@ -67,36 +79,122 @@ const recording = document.getElementById("recording");
 const mode = document.getElementById("mode");
 const moveit = document.getElementById("moveit");
 const cameraMode = document.getElementById("camera-mode");
-const isaacPanel = document.getElementById("isaac-panel");
 const isaacButton = document.getElementById("isaac-start");
 const isaacStatus = document.getElementById("isaac-state");
+const shutdownButton = document.getElementById("shutdown");
+const recordPanel = document.getElementById("session-recording");
+const recordStatus = document.getElementById("session-status");
+const recordArm = document.getElementById("record-arm");
+const recordStop = document.getElementById("record-stop");
+const recordReport = document.getElementById("record-report");
+const recordArchive = document.getElementById("record-archive");
+let recordingActionPending = false;
+let shutdownPending = false;
+let shutdownRequested = false;
 const isaacLabels = {
   idle: "실행 대기", starting: "시작 중", running: "Isaac Sim 실행 중",
   slow: "시작 응답 대기 중", stopped: "종료됨", failed: "시작 실패 또는 비정상 종료",
 };
 let isaacPending = false;
+function showSessionRecording(record) {
+  recordPanel.hidden = !record;
+  if (!record) return;
+  const statuses = {
+    idle: "레코딩을 누르면 첫 조작을 기다립니다.",
+    armed: "조작 대기 중 · 관절 목표가 바뀌면 기록합니다.",
+    recording: "기록 중 · 관절, 부하, 핸드·탑뷰",
+    saving: "영상과 Excel 보고서 저장 중",
+    ready: "보고서 저장 완료",
+    error: "기록 또는 보고서 저장 실패",
+  };
+  const saved = record.saved_report ? ` · 보고서/${record.saved_report}` : "";
+  recordStatus.textContent = statuses[record.state] + saved + (record.error ? ` · ${record.error}` : "");
+  recordArm.disabled = shutdownRequested || recordingActionPending || ["armed", "recording", "saving"].includes(record.state);
+  recordStop.disabled = shutdownRequested || recordingActionPending || !["armed", "recording"].includes(record.state);
+  recordStop.textContent = record.state === "armed" ? "대기 취소" : "정지";
+  for (const [link, url] of [[recordReport, record.report], [recordArchive, record.archive]]) {
+    link.hidden = !url;
+    if (url) link.href = url;
+    else link.removeAttribute("href");
+  }
+}
+async function changeSessionRecording(action) {
+  recordingActionPending = true;
+  recordArm.disabled = recordStop.disabled = true;
+  try {
+    const response = await fetch(`/api/recording/${action}`, {method:"POST", signal:AbortSignal.timeout(4000)});
+    if (!response.ok) throw new Error("Recording unavailable");
+    const state = await response.json();
+    recordingActionPending = false;
+    showSessionRecording(state);
+  } catch {
+    recordStatus.textContent = "레코딩 요청 결과 확인 중";
+  } finally {
+    recordingActionPending = false;
+  }
+}
+recordArm.onclick = () => changeSessionRecording("arm");
+recordStop.onclick = () => changeSessionRecording("stop");
 function showIsaac(state) {
-  isaacPanel.hidden = false;
-  isaacButton.disabled = isaacPending || ["starting", "running", "slow"].includes(state.state);
+  isaacButton.disabled = shutdownRequested || isaacPending || !["idle", "stopped", "failed"].includes(state.state);
   isaacStatus.textContent = isaacLabels[state.state] || "상태 확인 불가";
   if ((state.state === "failed" || state.state === "slow") && state.log_file) {
     isaacStatus.textContent += ` · ${state.log_file}`;
   }
 }
+function showShutdownRequested() {
+  shutdownRequested = true;
+  shutdownButton.disabled = true;
+  shutdownButton.textContent = "OMX 종료 중";
+  isaacButton.disabled = true;
+  recordArm.disabled = recordStop.disabled = true;
+  connection.textContent = "장치 및 기록 정리 중";
+  connection.className = "warning";
+}
+shutdownButton.onclick = async () => {
+  if (!window.confirm("이 OMX 세션의 로봇 연결, Isaac Sim, MoveIt과 웹 모니터를 종료할까요?")) return;
+  shutdownPending = true;
+  shutdownButton.disabled = true;
+  try {
+    const reply = await fetch("/api/shutdown", {method:"POST", signal:AbortSignal.timeout(4000)});
+    if (reply.status !== 202) throw new Error("Shutdown unavailable");
+    showShutdownRequested();
+  } catch {
+    shutdownButton.textContent = "OMX 종료 다시 시도";
+    shutdownButton.disabled = false;
+  } finally {
+    shutdownPending = false;
+  }
+};
 async function refreshIsaac() {
+  if (shutdownRequested) return;
   try {
     const reply = await fetch("/api/status", {cache:"no-store", signal:AbortSignal.timeout(1800)});
     if (!reply.ok) throw new Error("Status unavailable");
     const payload = await reply.json();
-    if (!payload.isaac) return;
+    if (!recordingActionPending) showSessionRecording(payload.session_recording);
+    shutdownButton.hidden = !payload.shutdown;
+    shutdownButton.disabled = shutdownPending || !payload.shutdown || shutdownRequested;
+    if (payload.shutdown?.requested) {
+      showShutdownRequested();
+      return;
+    }
+    if (!payload.isaac) {
+      isaacStatus.textContent = "Isaac Sim 실행 설정 없음 · 바탕화면 OMX로 실행하세요";
+      isaacButton.disabled = true;
+      return;
+    }
     if (!isaacPending) showIsaac(payload.isaac);
   } catch {
-    if (!isaacPanel.hidden && !isaacPending) {
+    shutdownButton.disabled = true;
+    recordArm.disabled = recordStop.disabled = true;
+    if (!isaacPending) {
       isaacStatus.textContent = "Isaac Sim 상태 연결 끊김";
       isaacButton.disabled = true;
     }
+  } finally {
+    setTimeout(refreshIsaac, 1000);
   }
-  setTimeout(refreshIsaac, 1000);
 }
 isaacButton.onclick = async () => {
   isaacPending = true;
@@ -120,7 +218,9 @@ const cameraPanels = [...document.querySelectorAll("[data-view]")].map(panel => 
   note: panel.querySelector(".camera-note"), badge: panel.querySelector(".badge"), url: null,
 }));
 async function refreshCamera(camera) {
-  let next = 200;
+  if (shutdownRequested) return;
+  const started = performance.now();
+  let interval = 1000 / 30;
   try {
     const response = await fetch(`/api/cameras/${camera.view}`, {cache:"no-store", signal:AbortSignal.timeout(1500)});
     if (!response.ok) throw new Error(`Camera ${response.status}`);
@@ -141,9 +241,9 @@ async function refreshCamera(camera) {
     camera.note.textContent = "영상 없음 · 카메라 연결과 설정 확인";
     camera.badge.textContent = "신호 없음";
     camera.badge.className = "badge warning";
-    next = 1000;
+    interval = 1000;
   } finally {
-    setTimeout(() => refreshCamera(camera), next);
+    setTimeout(() => refreshCamera(camera), Math.max(0, interval - (performance.now() - started)));
   }
 }
 for (const camera of cameraPanels) refreshCamera(camera);
@@ -159,7 +259,7 @@ for (const [key, label] of Object.entries(labels)) {
   heading.textContent = label;
   const status = document.createElement("p");
   const table = document.createElement("table");
-  table.innerHTML = "<thead><tr><th>관절</th><th>위치 (rad)</th><th>속도 (rad/s)</th><th>Effort (N·m)</th></tr></thead><tbody></tbody>";
+  table.innerHTML = "<thead><tr><th>관절</th><th>위치 (rad)</th><th>속도 (rad/s)</th><th>부하 크기 (%)</th></tr></thead><tbody></tbody>";
   section.append(heading, status, table);
   sources.append(section);
   panels[key] = {status, body:table.tBodies[0]};
@@ -172,7 +272,7 @@ const history = {leader:new Map(), follower:new Map()};
 const colors = {leader:"#84e4bd", follower:"#8fb9ff"};
 const windowSeconds = 30;
 const maxSamples = 240;
-function addHistory(key, source) {
+function addHistory(key, source, load) {
   if (source.state !== "receiving") return;
   for (const sample of source.samples) {
     if (![...jointSelect.options].some(option => option.value === sample.joint)) {
@@ -180,7 +280,8 @@ function addHistory(key, source) {
     }
     const records = history[key].get(sample.joint) || [];
     if (records.at(-1)?.received_utc_ns === sample.received_utc_ns) continue;
-    records.push(sample);
+    const signedLoad = load[sample.joint];
+    records.push({...sample, load_percent: Number.isFinite(signedLoad) ? Math.abs(signedLoad) : null});
     if (records.length > maxSamples) records.shift();
     history[key].set(sample.joint, records);
   }
@@ -208,7 +309,8 @@ function draw() {
   }
   const minimum = Math.min(...values), maximum = Math.max(...values);
   const padding = Math.max((maximum - minimum) * 0.1, 0.001);
-  const low = minimum - padding, high = maximum + padding;
+  const low = field === "load_percent" ? Math.max(0, minimum - padding) : minimum - padding;
+  const high = maximum + padding;
   const left = 58, top = 16, right = width - 15, bottom = height - 28;
   context.strokeStyle = "#314256";
   context.strokeRect(left, top, right-left, bottom-top);
@@ -251,7 +353,8 @@ function render(data) {
   for (const [key, source] of Object.entries(data.sources)) {
     const panel = panels[key];
     if (!panel) continue;
-    addHistory(key, source);
+    const load = key === "follower" && source.state === "receiving" ? data.follower_load_percent ?? {} : {};
+    addHistory(key, source, load);
     panel.status.textContent = states[source.state] + (source.age_ms === null ? "" : ` · 마지막 수신 ${source.age_ms} ms 전`);
     if (source.invalid_messages) panel.status.textContent += ` · 잘못된 메시지 ${source.invalid_messages}건`;
     panel.status.className = source.state === "receiving" ? "online" : "warning";
@@ -259,9 +362,16 @@ function render(data) {
     for (const sample of source.samples) {
       const row = panel.body.insertRow();
       row.insertCell().textContent = sample.joint;
-      for (const field of ["position", "velocity", "effort"]) {
+      for (const field of ["position", "velocity"]) {
         const state = sample[`${field}_validity`];
         row.insertCell().textContent = state === "valid" ? sample[field].toFixed(4) : (invalid[state] || "—");
+      }
+      const signedLoad = load[sample.joint];
+      const loadCell = row.insertCell();
+      loadCell.textContent = Number.isFinite(signedLoad) ? Math.abs(signedLoad).toFixed(1) : "미제공";
+      if (Number.isFinite(signedLoad)) {
+        const direction = signedLoad === 0 ? "방향 없음" : signedLoad > 0 ? "양의 방향" : "음의 방향";
+        loadCell.title = `모터 보고값 ${signedLoad.toFixed(1)}% · ${direction}`;
       }
     }
   }
@@ -273,6 +383,10 @@ function connect() {
   socket.onopen = () => { connection.textContent = "서버 연결됨"; connection.className = "online"; };
   socket.onmessage = event => render(JSON.parse(event.data));
   socket.onclose = () => {
+    if (shutdownRequested) {
+      connection.textContent = "서버 연결 종료 · 바탕화면 OMX에서 다시 실행하세요";
+      return;
+    }
     connection.textContent = "서버 연결 끊김 · 재연결 중";
     connection.className = "warning";
     recording.textContent = "기록 상태 확인 불가";

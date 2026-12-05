@@ -21,6 +21,16 @@ fi
 export OMX_MONITOR_DESKTOP=1
 moveit_pid=
 server_pid=
+dashboard_supervisor_pid="$BASHPID"
+
+start_session_child() {
+    local role="$1"
+    shift
+    if [[ -n "${OMX_PROCESS_GUARD:-}" && -n "${OMX_MANAGED_SESSION:-}" ]]; then
+        exec /usr/bin/python3 "$OMX_PROCESS_GUARD" "$dashboard_supervisor_pid" "$role" "$@"
+    fi
+    exec setsid "$@"
+}
 
 cleanup() {
     local pid attempt
@@ -45,14 +55,17 @@ cleanup() {
             fi
         fi
     fi
-    if [[ -n "$server_pid" ]]; then wait "$server_pid" || true; fi
     if [[ -n "$moveit_pid" ]]; then wait "$moveit_pid" || true; fi
+    if [[ -z "$moveit_pid" ]] || ! kill -0 -- "-$moveit_pid" 2>/dev/null; then
+        touch "$desktop_logs/moveit-stopped"
+    fi
+    if [[ -n "$server_pid" ]]; then wait "$server_pid" || true; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-setsid ros2 launch "$directory/planning_only.launch.py" >"$desktop_logs/moveit.log" 2>&1 &
+start_session_child moveit ros2 launch "$directory/planning_only.launch.py" >"$desktop_logs/moveit.log" 2>&1 &
 moveit_pid=$!
 for ((attempt=0; attempt<35; attempt++)); do
     kill -0 "$moveit_pid" || exit 1
@@ -73,7 +86,10 @@ else
     unset OMX_MONITOR_MOCK OMX_DOMAIN
     mock_args=()
 fi
-setsid "$directory/../monitor/start_monitor.sh" --port "$preferred_port" --port-file "$port_file" "${mock_args[@]}" "${isaac_args[@]}" \
+start_session_child monitor "$directory/../monitor/start_monitor.sh" --port "$preferred_port" --port-file "$port_file" "${mock_args[@]}" "${isaac_args[@]}" \
+    --shutdown-file "$desktop_logs/shutdown.requested" \
+    --session-record-dir "$desktop_logs/recordings" \
+    --report-library "${OMX_REPORT_LIBRARY:-$HOME/ROBOTIS_OMX/보고서}" \
     --record-dir "$desktop_logs/raw/telemetry" --report-dir "$desktop_logs/reports" &
 server_pid=$!
 
@@ -94,9 +110,11 @@ except (URLError, ValueError, OSError):
 sys.exit(state.get("moveit", {}).get("state") != "ready")
 PY
     then
-        printf 'OMX UI: http://127.0.0.1:%s/\n' "$port"
+        dashboard_url="http://127.0.0.1:$port/?view=desktop-v2"
+        printf '%s\n' "$dashboard_url" > "$desktop_logs/dashboard-url"
+        printf 'OMX UI: %s\n' "$dashboard_url"
         if [[ "${OMX_OPEN_BROWSER:-1}" == 1 ]]; then
-            xdg-open "http://127.0.0.1:$port/" >/dev/null 2>&1 || true
+            xdg-open "$dashboard_url" >/dev/null 2>&1 || true
         fi
         wait -n "$server_pid" "$moveit_pid"
         exit $?

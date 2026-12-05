@@ -80,8 +80,8 @@ class IsaacLauncher:
             self._observe()
             process = self.process
             if process is None:
-                return
-            for sig, wait_s in ((signal.SIGINT, 3), (signal.SIGTERM, 3)):
+                return True
+            for sig, wait_s in ((signal.SIGINT, 3), (signal.SIGTERM, 3), (signal.SIGKILL, 2)):
                 try:
                     os.killpg(process.pid, sig)
                     process.wait(timeout=wait_s)
@@ -90,3 +90,4 @@ class IsaacLauncher:
                     break
                 except TimeoutExpired:
                     continue
+            return process.poll() is not None

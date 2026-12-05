@@ -7,7 +7,8 @@ import time
 
 VIEWS = ("front", "top")
 FRAME_AGE_LIMIT = 2.0
-FRAME_INTERVAL = 0.2
+CAMERA_FPS = 30
+FRAME_INTERVAL = 1 / CAMERA_FPS
 
 
 def camera_paths(setting):
@@ -29,13 +30,14 @@ def camera_paths(setting):
 
 
 class Cameras:
-    def __init__(self, mock, mapping):
+    def __init__(self, mock, mapping, on_frame=None):
         self.mock = mock
         self.paths = {} if mock else camera_paths(mapping)
         self.stop = Event()
         self.lock = Lock()
         self.frames = {}
         self.workers = []
+        self.on_frame = on_frame
         if mock or self.paths:
             import cv2
 
@@ -60,16 +62,22 @@ class Cameras:
         return None
 
     def store(self, role, image):
+        received_ns = time.monotonic_ns()
         success, jpeg = self.cv.imencode(".jpg", image, [self.cv.IMWRITE_JPEG_QUALITY, 75])
         if success:
+            frame = jpeg.tobytes()
             with self.lock:
-                self.frames[role] = time.monotonic(), jpeg.tobytes()
+                self.frames[role] = received_ns / 1e9, frame
+            if self.on_frame is not None:
+                self.on_frame(role, received_ns, frame)
 
     def capture(self, role):
         if self.mock:
+            deadline = time.monotonic()
             while not self.stop.is_set():
                 self.store(role, self.mock_image(role))
-                self.stop.wait(FRAME_INTERVAL)
+                deadline = max(deadline + FRAME_INTERVAL, time.monotonic())
+                self.stop.wait(max(0, deadline - time.monotonic()))
             return
 
         cv = self.cv
@@ -84,16 +92,13 @@ class Cameras:
                     camera.set(cv.CAP_PROP_FOURCC, cv.VideoWriter_fourcc(*"MJPG"))
                     camera.set(cv.CAP_PROP_FRAME_WIDTH, 640)
                     camera.set(cv.CAP_PROP_FRAME_HEIGHT, 480)
-                    camera.set(cv.CAP_PROP_FPS, 10)
-                    next_frame = time.monotonic()
+                    camera.set(cv.CAP_PROP_FPS, CAMERA_FPS)
+                    camera.set(cv.CAP_PROP_BUFFERSIZE, 1)
                     while not self.stop.is_set():
                         ok, image = camera.read()
                         if not ok:
                             break
-                        now = time.monotonic()
-                        if now >= next_frame:
-                            self.store(role, cv.resize(image, (640, 480), interpolation=cv.INTER_AREA))
-                            next_frame = now + FRAME_INTERVAL
+                        self.store(role, image)
             except cv.error:
                 with self.lock:
                     self.frames.pop(role, None)

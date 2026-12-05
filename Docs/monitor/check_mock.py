@@ -14,6 +14,7 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 import rclpy
+from control_msgs.msg import DynamicJointState, InterfaceValue
 from sensor_msgs.msg import JointState
 from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
@@ -33,6 +34,7 @@ while time.monotonic() < deadline:
         raise RuntimeError(f"Mock ROS domain 179 is in use: {sorted(others)}")
 leader = node.create_publisher(JointState, "/leader/joint_states", 10)
 follower = node.create_publisher(JointState, "/joint_states", 10)
+load = node.create_publisher(DynamicJointState, "/dynamic_joint_states", 10)
 with net.socket() as listener:
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
@@ -67,8 +69,18 @@ with tempfile.TemporaryDirectory() as directory:
                 a.header.stamp = stamp
                 leader.publish(a)
                 follower.publish(JointState(name=["joint1"], position=[0.0], velocity=[1.0, 2.0]))
-                state = json.loads(socket.recv(timeout=2))["sources"]
-                if all(item["state"] == "receiving" for item in state.values()):
+                load.publish(DynamicJointState(
+                    joint_names=["dxl13", "dxl11", "dxl12", "dxl14"],
+                    interface_values=[
+                        InterfaceValue(interface_names=["Present Load"], values=[65511.0]),
+                        InterfaceValue(interface_names=["Present Load"], values=[125.0]),
+                        InterfaceValue(interface_names=["Present Load"], values=[math.nan]),
+                        InterfaceValue(interface_names=["Present Current"], values=[500.0]),
+                    ],
+                ))
+                frame = json.loads(socket.recv(timeout=2))
+                state = frame["sources"]
+                if frame["follower_load_percent"] and all(item["state"] == "receiving" for item in state.values()):
                     break
             else:
                 raise AssertionError("No live Mock publisher data")
@@ -77,13 +89,16 @@ with tempfile.TemporaryDirectory() as directory:
             assert row["effort"] is None and row["effort_validity"] == "nonfinite"
             assert row["velocity_validity"] == "missing" and row["stamp_sec"]
             assert state["follower"]["samples"][0]["velocity_validity"] == "invalid_length"
+            assert frame["follower_load_percent"] == {"joint1": 12.5, "joint3": -2.5}
             time.sleep(0.75)
             for _ in range(12):
-                state = json.loads(socket.recv(timeout=2))["sources"]
+                frame = json.loads(socket.recv(timeout=2))
+                state = frame["sources"]
                 if all(source["state"] == "stale" for source in state.values()):
                     break
             else:
                 raise AssertionError("Timeout did not mark stale")
+            assert frame["follower_load_percent"] == {}
         with connect(f"ws://127.0.0.1:{port}/ws/telemetry") as socket:
             assert json.loads(socket.recv(timeout=2))["sources"]["leader"]["state"] == "stale"
     finally:
@@ -100,4 +115,4 @@ with tempfile.TemporaryDirectory() as directory:
         print("PASS shutdown generated an Excel report from the same recorded CSV")
 node.destroy_node()
 rclpy.shutdown()
-print("PASS HTTP, ROS subscriptions, WebSocket, reconnect, stale, NaN/missing, and CSV")
+print("PASS HTTP, ROS subscriptions, WebSocket, load %, reconnect, stale, NaN/missing, and CSV")
