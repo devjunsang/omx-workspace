@@ -25,7 +25,7 @@ omx-workspace/
 ### 처음 한 번
 
 1. **GPU 컨테이너 준비**: `docker info | grep -i runtimes`에 `nvidia`가 없으면 NVIDIA Container Toolkit을 설치합니다([수동 실행 절차 0단계](Docs/devjunsang/MAINOMX_MANUAL.md)).
-2. **포트 설정**: `cp mainOmx/.env.example mainOmx/.env` 후 `OMX_LEADER_PORT`, `OMX_FOLLOWER_PORT`에 `/dev/serial/by-id/` 경로를 적습니다. Leader는 모터 ID 1~6, Follower는 11~16이며 `subOmx/src/runtime/check_omx_ports.py`로 구분할 수 있습니다(읽기 전용). RTX 50 계열이면 `GPU_ARCH=blackwell`도 적습니다.
+2. **포트 설정**: `cp mainOmx/.env.example mainOmx/.env` 후 `OMX_LEADER_PORT`, `OMX_FOLLOWER_PORT`에 `/dev/serial/by-id/` 경로를 적습니다. Leader는 모터 ID 1–6, Follower는 11–16이며 `subOmx/src/runtime/check_omx_ports.py`로 구분할 수 있습니다(읽기 전용). RTX 50 계열이면 `GPU_ARCH=blackwell`도 적습니다.
 3. **설치·빌드**:
    ```bash
    scripts/setup_mainomx.sh   # 점검 → 서브모듈·데이터 폴더 → 이미지 받기 → LeRobot 워커 빌드 → 정적 점검
