@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>omx_assembly_sim</name>
+  <version>0.1.0</version>
+  <description>OMX-F 2대 공중 블럭 조립 시뮬레이션 (MuJoCo) + OMX-L 리더 원격조작</description>
+  <!-- 관리자 이메일은 공개용 주소 확정 전 — TBD -->
+  <maintainer email="tbd@example.com">sungyong</maintainer>
+  <!-- 라이선스: PyQt5(GPLv3)를 쓰므로 Apache-2.0 과의 호환 검토 필요 — TBD — 승인 필요 -->
+  <license>Apache-2.0</license>
+
+
+  <exec_depend>open_manipulator_description</exec_depend>
+  <exec_depend>open_manipulator_bringup</exec_depend>
+  <exec_depend>controller_manager</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>joint_state_broadcaster</exec_depend>
+  <exec_depend>position_controllers</exec_depend>
+  <exec_depend>om_joint_trajectory_command_broadcaster</exec_depend>
+  <exec_depend>dynamixel_hardware_interface</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-pyqt5</exec_depend>
+  <!-- mujoco: rosdep 키 없음 → pip 사용자 설치 (검증 버전 3.6.0). Docs/sungyong/sim/README.md 의존성 표 참고 -->
+
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
