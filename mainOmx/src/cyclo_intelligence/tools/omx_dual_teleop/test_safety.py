@@ -59,6 +59,14 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual(omx.arm_side('mock-right-follower'), 'right')
         self.assertNotIn('mock-left-follower', omx.HARDWARE_UNITS)
 
+    def test_stop_all_stops_router_last(self):
+        with patch.object(sys, 'argv', ['omx.py', 'stop', 'all']), \
+             patch.object(omx, 'session') as session:
+            omx.main()
+        stopped = [c.args[1] for c in session.call_args_list]
+        self.assertEqual(stopped[-1], 'router')
+        self.assertEqual(sorted(stopped), sorted(omx.UNITS))
+
     def test_cross_subscription_rejected(self):
         report = good_report()
         report['topics']['/omx/left/leader/joint_trajectory']['subscribers'].append(

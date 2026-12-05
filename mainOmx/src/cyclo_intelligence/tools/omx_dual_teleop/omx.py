@@ -13,10 +13,14 @@ import hashlib
 ROOT = Path(__file__).resolve().parent
 TARGET = '/tmp/omx_dual_teleop'
 CONTAINER = 'open_manipulator'
-UNITS = ['left', 'right', 'mock-left', 'mock-right', 'cameras', 'router',
-         'left-follower', 'right-follower', 'mock-left-follower', 'mock-right-follower']
+# 'all' acts in this order: the shared router must stay last.
+UNITS = ['left', 'right', 'mock-left', 'mock-right',
+         'left-follower', 'right-follower', 'mock-left-follower', 'mock-right-follower',
+         'cameras', 'router']
 ARM_UNITS = [u for u in UNITS if u not in ('cameras', 'router')]
 HARDWARE_UNITS = [u for u in ARM_UNITS if not u.startswith('mock-')]
+SOURCE = ('source /opt/ros/jazzy/setup.bash; source /root/ros2_ws/install/setup.bash; '
+          'export ROS_DOMAIN_ID=30 RMW_IMPLEMENTATION=rmw_zenoh_cpp PYTHONDONTWRITEBYTECODE=1; ')
 
 
 def arm_side(unit):
@@ -25,8 +29,6 @@ def arm_side(unit):
 
 def roles_for(unit):
     return ['follower'] if unit.endswith('-follower') else ['leader', 'follower']
-SOURCE = ('source /opt/ros/jazzy/setup.bash; source /root/ros2_ws/install/setup.bash; '
-          'export ROS_DOMAIN_ID=30 RMW_IMPLEMENTATION=rmw_zenoh_cpp PYTHONDONTWRITEBYTECODE=1; ')
 
 
 def run(*args, **kwargs):

@@ -91,9 +91,11 @@ launch는 경로 존재와 카메라 모델도 확인한다.
 ## 실행
 
 호스트 터미널에서 실행한다. Docker 접근 권한이 필요하다. 권한 오류가 있을 때만 `sudo python3`를 사용한다.
+이 문서의 모든 명령은 저장소 안의 `mainOmx/src/cyclo_intelligence` 디렉터리를 기준으로 한다.
+저장소를 clone한 위치는 사람마다 다르므로, 저장소 안 어디에서든 아래처럼 이동한다.
 
 ```bash
-cd ~/cyclo_intelligence
+cd "$(git rev-parse --show-toplevel)/mainOmx/src/cyclo_intelligence"
 python3 tools/omx_dual_teleop/omx.py check
 python3 tools/omx_dual_teleop/omx.py prepare
 python3 tools/omx_dual_teleop/omx.py probe
@@ -114,6 +116,9 @@ python3 tools/omx_dual_teleop/omx.py start right --armed
 
 # 두 세트가 모두 꺼져 있을 때 동시 구성 실행
 python3 tools/omx_dual_teleop/omx.py start both --armed
+
+# 추론용 Follower 전용 모드 (Leader 미실행, Leader 추종 remap 없음)
+python3 tools/omx_dual_teleop/omx.py start followers --armed
 
 # 카메라 네 대
 python3 tools/omx_dual_teleop/omx.py start cameras
@@ -147,10 +152,12 @@ python3 tools/omx_dual_teleop/omx.py stop left
 python3 tools/omx_dual_teleop/omx.py stop right
 # 또는 두 로봇 세트만 종료
 python3 tools/omx_dual_teleop/omx.py stop both
+# Follower 전용 모드 종료
+python3 tools/omx_dual_teleop/omx.py stop followers
 python3 tools/omx_dual_teleop/omx.py stop cameras
 ```
 
-`stop all`은 도구가 시작한 router까지 종료하므로 공유 router를 쓰는 다른 ROS 노드에 영향이 있을 수 있다.
+`stop all`은 로봇·카메라 유닛을 먼저 종료하고 마지막에 도구가 시작한 router까지 종료하므로 공유 router를 쓰는 다른 ROS 노드에 영향이 있을 수 있다.
 일반적으로 위 명령으로 로봇과 카메라만 종료하고 router는 유지한다.
 `session.py`는 PID와 `/proc` 생성 시각을 확인해 이 도구 소유 프로세스 그룹만 SIGINT로 종료한다.
 임의 `pkill`, 기존 학습 종료, 컨테이너 재시작, 자동 토크 OFF 명령은 하지 않는다.
@@ -184,7 +191,32 @@ L/R 표기 반전은 두 세트를 종료하고 `devices.json`의 `pairs.left`�
 
 로더는 체크포인트의 `cyclo_io_mapping.json`을 사용한다. 이 파일이 없는 기존 체크포인트는 `train_config.json`에 기록된 `/workspace/lerobot/` 아래 학습 데이터의 `meta/info.json`을 읽는다. 다른 PC로 옮길 때는 채널 매핑 파일 또는 원래 데이터셋의 메타데이터도 같은 경로에 준비한다.
 
-이 프로필에서 추론 출력은 화면 미리보기에만 사용된다. **Real Robot Deploy**는 비활성화되어 있다.
+### Real Robot Deploy (Follower 전용 모드)
+
+실물 추론에서는 Leader 추종(teleop)을 끄고 Follower만 실행한다. teleop 모드의 Follower는
+`arm_controller/joint_trajectory`가 Leader 명령 토픽으로 remap되어 있어 추론 명령을 받지 않는다.
+Follower 전용 모드(`dual.launch.py leader:=false`)에서는 각 Follower가 자기 토픽
+`/omx/{left,right}/follower/arm_controller/joint_trajectory`만 구독한다.
+
+```bash
+# 1) teleop 종료: Follower가 처지지 않도록 지지한 뒤 실행
+python3 tools/omx_dual_teleop/omx.py stop both
+# 2) Follower만 시작: Follower 포트만 점유·PING 확인, Leader 포트는 열지 않음
+python3 tools/omx_dual_teleop/omx.py start followers --armed
+python3 tools/omx_dual_teleop/omx.py status
+```
+
+같은 쪽 팔에서 teleop·Follower 전용·mock 세션은 동시에 실행할 수 없다(`Stop ... before starting ...`).
+Cyclo에서 **Inference → Real Robot Deploy**를 선택하고 Start한다. 정책 출력 12차원은 L 6개, R 6개 순으로
+각 Follower 컨트롤러에 나뉘어 전달된다. 현재 자세 유지(hold)와 Slow Start는 각 팔의 Follower 상태만 사용하며,
+한쪽 팔 상태가 없거나 오래되면 명령을 보내지 않는다. 처음에는 3D Sim Deploy로 확인한 뒤 전환하고,
+작업 반경에서 사람을 제거하고 물리적 정지 수단을 준비한다.
+
+데이터 수집으로 돌아갈 때는 `stop followers` 후 `start both --armed`로 다시 시작한다.
+
+> 안전 승인 필요: 이 경로의 명령은 AGENTS.md §8의 Control Manager/Arbiter를 거치지 않고
+> Follower 컨트롤러로 직접 전달된다. 저장 자세(Saved Pose)는 양팔 관절 이름이 겹쳐 지원하지 않는다(UNVERIFIED).
+> `verify`/`observe`는 Leader 토픽을 전제로 하므로 Follower 전용 모드에서는 Leader 항목이 실패로 표시된다.
 
 ## 비구동 검증
 
