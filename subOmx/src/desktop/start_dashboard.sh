@@ -14,6 +14,7 @@ if [[ "${ROS_DOMAIN_ID:-}" != 173 && "${ROS_DOMAIN_ID:-}" != 176 ]]; then
 fi
 preferred_port="${OMX_DASHBOARD_PORT:-8766}"
 port_file="$desktop_logs/dashboard-port"
+report_library="${OMX_REPORT_LIBRARY:-$(dirname -- "$directory")/보고서}"
 isaac_args=()
 if [[ -n "${OMX_ISAAC_LAUNCHER:-}" ]]; then
     isaac_args=(--isaac-launcher "$OMX_ISAAC_LAUNCHER" --isaac-logs "$desktop_logs")
@@ -88,8 +89,8 @@ else
 fi
 start_session_child monitor "$directory/../monitor/start_monitor.sh" --port "$preferred_port" --port-file "$port_file" "${mock_args[@]}" "${isaac_args[@]}" \
     --shutdown-file "$desktop_logs/shutdown.requested" \
-    --session-record-dir "$desktop_logs/recordings" \
-    --report-library "${OMX_REPORT_LIBRARY:-$HOME/ROBOTIS_OMX/보고서}" \
+    --session-record-dir "${OMX_SESSION_RECORD_DIR:-$report_library/원본 기록}" \
+    --report-library "$report_library" \
     --record-dir "$desktop_logs/raw/telemetry" --report-dir "$desktop_logs/reports" &
 server_pid=$!
 

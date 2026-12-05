@@ -22,6 +22,7 @@ import rclpy
 from sensor_msgs.msg import CompressedImage, JointState
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from report_library import reserve_report
+from video_retention import MARKER, prune_videos
 
 
 def wait_for(check, timeout=12):
@@ -189,7 +190,7 @@ def main(dual=False):
                 time.sleep(0.2)
                 publish_target(0.006, ["joint1", "joint2"])
                 time.sleep(0.2)
-                assert status()["state"] == "armed" and not recordings.exists()
+                assert status()["state"] == "armed" and not any(recordings.iterdir())
                 assert json.loads(request("/api/recording/stop", base))["state"] == "idle"
                 assert json.loads(request("/api/recording/arm", base))["state"] == "armed"
                 publish_target(0.03)
@@ -250,7 +251,7 @@ def main(dual=False):
                 assert saved.stem == "act_1"
                 assert saved_videos == library / "부하 영상" / saved.parent.relative_to(library) / saved.stem
                 video_names = {"hand.mp4", "top.mp4"} | ({"hand_right.mp4"} if dual else set())
-                assert {path.name for path in saved_videos.iterdir()} == video_names
+                assert {path.name for path in saved_videos.iterdir()} == video_names | {MARKER}
                 assert request(data["report"]).startswith(b"PK")
                 assert "calc_report" not in data
                 assert saved.is_file() and saved.suffix == ".xlsx"
@@ -263,6 +264,22 @@ def main(dual=False):
                                    if link.get("TargetMode") == "External"}
                         assert {(saved.parent / unquote(target)).resolve() for target in targets} == expected_links
                 assert request(data["files"]["top"])[4:8] == b"ftyp"
+                session = recordings / data["session"]
+                recordings_expiry = float((session / MARKER).read_text())
+                assert abs(recordings_expiry - time.time() - 72 * 3600) < 60
+                assert float((saved_videos / MARKER).read_text()) == recordings_expiry
+                unmanaged = saved_videos.parent / "act_999"
+                unmanaged.mkdir()
+                (unmanaged / "hand.mp4").touch()
+                prune_videos(recordings, library, now=recordings_expiry - 0.01)
+                assert all((saved_videos / filename).exists() for filename in video_names)
+                prune_videos(recordings, library, now=recordings_expiry)
+                assert all(not (saved_videos / filename).exists() for filename in video_names)
+                assert all(not (session / filename).exists() for filename in video_names)
+                assert saved.is_file() and (unmanaged / "hand.mp4").is_file()
+                with ZipFile(session / "recording.zip") as archive:
+                    assert set(archive.namelist()) == {"report.xlsx", "telemetry.jsonl", "frames.jsonl"}
+                    assert archive.testzip() is None
                 print("PASS date rollover, concurrent numbering, automatic workbook/video storage, recording and ZIP")
             finally:
                 process.send_signal(signal.SIGINT)

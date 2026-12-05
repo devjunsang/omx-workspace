@@ -28,6 +28,7 @@ from cameras import Cameras, VIEWS
 from isaac_launcher import IsaacLauncher
 from motor_telemetry import decode, load_percent
 from session_recording import COMMAND_TOPIC, SessionRecorder
+from report_library import DEFAULT_REPORT_LIBRARY, DEFAULT_SESSION_ROOT
 from telemetry_schema import CSV_FIELDS, FIELDS
 
 
@@ -348,9 +349,11 @@ def main():
     default_recording = (args.dual or os.environ.get("OMX_MONITOR_DEFAULT_RECORDING") == "1")
     use_default_recording = default_recording and args.session_record_dir is None and not args.no_session_recording
     if use_default_recording:
-        args.session_record_dir = Path(os.environ.get("OMX_SESSION_RECORD_DIR", Path.home() / "omx-data/recordings"))
         if args.report_library is None:
-            args.report_library = Path(os.environ.get("OMX_REPORT_LIBRARY", Path.home() / "ROBOTIS_OMX/보고서"))
+            args.report_library = Path(os.environ.get("OMX_REPORT_LIBRARY", DEFAULT_REPORT_LIBRARY))
+        args.session_record_dir = Path(os.environ.get(
+            "OMX_SESSION_RECORD_DIR", args.report_library / DEFAULT_SESSION_ROOT.name,
+        ))
     camera_topics = {view: topic for view, topic in (
         ("front", args.left_hand_topic), ("right", args.right_hand_topic)
     ) if topic}
@@ -402,9 +405,13 @@ def main():
                 print(recording_unavailable, flush=True)
             else:
                 library = args.report_library.expanduser().resolve() if args.report_library else None
-                session_recorder = SessionRecorder(
-                    args.session_record_dir.expanduser().resolve(), cv2, mode, export_session, library,
-                )
+                try:
+                    session_recorder = SessionRecorder(
+                        args.session_record_dir.expanduser().resolve(), cv2, mode, export_session, library,
+                    )
+                except OSError as error:
+                    recording_unavailable = f"보고서 저장 폴더를 만들 수 없습니다: {error}"
+                    print(recording_unavailable, flush=True)
         cameras = Cameras(args.mock_cameras, os.environ.get("OMX_CAMERAS", ""),
                           session_recorder.frame if session_recorder else None,
                           ros_views=camera_topics)
@@ -444,13 +451,15 @@ def main():
                                      qos_profile_sensor_data)
         ros = Thread(target=executor.spin, name="OMX telemetry")
         ros.start()
+        if session_recorder is not None:
+            session_recorder.start_retention()
         try:
             cameras.start()
             run_web(create_app(monitor, cameras, isaac, args.shutdown_file, recording_unavailable),
                     args.port, args.port_file)
         finally:
             if session_recorder is not None:
-                session_recorder.stop()
+                session_recorder.close()
             isaac_stopped = isaac is None or isaac.close()
             cameras.close()
             executor.shutdown()

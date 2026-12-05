@@ -8,6 +8,9 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
+DEFAULT_REPORT_LIBRARY = Path(__file__).resolve().parents[1] / "보고서"
+DEFAULT_SESSION_ROOT = DEFAULT_REPORT_LIBRARY / "원본 기록"
+
 REPORT_ZONE = ZoneInfo("Asia/Seoul")
 VIDEO_FOLDER = "부하 영상"
 VIDEO_NAMES = {"front": "hand.mp4", "top": "top.mp4", "right": "hand_right.mp4"}

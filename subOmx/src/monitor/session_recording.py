@@ -5,12 +5,14 @@ import logging
 import math
 from pathlib import Path
 from queue import Full, Queue
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 import time
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from cameras import CAMERA_FPS, VIEWS
 from report_library import VIDEO_NAMES, initialize_library, reserve_report
+
+from video_retention import mark_video_expiry, prune_videos
 
 COMMAND_TOPIC = "/leader/joint_trajectory"
 TRIGGER_RAD = 0.01
@@ -131,17 +133,17 @@ class SessionRecorder:
         self.state = "idle"
         self.active = None
         self.finalizer = None
+        self.retention_stop = Event()
+        self.retention_worker = None
         self.last_goal = {}
         self.baseline = {}
         self.directory = None
         self.error = None
         self.saved_report = None
         self.saved_videos = None
+        self.root.mkdir(parents=True, exist_ok=True)
         if self.library is not None:
-            try:
-                initialize_library(self.library)
-            except OSError:
-                logging.exception("OMX local report folder could not be initialized")
+            initialize_library(self.library)
 
     def _snapshot(self):
         return {
@@ -272,7 +274,19 @@ class SessionRecorder:
             self._stop()
             return self._snapshot()
 
+    def start_retention(self):
+        self.retention_worker = Thread(target=self._retain, name="Sub_OMX video retention", daemon=True)
+        self.retention_worker.start()
+
+    def _retain(self):
+        while not self.retention_stop.is_set():
+            prune_videos(self.root, self.library)
+            self.retention_stop.wait(300)
+
     def close(self):
+        self.retention_stop.set()
+        if self.retention_worker is not None:
+            self.retention_worker.join()
         self.stop()
         if self.finalizer is not None:
             self.finalizer.join()
@@ -304,6 +318,13 @@ class SessionRecorder:
                         if path.is_file():
                             archive.write(path, name, compress_type=ZIP_DEFLATED if name.endswith(".jsonl") else ZIP_STORED)
                 pending.replace(directory / "recording.zip")
+                completed_at = time.time()
+                for video_directory in (directory, saved_videos):
+                    try:
+                        mark_video_expiry(video_directory, completed_at)
+                    except OSError:
+                        logging.exception("Sub_OMX video expiry could not be marked")
+                        errors.append("영상 자동 삭제 날짜 저장 실패")
             finally:
                 pending.unlink(missing_ok=True)
         except Exception as error:

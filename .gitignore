@@ -10,3 +10,4 @@ log/
 .venv/
 subOmx/src/runtime/log/
 subOmx/src/runtime/.ros/
+/subOmx/src/보고서/
