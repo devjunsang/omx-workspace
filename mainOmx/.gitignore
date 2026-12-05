@@ -1,0 +1,45 @@
+# mainOmx — keep data, secrets and build outputs out of Git.
+# Upstream packages under src/ keep their own .gitignore files as well.
+
+# Per-PC settings and secrets
+.env
+*.env.local
+**/.huggingface/token
+**/huggingface/token
+**/huggingface/stored_tokens
+*.pem
+*.key
+
+# Runtime data (see mainOmx/README.md "Data")
+/data/
+src/cyclo_intelligence/docker/workspace
+src/cyclo_intelligence/docker/huggingface
+src/cyclo_intelligence/docker/zenoh_cache
+src/open_manipulator/docker/workspace
+
+# Datasets / models
+*.mcap
+*.bag
+*.db3
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.parquet
+*.mp4
+
+# Local tool output and backups
+src/cyclo_intelligence/tools/**/runtime/
+*.bak
+*.orig
+*.original
+
+# Build / caches / editors
+node_modules/
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+.vscode/
+.idea/

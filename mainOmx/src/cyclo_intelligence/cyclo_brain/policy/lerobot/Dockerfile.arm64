@@ -1,0 +1,135 @@
+# LeRobot Docker Container for Jetson (ARM64).
+#
+# Engine-only policy worker. Lifecycle, action processing, and robot command
+# publication live in the central Policy Runtime inside cyclo_intelligence.
+#
+# Build context: repository root
+# Usage:         docker build -f cyclo_brain/policy/lerobot/Dockerfile.arm64 \
+#                  -t robotis/lerobot-zenoh:1.4.2-arm64 .
+
+# Jetson LeRobot base image. This already carries Python 3.12 plus
+# CUDA-enabled PyTorch wheels built for JetPack 6.x. Do not install
+# PyTorch manually from pypi.jetson-ai-lab here: that index may expose
+# cp310-only torch wheels while upstream LeRobot requires Python 3.12.
+ARG BASE_IMAGE=dustynv/lerobot:r36.4.0-cu128-24.04
+FROM ${BASE_IMAGE}
+
+# Drop the base image's CUDA compatibility-driver override so Jetson uses
+# the host driver. Do not append the inherited LD_LIBRARY_PATH here.
+ENV LD_LIBRARY_PATH=/usr/local/cuda/lib64
+
+ARG S6_OVERLAY_VERSION=3.2.0.2
+
+# The base already sets up Ubuntu 24.04, Python 3.12, CUDA PyTorch,
+# OpenCV, ffmpeg, and en_US.UTF-8. Keep this image thin: adding apt
+# steps here makes builds sensitive to external apt repository state
+# and Docker storage pressure on Jetson targets.
+ENV LANG=en_US.UTF-8
+ENV PIP_INDEX_URL=https://pypi.org/simple
+ENV PIP_EXTRA_INDEX_URL=
+
+# s6-overlay supervises the Engine worker.
+RUN curl -fsSL -o /tmp/s6-overlay-noarch.tar.xz \
+      https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-noarch.tar.xz \
+    && curl -fsSL -o /tmp/s6-overlay-aarch64.tar.xz \
+      https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-aarch64.tar.xz \
+    && tar -C / -Jxpf /tmp/s6-overlay-noarch.tar.xz \
+    && tar -C / -Jxpf /tmp/s6-overlay-aarch64.tar.xz \
+    && rm /tmp/s6-overlay-*.tar.xz
+
+WORKDIR /lerobot
+
+# Replace the upstream LeRobot checkout baked in the base image with this
+# repository's pinned submodule copy.
+RUN pip uninstall -y lerobot || true \
+    && rm -rf /opt/lerobot
+
+# Copy the repository-pinned LeRobot source.
+COPY cyclo_brain/policy/lerobot/lerobot/setup.py cyclo_brain/policy/lerobot/lerobot/pyproject.toml cyclo_brain/policy/lerobot/lerobot/uv.lock cyclo_brain/policy/lerobot/lerobot/README.md cyclo_brain/policy/lerobot/lerobot/MANIFEST.in ./
+COPY cyclo_brain/policy/lerobot/lerobot/src/ ./src/
+COPY cyclo_brain/policy/lerobot/dependency_profile/ /opt/cyclo-lerobot-profile/
+
+# Keep the Jetson base image's CUDA PyTorch instead of syncing the public
+# cu128 wheel from the shared lockfile.
+ARG CYCLO_PROFILE_SHA256=
+ARG LEROBOT_LOCK_SHA256=
+RUN python3 /opt/cyclo-lerobot-profile/install.py --profile inference --project /lerobot --manager pip \
+    --expected-profile-sha256 "$CYCLO_PROFILE_SHA256" --expected-lock-sha256 "$LEROBOT_LOCK_SHA256"
+
+COPY cyclo_brain/policy/lerobot/lerobot/ ./
+
+# Zenoh + Engine dependencies.
+RUN pip install --no-cache-dir "eclipse-zenoh>=1.6.0,<1.7.0" "rosbags>=0.11.0" "GitPython>=3.1.18" "json5>=0.9.14" pyyaml \
+    && mkdir -p /zenoh_sdk /robot_client_sdk /orchestrator_config /policy_runtime /app
+
+# Production contains the Engine protocol, adapter, SDKs, and robot config.
+COPY cyclo_brain/policy/common/s6-services/ /etc/s6-overlay/s6-rc.d/
+COPY cyclo_brain/policy/common/runtime/__init__.py cyclo_brain/policy/common/runtime/engine.py cyclo_brain/policy/common/runtime/hf_token_sync.py /policy_runtime/
+COPY cyclo_brain/policy/common/runtime/engine_process/ /policy_runtime/engine_process/
+COPY cyclo_brain/policy/common/runtime/inference_context/ /policy_runtime/inference_context/
+COPY cyclo_brain/policy/common/runtime/inference_inputs/ /policy_runtime/inference_inputs/
+COPY cyclo_brain/policy/common/catalog/ /policy_runtime/catalog/
+COPY cyclo_brain/policy/lerobot/lerobot_engine/ /app/lerobot_engine/
+COPY cyclo_brain/policy/lerobot/extensions/ /app/extensions/
+RUN pip install --no-deps --no-build-isolation -e /app/extensions
+COPY cyclo_brain/policy/lerobot/configs/ /app/configs/
+COPY cyclo_brain/policy/lerobot/manifest.yaml /app/policy_manifest.yaml
+COPY cyclo_brain/sdk/zenoh_ros2_sdk/ /zenoh_sdk/
+COPY cyclo_brain/sdk/robot_client/ /robot_client_sdk/
+COPY shared/shared/robot_configs/*.yaml shared/shared/robot_configs/schema.py /orchestrator_config/
+RUN rm -rf /etc/s6-overlay/s6-rc.d/main-runtime \
+    && rm -f /etc/s6-overlay/s6-rc.d/user/contents.d/main-runtime \
+    && chmod +x /etc/s6-overlay/s6-rc.d/engine-process/run
+
+# HuggingFace cache
+ENV HF_HOME=/root/.cache/huggingface
+# Override legacy cache paths inherited from the base image as well.
+ENV HF_HUB_CACHE=/root/.cache/huggingface/hub
+ENV HUGGINGFACE_HUB_CACHE=/root/.cache/huggingface/hub
+ENV TRANSFORMERS_CACHE=/root/.cache/huggingface/hub
+ENV HF_LEROBOT_HOME=/root/.cache/huggingface/lerobot
+ENV TORCH_HOME=/root/.cache/torch
+
+# Zenoh SDK path
+ENV ZENOH_SDK_PATH=/zenoh_sdk
+
+ENV ROBOT_CLIENT_SDK_PATH=/robot_client_sdk
+ENV ORCHESTRATOR_CONFIG_PATH=/orchestrator_config
+
+# Common runtime dispatch
+ENV POLICY_BACKEND=lerobot
+ENV POLICY_ENGINE_MODULE=lerobot_engine
+
+RUN { \
+    echo ""; \
+    echo "# Cyclo ROS/Zenoh runtime environment."; \
+    echo "# For a remote Zenoh router, comment the local line and uncomment the remote example."; \
+    echo "export ROS_DOMAIN_ID=30"; \
+    echo "export RMW_IMPLEMENTATION=rmw_zenoh_cpp"; \
+    echo "export ZENOH_CONFIG_OVERRIDE='transport/shared_memory/enabled=true'"; \
+    echo "# export ZENOH_CONFIG_OVERRIDE='transport/shared_memory/enabled=true;mode=\"client\";connect/endpoints=[\"tcp/192.168.60.139:7447\"]'"; \
+    } > /tmp/cyclo_bashrc && \
+    if [ -f /root/.bashrc ]; then cat /root/.bashrc >> /tmp/cyclo_bashrc; fi && \
+    mv /tmp/cyclo_bashrc /root/.bashrc
+
+WORKDIR /lerobot
+
+ARG CYCLO_SOURCE_COMMIT=unrecorded
+ARG LEROBOT_SOURCE_COMMIT=unrecorded
+ARG CYCLO_SOURCE_STATE=unknown
+ARG LEROBOT_SOURCE_STATE=unknown
+LABEL org.robotis.cyclo.source-commit="$CYCLO_SOURCE_COMMIT" \
+      org.robotis.cyclo.source-state="$CYCLO_SOURCE_STATE" \
+      org.robotis.lerobot.source-commit="$LEROBOT_SOURCE_COMMIT" \
+      org.robotis.lerobot.source-state="$LEROBOT_SOURCE_STATE" \
+      org.robotis.cyclo.profile-sha256="$CYCLO_PROFILE_SHA256" \
+      org.robotis.lerobot.lock-sha256="$LEROBOT_LOCK_SHA256"
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD S6_SVSTAT="$(ls /package/admin/s6-*/command/s6-svstat 2>/dev/null | head -1)" \
+     && [ -n "$S6_SVSTAT" ] \
+     && [ "$("$S6_SVSTAT" -o up /run/service/engine-process)" = "true" ] \
+     && test -s /run/cyclo/engine-process.ready \
+     || exit 1
+
+ENTRYPOINT ["/init"]

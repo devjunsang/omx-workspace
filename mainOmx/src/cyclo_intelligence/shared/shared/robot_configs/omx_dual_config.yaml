@@ -1,0 +1,38 @@
+orchestrator:
+  ros__parameters:
+    omx_dual:
+      robot_name: "OMX Dual"
+      urdf_path: urdf/omx_f.urdf
+      observation:
+        images:
+          camera1:
+            topic: /omx/cameras/camera1/image_raw/compressed
+          camera2:
+            topic: /omx/cameras/camera2/image_raw/compressed
+          camera3:
+            topic: /omx/cameras/camera3/image_raw/compressed
+          camera4:
+            topic: /omx/cameras/camera4/image_raw/compressed
+        state:
+          left:
+            topic: /omx/left/follower/joint_states
+            joint_names: [joint1, joint2, joint3, joint4, joint5, gripper_joint_1]
+          right:
+            topic: /omx/right/follower/joint_states
+            joint_names: [joint1, joint2, joint3, joint4, joint5, gripper_joint_1]
+      recording:
+        qualify_joint_names: true
+        actions:
+          left:
+            topic: /omx/left/leader/joint_trajectory
+            joint_names: [joint1, joint2, joint3, joint4, joint5, gripper_joint_1]
+          right:
+            topic: /omx/right/leader/joint_trajectory
+            joint_names: [joint1, joint2, joint3, joint4, joint5, gripper_joint_1]
+        extra_topics:
+          - /omx/left/leader/joint_states
+          - /omx/right/leader/joint_states
+          - /omx/cameras/camera1/camera_info
+          - /omx/cameras/camera2/camera_info
+          - /omx/cameras/camera3/camera_info
+          - /omx/cameras/camera4/camera_info

@@ -1,0 +1,20 @@
+{
+  "mapping_confirmed": true,
+  "pairs": {
+    "left": {"leader": "8476366E50323952582E3120FF061425", "follower": "826540C950323952582E3120FF070C2C"},
+    "right": {"leader": "AF27855250323952582E3120FF05231D", "follower": "1A6E643A50323952582E3120FF07262C"}
+  },
+  "camera_models": {"camera1": "Innomaker", "camera2": "Innomaker", "camera3": "SNAP U2", "camera4": "SNAP U2"},
+  "camera_profiles": {
+    "camera1": {"width": 640, "height": 480, "fps": 30.0},
+    "camera2": {"width": 640, "height": 480, "fps": 30.0},
+    "camera3": {"width": 640, "height": 480, "fps": 30.0},
+    "camera4": {"width": 640, "height": 480, "fps": 30.0}
+  },
+  "cameras": {
+    "camera1": "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:1.1:1.0-video-index0",
+    "camera2": "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:8.4:1.0-video-index0",
+    "camera3": "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:8.2:1.0-video-index0",
+    "camera4": "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:1.4:1.0-video-index0"
+  }
+}
