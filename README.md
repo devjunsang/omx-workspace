@@ -9,7 +9,19 @@ omx-workspace/
 ├── Docs/                 문서 (GitHub 작성자별)
 │   ├── devjunsang/       설정 가이드 HTML
 │   └── Solbin/           Solbin 작업 설명 (runtime·monitor·control·desktop·isaac)
-├── mainOmx/              (준비 중)
+├── mainOmx/              ROBOTIS 공식 패키지 기반 환경 (컨테이너)
+│   ├── .env.example      PC별 설정 예시 (.env로 복사)
+│   ├── scripts/
+│   │   ├── setup.sh          처음 설치: 서브모듈, 데이터 폴더, Zenoh 캐시
+│   │   ├── check.sh          정적 점검 (컨테이너·하드웨어 사용 안 함)
+│   │   ├── open_manipulator.sh  OpenManipulator 컨테이너 시작·진입·정지
+│   │   ├── cyclo.sh          Cyclo Intelligence 컨테이너 (UI, LeRobot 정책)
+│   │   ├── cyclo_ui.sh       Cyclo 웹 UI 빌드·배포
+│   │   ├── migrate_data.sh   기존 체크아웃의 데이터를 OMX_DATA_DIR로 이전
+│   │   └── lib.sh            공용 함수 (직접 실행하지 않음)
+│   └── src/
+│       ├── open_manipulator/    ROBOTIS-GIT/open_manipulator (git subtree)
+│       └── cyclo_intelligence/  ROBOTIS-GIT/cyclo_intelligence (git subtree)
 └── subOmx/
     └── src/              코드 (기능별)
         ├── config.example.env
@@ -25,6 +37,8 @@ omx-workspace/
         ├── isaac/            Isaac Sim 미러 확장, 계획 궤적 저장
         └── hardware/         Follower Present Load 패치
 ```
+
+`mainOmx/src/cyclo_intelligence`의 외부 정책 저장소(LeRobot, GR00T 등)는 루트 `.gitmodules`의 서브모듈입니다. 클론만으로는 받아지지 않으니 `mainOmx/scripts/setup.sh`로 받습니다.
 
 문서는 `Docs/<작성자>/` 아래에 둡니다. `subOmx/src/control/index.html`, `subOmx/src/monitor/index.html`은 코드가 띄우는 웹 화면이라 `subOmx/src/`에 있습니다.
 
