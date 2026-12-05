@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OMX 모의 제어</title>
+<style>
+:root{color-scheme:dark;background:#0b1420;color:#e6edf7;font:16px/1.5 system-ui,sans-serif}
+body{max-width:55rem;margin:auto;padding:2rem 1rem}h1{margin:0 0 .5rem}p{margin:.4rem 0}
+section{padding:1rem;margin:1rem 0;background:#152132;border:1px solid #2c4058;border-radius:.8rem}
+.badge{color:#9ee0ff}label{display:grid;grid-template-columns:6rem 1fr 1fr;gap:.7rem;align-items:center;padding:.4rem 0}
+input{width:100%;min-width:0;box-sizing:border-box}button,input{font:inherit;padding:.4rem .6rem}
+button{margin:.3rem .35rem .3rem 0;border:1px solid #496a8c;border-radius:.4rem;background:#18324c;color:inherit}
+button:disabled{opacity:.48}#stop{border-color:#e1756c;background:#5c282d}
+#message{min-height:1.5em}#error{color:#ffbaae}
+</style>
+<h1>OMX 모의 제어</h1>
+<p class="badge">MOCK ONLY · 로컬 시뮬레이션</p>
+<section aria-label="제어권">
+<p id="status" role="status">서버 연결 대기</p>
+<p id="message"></p><p id="error" role="alert"></p>
+<button id="acquire">제어권 획득</button>
+<button id="reset">정지 확인 후 재설정</button>
+</section>
+<section aria-label="관절 목표">
+<label><b>관절</b><b>현재 (rad)</b><b>목표 (rad)</b></label>
+<div id="joints"></div>
+<button id="copy">현재값 불러오기</button>
+<button id="plan">계획</button>
+<button id="execute">계획 실행</button>
+<button id="stop">소프트웨어 정지</button>
+</section>
+<script>
+const byId = id => document.getElementById(id);
+const buttons = new Map(["acquire","reset","copy","plan","execute","stop"].map(name => [name,byId(name)]));
+const stateName = {idle:"대기", planning:"계획 중", planned:"실행 대기", executing:"실행 중",
+                   stopping:"정지 확인 중", stopped:"정지", fault:"오류"};
+let socket, latest, rows = [];
+let errorTimeout = null;
+function update(status) {
+  latest = status;
+  byId("status").textContent = status
+    ? `${stateName[status.state]} · ${status.owns_control ? "내가 제어권 보유" : status.owner_present ? "다른 연결이 제어 중" : "제어권 없음"}`
+    : "서버 연결 끊김";
+  byId("message").textContent = status?.notice || "";
+  if (status?.error) {
+    byId("error").textContent = status.error;
+    clearTimeout(errorTimeout);
+    errorTimeout = setTimeout(() => byId("error").textContent = "", 6000);
+  }
+  const owner = status?.owns_control;
+  const working = ["planning", "executing", "stopping"].includes(status?.state);
+  const hasSamples = Boolean(status?.positions_rad);
+  buttons.get("acquire").disabled = !status || status.owner_present || status.state !== "idle" || !status.stationary;
+  buttons.get("reset").disabled = status?.state !== "stopped" || !status.stationary;
+  buttons.get("copy").disabled = !hasSamples;
+  buttons.get("plan").disabled = !owner || working || !status.stationary;
+  buttons.get("execute").disabled = !owner || status.state !== "planned";
+  buttons.get("stop").disabled = !owner;
+  if (status && !rows.length) {
+    rows = status.joint_names.map(name => {
+      const label = document.createElement("label");
+      const joint = document.createElement("span");
+      joint.textContent = name;
+      const value = document.createElement("output");
+      const input = document.createElement("input");
+      input.type = "number"; input.step = "0.01"; input.setAttribute("aria-label", `${name} 목표값`);
+      label.append(joint,value,input);
+      byId("joints").append(label);
+      return {value,input};
+    });
+  }
+  rows.forEach(({value}, index) => value.textContent = hasSamples ? status.positions_rad[index].toFixed(4) : "—");
+}
+function send(action, fields = {}) {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({action,...fields}));
+}
+function connect() {
+  socket = new WebSocket(`ws://${location.host}/ws/mock-control`);
+  socket.onmessage = event => update(JSON.parse(event.data));
+  socket.onclose = () => { update(null); setTimeout(connect,1000); };
+}
+for (const action of ["acquire","reset","execute","stop"]) buttons.get(action).onclick = () => send(action);
+buttons.get("copy").onclick = () => rows.forEach(({input}, index) => input.value = latest.positions_rad[index]);
+buttons.get("plan").onclick = () => {
+  const targets = rows.map(({input}) => input.valueAsNumber);
+  if (!targets.every(Number.isFinite)) { byId("error").textContent = "모든 관절 목표값을 입력하세요."; return; }
+  send("plan",{positions_rad:targets});
+};
+update(null);
+setInterval(() => { if (latest?.owns_control) send("heartbeat"); },500);
+connect();
+</script>
+</html>
