@@ -1,5 +1,7 @@
 # MoveIt Mock 계획의 Isaac Sim 미리보기
 
+코드 위치: `src/isaac/`
+
 로컬 Mock 도메인 181의 공식 MoveIt에서 계획만 요청해 궤적을 임시 파일로 저장합니다. 설치된 OMX 장면과 기존 미러의 관절 변환을 사용해 Follower 링크의 시간 샘플을 새 USD에 기록합니다. 최종 USD는 독립 파일이며 물리 동작을 비활성화한 기구학 미리보기입니다. Isaac Sim에서 열고 시간축을 이동해 계획 자세를 확인할 수 있습니다.
 
 1. Mock 제어 세션을 연 상태에서 Jazzy 환경으로 내부 계획 파일을 만듭니다. `ROS_DOMAIN_ID=181 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST /usr/bin/python3 record_mock_plan.py /path/to/mock-plan.json`

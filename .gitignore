@@ -7,3 +7,6 @@ install/
 log/
 *.stp
 *.step
+.venv/
+src/runtime/log/
+src/runtime/.ros/

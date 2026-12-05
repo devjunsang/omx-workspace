@@ -1,5 +1,7 @@
 # Solbin OMX 개발 코드
 
+코드는 저장소의 `src/` 아래 기능별 폴더에 있습니다. 아래 경로와 명령은 `src/` 기준입니다.
+
 Ubuntu 24.04와 ROS 2 Jazzy용 OMX 작업을 모았습니다. 기본 실행기는 기존 OMX 패키지와 MoveIt 설정을 사용합니다.
 
 | 폴더 | 내용 |
@@ -12,8 +14,8 @@ Ubuntu 24.04와 ROS 2 Jazzy용 OMX 작업을 모았습니다. 기본 실행기�
 
 ## 실행
 
-1. OMX와 MoveIt 의존성을 ROS 워크스페이스에 빌드합니다. 이 폴더의 `config.example.env`를 `config.env`로 복사하고 워크스페이스·포트·카메라·Isaac Sim 경로를 해당 PC에 맞춥니다. 카메라 설정 이름은 `front`와 `top`입니다.
-2. 이 폴더에서 `python3 -m venv --system-site-packages monitor/.venv`를 실행하고 `monitor/.venv/bin/python -m pip install -r monitor/requirements.txt -r monitor/requirements-report.txt`로 모니터 의존성을 설치합니다. 실제 카메라와 MP4 녹화에는 OpenCV도 필요합니다.
+1. OMX와 MoveIt 의존성을 ROS 워크스페이스에 빌드합니다. `src/config.example.env`를 `src/config.env`로 복사하고 워크스페이스·포트·카메라·Isaac Sim 경로를 해당 PC에 맞춥니다. 카메라 설정 이름은 `front`와 `top`입니다.
+2. `src/`에서 `python3 -m venv --system-site-packages monitor/.venv`를 실행하고 `monitor/.venv/bin/python -m pip install -r monitor/requirements.txt -r monitor/requirements-report.txt`로 모니터 의존성을 설치합니다. 실제 카메라와 MP4 녹화에는 OpenCV도 필요합니다.
 3. `bash runtime/run_omx.bash --desktop --mock`으로 격리된 환경에서 웹 화면을 확인합니다. 실물은 `--mock`을 제외하고 실행하며 시작 전 포트 점검과 터미널의 구동 확인을 거칩니다.
 4. 실물 부하를 보려면 공식 `open_manipulator` 소스 루트에서 `hardware/follower-present-load.patch`를 적용하고 해당 패키지의 설치를 갱신합니다. 패치는 Follower 11–13이 XL430-W250인 구성용입니다.
 
@@ -23,4 +25,4 @@ Isaac Sim에서 사용할 `OMX_IsaacSim.usdc`와 메시 자산은 현지 환경�
 
 ## 검증 범위
 
-웹 레코딩과 일반 CSV·Excel 경로는 격리된 Mock에서 검증했습니다. 모터 부하는 ROBOTIS의 부호 있는 보고값과 웹의 절댓값 표시를 구분합니다. ROS의 관절 위치와 속도는 rad와 rad/s이며, 모터 부하와 토크는 각각 %와 N·m입니다. 설치 경로와 실물·Isaac Sim 동작은 대상 PC에서 확인합니다. 이 폴더에는 개인 장치 ID, 녹화물, 로그, 로컬 설정 파일 및 바이너리 장면을 포함하지 않습니다.
+웹 레코딩과 일반 CSV·Excel 경로는 격리된 Mock에서 검증했습니다. 모터 부하는 ROBOTIS의 부호 있는 보고값과 웹의 절댓값 표시를 구분합니다. ROS의 관절 위치와 속도는 rad와 rad/s이며, 모터 부하와 토크는 각각 %와 N·m입니다. 설치 경로와 실물·Isaac Sim 동작은 대상 PC에서 확인합니다. 저장소에는 개인 장치 ID, 녹화물, 로그, 로컬 설정 파일 및 바이너리 장면을 포함하지 않습니다.
