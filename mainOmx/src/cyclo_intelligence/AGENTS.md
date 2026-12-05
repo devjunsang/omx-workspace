@@ -4,22 +4,24 @@
 
 ## 1. 적용 범위와 규칙 등급
 
-이 문서는 저장소 루트와 그 하위 전체에 적용한다. 하위 디렉터리에 더 구체적인 `AGENTS.md`가 있다면 해당 범위에서는 두 문서를 함께 적용하되, 충돌 시 더 엄격한 규칙을 따른다. 프로젝트 책임자가 승인한 공식 사양과 이 문서가 충돌하면 공식 사양을 우선하고, 차이를 문서화한다.
+이 문서는 저장소 루트와 그 하위 전체에 적용한다. 하위 디렉터리에 더 구체적인 `AGENTS.md`가 있다면 해당 범위에서는 두 문서를 함께 적용하되, 충돌 시 더 엄격한 규칙을 따른다. 프로젝트의 공식 사양과 이 문서가 충돌하면 공식 사양을 우선하고, 차이를 문서화한다.
 
-- **MUST**: 예외 없이 지켜야 한다. 지킬 수 없으면 구현을 멈추고 사유, 영향 범위, 대안을 보고하여 승인을 받는다.
+요청 범위 안에서 코드·문서·설정을 수정하고 테스트·빌드·로컬 커밋을 진행한다. `MUST`, `SHOULD`, `MAY`는 기술 기준의 강도만 나타낸다. 어떤 등급도 작업 시작·수정·검증·통합 단계에서 별도의 사람 승인이나 검토 대기를 요구하지 않는다. 변경 사항과 검증 결과는 작업 후 보고한다.
+
+- **MUST**: 필수 규칙이다. 충족할 수 없으면 사유와 영향 범위를 기록하고 해당 조건에 의존하지 않는 작업부터 진행한다.
 - **SHOULD**: 특별한 기술적 이유가 없다면 지킨다. 따르지 않을 때는 이유를 작업 보고와 PR에 남긴다.
 - **MAY**: MUST/SHOULD와 확정된 인터페이스를 침해하지 않는 범위에서 선택할 수 있다.
 
 ## 2. 최우선 원칙
 
 1. **MUST** 기존 코드, 문서, 공식 OMX 패키지, URDF, 하드웨어 인터페이스를 먼저 조사한 뒤 변경한다.
-2. **MUST** 승인되지 않은 Topic, Service, Action, Message, Joint, Link, TF Frame, Namespace, 단위, 데이터 Schema, API 요청·응답 구조를 임의로 만들거나 변경하지 않는다.
-3. **MUST** 다른 담당자의 코드, 공통 인터페이스, Launch, Controller, 시스템 설정을 승인 없이 수정하지 않는다.
-4. **MUST** 기존 코드를 무단 삭제하거나 프로젝트 전체를 한 번에 재작성하지 않는다.
+2. **MUST** Topic, Service, Action, Message, Joint, Link, TF Frame, Namespace, 단위, 데이터 Schema, API 요청·응답 구조를 변경할 때 기존 계약과 호출자를 확인하고 변경 및 호환성 범위를 기록한다.
+3. **MUST** 다른 담당자의 코드, 공통 인터페이스, Launch, Controller, 시스템 설정을 수정할 때 요청 범위를 지키고 기존 작업과 동작을 보존한다.
+4. **MUST** 요청 범위 밖의 기존 코드를 삭제하거나 프로젝트 전체를 한 번에 재작성하지 않는다.
 5. **MUST** 직접 실행하지 않은 Build/Test를 성공했다고 보고하지 않는다. 미실행은 `NOT RUN`, 실패는 `FAILED`, 검증 불가는 `UNVERIFIED`로 표시한다.
 6. **MUST** 문서와 코드가 다르면 임의로 어느 한쪽을 정답으로 확정하지 않는다. 차이와 근거를 보고하고, 독립적으로 진행 가능한 작업만 계속한다.
 7. **SHOULD** 기존 ROS 2 표준 인터페이스와 검증된 공식 패키지를 Custom 구현보다 우선한다.
-8. **MAY** 내부 구현 방식은 담당자가 선택할 수 있으나 외부 계약과 안전 계층은 바꿀 수 없다.
+8. **MAY** 내부 구현 방식은 담당자가 선택한다. 요청에 외부 계약이나 안전 계층 변경이 포함되면 해당 호환성과 안전 검증을 수행한다.
 
 ## 3. 미확정 사양 처리 — 검증 전 임의 확정 금지
 
@@ -35,7 +37,7 @@
 - RMW 구현체, DDS 설정, 공식 OMX 패키지 및 MoveIt 2 구성 버전
 - 기존 Publisher/Subscriber의 실제 QoS Profile
 
-이 항목은 **MUST** 검증 전 임의 확정하거나 추정값을 운영 코드의 상수로 넣지 않는다. 문서와 코드에는 `UNVERIFIED` 또는 `TBD — 승인 필요`로 표시한다. 임시 Mock 값이 필요하면 실물 명령 경로와 분리하고 `MOCK_ONLY`임을 명시한다. 확정에는 출처, 검증 방법, 검증 환경, 승인자를 기록한다.
+이 항목은 **MUST** 검증 전 임의 확정하거나 추정값을 운영 코드의 상수로 넣지 않는다. 문서와 코드에는 `UNVERIFIED` 또는 `TBD`로 표시한다. 임시 Mock 값이 필요하면 실물 명령 경로와 분리하고 `MOCK_ONLY`임을 명시한다. 확정에는 출처, 검증 방법, 검증 환경을 기록한다.
 
 ## 4. 개발 환경
 
@@ -55,7 +57,7 @@
 | Web 통신 | REST API + WebSocket | SHOULD |
 
 - **MUST** Isaac Sim 내부 Python과 ROS 2 Workspace의 Python 환경을 분리한다. 한 환경에 의존성을 강제로 섞지 않는다.
-- **MUST** 승인 없이 OS, ROS, Python, RMW, DDS, 시스템 라이브러리 또는 고정된 의존성 버전을 변경하지 않는다.
+- **MUST** OS, ROS, Python, RMW, DDS, 시스템 라이브러리 또는 고정된 의존성 버전을 변경할 때 영향과 호환성을 검증하고 복구 방법을 기록한다.
 - **MUST** 새 의존성을 추가할 때 목적, 버전, 라이선스, 대안, 설치 방법과 영향 범위를 기록한다.
 - **SHOULD** 재현 가능한 설치 및 Build 절차를 `README.md` 또는 프로젝트 지정 문서에 유지한다.
 
@@ -111,8 +113,8 @@
 | 취소·Feedback이 필요한 이동 또는 장시간 작업 | Action |
 
 - **MUST** 표준 Message/Action이 요구사항을 충족하면 중복 Custom Interface를 만들지 않는다.
-- **MUST** 새 Custom Interface는 `omx_interfaces` 등 승인된 공통 패키지에 두고 Versioning, 유효 범위, 단위, Frame, 시간, 오류 의미를 문서화한다.
-- **MUST** 인터페이스 변경 전 변경 목적, 영향 패키지, 하위 호환성, Migration, Rollback 및 테스트 계획을 제안하고 승인을 기다린다.
+- **MUST** 새 Custom Interface는 `omx_interfaces` 등 해당 인터페이스의 공통 패키지에 두고 Versioning, 유효 범위, 단위, Frame, 시간, 오류 의미를 문서화한다.
+- **MUST** 인터페이스 변경 전 변경 목적, 영향 패키지, 하위 호환성, Migration, Rollback 및 테스트 계획을 확인하고 변경 기록에 남긴다.
 - **SHOULD** 로봇 추가는 코드 복제보다 Namespace와 Parameter로 확장한다.
 
 ### 7.2 검증 전 초안인 인터페이스
@@ -149,12 +151,12 @@ Namespace 후보 `/omx/{robot_id}/...` 및 `leader_01`, `follower_01`, `simulati
 
 ## 8. 제어권과 안전
 
-- **MUST** MoveIt, Leader, Web UI, AI가 각각 실물 로봇에 직접 명령하는 다중 경로를 금지한다. 모든 실물 명령은 승인된 Control Manager/Arbiter와 안전 계층을 통과한다.
+- **MUST** MoveIt, Leader, Web UI, AI가 각각 실물 로봇에 직접 명령하는 다중 경로를 금지한다. 모든 실물 명령은 프로젝트의 Control Manager/Arbiter와 안전 계층을 통과한다.
 - **MUST** 한 시점에 하나의 제어 주체만 제어권을 가진다. 획득, 갱신, Timeout, 해제, 강제 회수 규칙을 구현한다.
 - **MUST** 모드 전환 전에 기존 Goal/Command를 취소하고 정지·상태·권한을 확인한다.
 - **MUST** `FAULT` 또는 `ESTOP` 이후 자동 재가동하지 않는다. 원인 제거, 수동 Acknowledge, 안전 상태 확인 후 명시적으로 재개한다.
 - **MUST** Web UI의 STOP을 물리적 E-Stop의 대체물로 표현하거나 사용하지 않는다.
-- **MUST** Simulation과 안전 검증 없이 실물 자동 운전을 실행하지 않는다. 최초 실물 시험은 승인된 작업공간에서 저속·저가속·제한된 범위로 수행하고 즉시 정지 수단을 준비한다.
+- **MUST** Simulation과 안전 검증 없이 실물 자동 운전을 실행하지 않는다. 최초 실물 시험은 시험용으로 확보한 작업공간에서 저속·저가속·제한된 범위로 수행하고 즉시 정지 수단을 준비한다.
 - **MUST** Joint/Workspace Limit, 속도·가속도 제한, Watchdog, Command Timeout, 통신 단절 시 Fail-safe를 우회하지 않는다.
 - **MUST** AI 출력은 그대로 Actuator 명령으로 전달하지 않고 범위, 속도, 충돌, 상태, 제어권 검사를 거친다.
 
@@ -178,18 +180,18 @@ data/
 - **MUST** 원본, 가공 데이터, 학습 Dataset, Model, Report, Log를 구분한다.
 - **MUST** Schema 변경 시 `schema_version`을 올리고 호환성, 변환 도구, Rollback 방법을 제공한다.
 - **MUST** Dataset과 Model에 생성 코드/설정, 원본 출처, Version, Hash, 학습 환경, 평가 결과를 연결한다.
-- **MUST** 대용량 Binary 및 Dataset을 일반 Git에 무단 Commit하지 않는다. 프로젝트에서 승인한 저장소/LFS 정책을 따른다.
+- **MUST** 대용량 Binary 및 Dataset은 프로젝트 저장소 정책에 따라 LFS 또는 지정된 데이터 저장소에 둔다.
 - **MUST** 비밀번호, Token, Private Key, 개인정보, 개인 PC 절대경로를 저장소와 Log에 남기지 않는다.
-- **SHOULD** 원본 Record에는 `schema_version`, `session_id`, `robot_id`, `joint_name`, `timestamp_sec`, `timestamp_nanosec`, `clock_type`, `control_mode`, 상태·목표·측정값, `torque_source`, `validity`를 포함한다. 실제 필드는 Schema 승인 후 확정한다.
+- **SHOULD** 원본 Record에는 `schema_version`, `session_id`, `robot_id`, `joint_name`, `timestamp_sec`, `timestamp_nanosec`, `clock_type`, `control_mode`, 상태·목표·측정값, `torque_source`, `validity`를 포함한다. 실제 필드는 수집 데이터와 호환성을 검증한 뒤 확정한다.
 - **SHOULD** 파일명은 UTC와 순번을 포함한다. 예: `telemetry_follower_01_20261202T060000Z_0001.csv`.
 
 ## 10. Git, Commit과 Pull Request
 
 - **MUST** 모든 변경은 목적별 Feature Branch에서 진행한다. `main`과 `develop`에 직접 Push하지 않는다.
-- **MUST** PR 없이 통합하지 않으며 최소 1명의 담당자 검토와 필수 CI 통과 후 Merge한다.
-- **MUST** Force Push, 승인 없는 History Rewrite, 다른 사람 변경 덮어쓰기, 무관한 대규모 Format 변경을 금지한다.
+- **MUST** PR로 통합하며 필수 CI를 통과한다. 사람 검토는 필요에 따라 요청할 수 있다.
+- **MUST** Force Push, 공유 History Rewrite, 다른 사람 변경 덮어쓰기, 무관한 대규모 Format 변경을 금지한다.
 - **MUST** 한 PR은 가능한 한 하나의 목적만 포함하고 작게 유지한다.
-- **MUST** 인터페이스·안전·Hardware·Dependency 변경은 PR에서 눈에 띄게 표시하고 담당 Reviewer를 지정한다.
+- **MUST** 인터페이스·안전·Hardware·Dependency 변경은 PR에서 변경 범위와 검증 결과를 눈에 띄게 표시한다.
 - **MUST** Merge 전 최신 통합 Branch와의 충돌 및 회귀를 확인한다.
 - **SHOULD** Commit Prefix는 `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `perf:`, `chore:`를 사용한다.
 - **SHOULD** PR에는 목적, 변경 파일, 인터페이스/Schema/Dependency 변화, 실행한 Test와 결과, 미해결 위험, Rollback 방법을 기록한다.
@@ -200,23 +202,23 @@ data/
 
 | Gate | 대상 | 통과 조건 |
 |---|---|---|
-| 0 — Contract | 환경·Interface·단위·Frame·QoS | 공식 소스 대조, 미확정 항목 표시, 팀 승인 |
+| 0 — Contract | 환경·Interface·단위·Frame·QoS | 공식 소스 대조, 미확정 항목 표시 |
 | 1 — Skeleton | Node/Launch/Mock | 모든 Node 기동, 가상 데이터 연결, 기본 오류 처리 |
 | 2 — Module | 개별 Package | Build, Lint, Unit Test, Interface Contract 통과 |
 | 3 — Software | Control Manager, MoveIt, Web UI, Logger | End-to-End 통신, 제어권 충돌·실패 복구 검증 |
 | 4 — Simulation | Isaac Sim | 동기화, Limit, 충돌, Timeout, E-Stop 흐름 검증 |
-| 5 — Hardware | 실물 OMX | 승인된 저속 시험, Fail-safe, 복구·기록 검증 |
+| 5 — Hardware | 실물 OMX | 저속 시험, Fail-safe, 복구·기록 검증 |
 | 6 — Release | 전체 시스템 | 전체 회귀 Test, 문서·설치·운영·Rollback 검토 |
 
 - 작업 시작 전: 최신 통합 Branch를 반영하고 Contract 변경을 확인한다.
 - 기능 단위 완료 시: Commit/PR을 만들고 Mock 통합을 실행한다.
 - 인터페이스 변경 발견 시: 구현을 확대하기 전에 즉시 영향도를 공유한다.
 - 매일 작업 종료 전: 변경, Test, Blocker, 통합 가능 상태를 남긴다.
-- Gate 통과 시: 승인된 안정 Version Tag와 검증 기록을 남긴다.
+- Gate 통과 시: 검증된 안정 Version Tag와 검증 기록을 남긴다.
 
 ## 12. 자동 검증
 
-프로젝트가 해당 도구를 제공하면 **MUST** 사용한다. 아직 없다면 도입을 제안하되 승인 없이 대규모 설정 변경은 하지 않는다.
+프로젝트가 해당 도구를 제공하면 **MUST** 사용한다. 아직 없다면 작업에 필요한 범위에서 도입하고 기존 설정과의 호환성을 확인한다.
 
 - `.editorconfig`: UTF-8, LF, 들여쓰기
 - Formatter/Linter: Python `ruff`/`black` 또는 프로젝트 도구, C++ `clang-format`/`clang-tidy`
@@ -226,16 +228,16 @@ data/
 - Safety Test: 제어권 충돌, Timeout, 통신 단절, Fault/ESTOP, 오래된 명령, Limit 위반
 - Data Test: Schema, 필수 Metadata, 유효성, 원본 불변성, Version 호환성
 - Secret/Dependency 검사와 GitHub Actions 등 CI
-- `CODEOWNERS`, Branch Protection, 필수 Reviewer와 필수 Status Check
+- `CODEOWNERS` 담당 경로, Branch Protection 및 필수 CI Status Check
 
-**MUST** 자동 검증을 통과시키기 위해 Test를 삭제·Skip하거나 Threshold를 완화하지 않는다. 필요한 경우 원인과 변경 근거를 승인받는다.
+**MUST** 자동 검증을 통과시키기 위해 Test를 삭제·Skip하거나 Threshold를 완화하지 않는다. 실패 원인과 수정 근거를 기록한다.
 
 ## 13. Definition of Done (DoD)
 
 다음 조건을 모두 충족해야 `DONE`으로 보고한다.
 
 - [ ] 요청 범위와 Acceptance Criteria를 충족했다.
-- [ ] 공식/승인 Interface, Unit, Frame, QoS, Schema와 일치한다.
+- [ ] 공식 Interface, Unit, Frame, QoS, Schema와 일치한다.
 - [ ] Build와 정적 검사가 통과했다.
 - [ ] 관련 Unit/Integration/Regression Test를 실제 실행해 통과했다.
 - [ ] 실패, Timeout, 취소, 재시작, 통신 단절 등 예외 처리를 검증했다.
@@ -255,7 +257,7 @@ data/
 4. 요청 범위, Acceptance Criteria, 변경 금지 영역과 예상 Interface/Dependency 영향을 요약한다.
 5. 관련 공식 OMX 코드·URDF·Launch·Controller·QoS·Hardware 자료를 확인하고 확정/미확정을 구분한다.
 6. 가장 작은 구현·검증 단위를 정하고 필요한 Test를 먼저 계획한다.
-7. 실물 제어가 포함되면 Simulation, 제한값, 정지 수단, 승인 여부를 확인한다.
+7. 실물 제어가 포함되면 Simulation 결과, 제한값, 정지 수단을 확인한다.
 
 ## 15. 작업 종료 절차와 보고 형식
 
@@ -282,7 +284,7 @@ data/
 이 프로젝트의 공통 개발 표준은 저장소 루트의 `AGENTS.md`이다.
 모든 작업을 시작하기 전에 `AGENTS.md` 전체를 읽고 MUST/SHOULD/MAY 규칙을 적용한다.
 두 지침이 충돌하면 더 엄격한 안전·호환성 규칙을 따르고 충돌 내용을 사용자에게 보고한다.
-`AGENTS.md`를 읽을 수 없으면 구현을 시작하지 말고 파일 제공을 요청한다.
+`AGENTS.md`에 접근할 수 없으면 확인 가능한 규칙을 적용하고, 누락된 문서에 의존하지 않는 작업을 진행한다.
 ```
 
 Claude의 Project Instructions 또는 세션 시작 Prompt에도 “먼저 루트 `AGENTS.md`를 읽고 적용하라”고 명시한다. `CLAUDE.md`에 전체 규칙을 복사하면 두 파일이 달라질 수 있으므로 참조 방식이 원칙이다.
@@ -297,19 +299,19 @@ Claude의 Project Instructions 또는 세션 시작 Prompt에도 “먼저 루�
 
 먼저 요청 범위, 관련 인터페이스, 미확정 사양, 안전 및 데이터 위험을 짧게 정리하십시오.
 공식 OMX 인터페이스·하드웨어 사양·Isaac Sim 세부 버전은 원본과 실제 환경으로 검증하기 전 임의 확정하지 마십시오.
-불확실한 항목은 UNVERIFIED 또는 TBD로 표시하고, 승인되지 않은 공통 인터페이스나 안전 계층을 변경하지 마십시오.
+불확실한 항목은 UNVERIFIED 또는 TBD로 표시하고, 공통 인터페이스나 안전 계층을 변경할 때 호환성과 안전 동작을 검증하십시오.
 
 개별 기능의 구현 속도보다 안전성, 호환성, 데이터 무결성과 통합 가능성을 우선하십시오.
 작업 종료 시 AGENTS.md의 Definition of Done과 종료 보고 형식에 따라 실제 수행한 검증과 미수행 항목을 구분해 보고하십시오.
-AGENTS.md를 읽지 못했거나 다른 지시와 충돌하면 작업을 추측하여 진행하지 말고 충돌 내용을 먼저 보고하십시오.
+AGENTS.md에 접근할 수 없거나 지침이 충돌하면 적용 가능한 규칙과 영향 범위를 기록하고, 독립적으로 진행 가능한 작업을 계속하십시오.
 ```
 
 ## 18. 예외와 변경 관리
 
-- 이 표준의 예외는 **MUST** 사유, 범위, 위험, 기간, 보완책, 승인자를 기록해야 한다.
-- 공통 규칙 변경은 **MUST** 팀 검토와 PR을 거치며 관련 Contract/Test/문서를 함께 갱신한다.
+- 이 표준의 예외는 **MUST** 사유, 범위, 위험, 기간, 보완책을 기록해야 한다.
+- 공통 규칙 변경은 **MUST** PR에 기록하며 관련 Contract/Test/문서를 함께 갱신한다.
 - 안전, Interface, Data 보존 규칙을 일시적으로 우회하는 예외는 원칙적으로 허용하지 않는다.
-- 승인되지 않은 LLM 제안은 설계안일 뿐 프로젝트 공식 사양이 아니다.
+- LLM이 제안한 사양은 공식 자료와 실제 환경의 검증 근거를 확인한 뒤 적용한다.
 
 ---
 
