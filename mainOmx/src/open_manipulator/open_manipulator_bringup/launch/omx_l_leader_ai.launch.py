@@ -57,7 +57,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'port_name',
-            default_value='/dev/ttyACM2',
+            default_value='/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_8476366E50323952582E3120FF061425-if00',
             description='Port name for hardware connection.',
         ),
         DeclareLaunchArgument(
