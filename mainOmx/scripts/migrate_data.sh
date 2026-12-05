@@ -53,7 +53,8 @@ for pair in "${PAIRS[@]}"; do
     fi
     size="$(du -sh "$src" 2>/dev/null | cut -f1 || echo '?')"
     mkdir -p "$(dirname "$dst")"
-    if [ -e "$dst" ] && [ -n "$(ls -A "$dst" 2>/dev/null)" ]; then
+    # "Empty" = no files or links (placeholder directories from setup.sh are fine).
+    if [ -e "$dst" ] && [ -n "$(find "$dst" \( -type f -o -type l \) -print -quit 2>/dev/null)" ]; then
         omx_warn "target not empty: ${dst} (merge manually)"; status=1; continue
     fi
     if [ "$(stat -c %d "$src")" != "$(stat -c %d "$(dirname "$dst")")" ]; then
@@ -65,7 +66,7 @@ done
 if [ "${#blocking[@]}" -gt 0 ]; then
     omx_warn "containers still use legacy data paths:"
     printf '         %s\n' "${blocking[@]}" >&2
-    [ "$APPLY" = 1 ] && omx_die "stop them first (see Docs/cse1598 cutover procedure)"
+    [ "$APPLY" = 1 ] && omx_die "stop those containers first"
 fi
 [ "$APPLY" = 1 ] || { omx_log "dry run only. Re-run with --apply to move."; exit "$status"; }
 [ "$status" = 0 ] || omx_die "resolve the warnings above first"
@@ -73,7 +74,11 @@ fi
 for pair in "${PAIRS[@]}"; do
     src="${pair%%|*}"; dst="${pair##*|}"
     [ -d "$src" ] && [ ! -L "$src" ] || continue
-    [ -d "$dst" ] && rmdir "$dst"   # empty placeholder created by setup.sh
+    if [ -d "$dst" ]; then   # file-less placeholder tree (may be root-owned)
+        docker run --rm --network none --entrypoint find -v "$(dirname "$dst"):/p" "$HELPER_IMAGE" \
+            "/p/$(basename "$dst")" -depth -type d -empty -delete
+        [ ! -e "$dst" ] || omx_die "could not clear placeholder ${dst}"
+    fi
     # One bind mount of the common ancestor keeps this a same-mount rename(2).
     # Two separate mounts would make mv fall back to copy+delete (EXDEV).
     common="$(python3 -c 'import os,sys; print(os.path.commonpath(sys.argv[1:]))' "$src" "$dst")"
