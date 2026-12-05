@@ -17,10 +17,10 @@ teleop_sim = pytest.importorskip('omx_assembly_sim.teleop_sim')
 PUBS = {
     '/omx/left/follower/joint_states': 'sensor_msgs/msg/JointState',
     '/omx/right/follower/joint_states': 'sensor_msgs/msg/JointState',
-    '/omx/cameras/top/image_raw': 'sensor_msgs/msg/Image',
-    '/omx/cameras/side/image_raw': 'sensor_msgs/msg/Image',
-    '/omx/cameras/left_wrist/image_raw': 'sensor_msgs/msg/Image',
-    '/omx/cameras/right_wrist/image_raw': 'sensor_msgs/msg/Image',
+    '/omx/cameras/camera1/image_raw': 'sensor_msgs/msg/Image',
+    '/omx/cameras/camera2/image_raw': 'sensor_msgs/msg/Image',
+    '/omx/cameras/camera3/image_raw': 'sensor_msgs/msg/Image',
+    '/omx/cameras/camera4/image_raw': 'sensor_msgs/msg/Image',
 }
 SUBS = {
     '/omx/left/leader/joint_trajectory': 'trajectory_msgs/msg/JointTrajectory',

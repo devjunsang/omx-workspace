@@ -10,8 +10,8 @@ MuJoCo 공중조립 시뮬레이터 UI.
   시뮬은 실물 팔로워 대신이므로 실물 세트(ROS_DOMAIN_ID 30)와 다른 도메인에서 돌린다.
   구독  /omx/<left|right>/leader/joint_trajectory     (trajectory_msgs/JointTrajectory)
   발행  /omx/<left|right>/follower/joint_states       (sensor_msgs/JointState)
-        /omx/cameras/<top|side|left_wrist|right_wrist>/image_raw   (sensor_msgs/Image)
-        카메라 이름 ↔ 실물 camera1~4 대응은 미정 — TBD
+        /omx/cameras/<camera1..4>/image_raw   (sensor_msgs/Image, 640x480 rgb8)
+        팀 카메라 이름(camera1~4, devices.json)을 쓴다. 역할 대응은 아래 CAMS (UNVERIFIED)
   시간: 모든 header.stamp 는 이 노드의 ROS Time(use_sim_time=false → 시스템 시계).
         MuJoCo 내부 시간(data.time)은 물리 계산에만 쓰고 메시지에 넣지 않는다.
 
@@ -42,12 +42,13 @@ from .omx_ik import fk, ik, IKError  # noqa: E402
 from .viewer_proc import Viewer  # noqa: E402
 
 SIDES = {'left': '왼팔', 'right': '오른팔'}
-# (MuJoCo 카메라 이름, 화면 제목, ROS 토픽). 손목 카메라 토픽 이름은 팀 승인 전 — TBD
-CAMS = [('top_camera', '상단 카메라', '/omx/cameras/top/image_raw'),
-        ('side_camera', '측면 카메라', '/omx/cameras/side/image_raw'),
-        ('left/wrist_camera', '왼팔 손목 카메라', '/omx/cameras/left_wrist/image_raw'),
-        ('right/wrist_camera', '오른팔 손목 카메라', '/omx/cameras/right_wrist/image_raw')]
-CAM_W, CAM_H = 640, 400
+# (MuJoCo 카메라, 팀 카메라 이름, 화면 제목). 이름은 팀 omx_dual_teleop/devices.json 의 camera1~4.
+# 실물에서 camera1~4 가 어느 위치인지는 팀 문서에 없음 — 이 대응은 UNVERIFIED (팀 확인 필요)
+CAMS = [('top_camera', 'camera1', '상단 (camera1)'),
+        ('side_camera', 'camera2', '측면 (camera2)'),
+        ('left/wrist_camera', 'camera3', '왼팔 손목 (camera3)'),
+        ('right/wrist_camera', 'camera4', '오른팔 손목 (camera4)')]
+CAM_W, CAM_H = 640, 480                     # 팀 camera_profiles 와 같은 해상도
 # rad/s, 목표가 갑자기 튀어도 시뮬 팔이 급발진하지 않게. 시뮬 전용 값 — 실물 속도 한계 아님 (UNVERIFIED)
 MAX_VEL = [2.0, 2.0, 2.0, 3.0, 3.0, 5.0]
 LEADER_TIMEOUT = 0.5                        # s, 이 시간 동안 메시지가 없으면 '수신 없음'
@@ -73,8 +74,10 @@ class RosIO(Node):
                                      lambda m, s=s: self.on_leader(s, m), 10)
             self.js_pub[s] = self.create_publisher(JointState,
                                                    f'/omx/{s}/follower/joint_states', 10)
-        for c, _, topic in CAMS:
-            self.img_pub[c] = self.create_publisher(Image, topic, 2)
+        self.frame_id = {}
+        for c, name, _ in CAMS:
+            self.img_pub[c] = self.create_publisher(Image, f'/omx/cameras/{name}/image_raw', 2)
+            self.frame_id[c] = f'omx_{name}_optical_frame'   # 팀 cameras.launch.py 와 같은 형식
 
     def on_leader(self, side, msg):
         if not msg.points:
@@ -106,7 +109,7 @@ class RosIO(Node):
             return
         m = Image()
         m.header.stamp = self.get_clock().now().to_msg()
-        m.header.frame_id = 'omx_' + cam.replace('/', '_')   # omx_left_wrist_camera 등 (TF 미발행)
+        m.header.frame_id = self.frame_id[cam]   # TF 는 발행하지 않음 (TBD)
         m.height, m.width = rgb.shape[:2]
         m.encoding, m.step = 'rgb8', rgb.shape[1] * 3
         m.data = rgb.tobytes()
@@ -272,7 +275,7 @@ class SimWindow(QtWidgets.QMainWindow):
         root = QtWidgets.QVBoxLayout(central)
         cams = QtWidgets.QHBoxLayout()
         self.views = {}
-        for c, title, _ in CAMS:
+        for c, _, title in CAMS:
             self.views[c] = CamView(title)
             cams.addWidget(self.views[c])
         root.addLayout(cams, 1)

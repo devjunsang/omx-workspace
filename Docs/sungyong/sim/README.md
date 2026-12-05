@@ -73,11 +73,15 @@ UI 는 mm·° 로 보여주지만 내부 계산과 ROS 메시지는 m·rad (SI) 
 |---|---|---|---|
 | 구독 | `/omx/<left\|right>/leader/joint_trajectory` | trajectory_msgs/JointTrajectory | RELIABLE, VOLATILE |
 | 발행 | `/omx/<left\|right>/follower/joint_states` | sensor_msgs/JointState | RELIABLE, VOLATILE |
-| 발행 | `/omx/cameras/<top\|side\|left_wrist\|right_wrist>/image_raw` | sensor_msgs/Image (rgb8) | RELIABLE, VOLATILE |
+| 발행 | `/omx/cameras/<camera1\|camera2\|camera3\|camera4>/image_raw` | sensor_msgs/Image (rgb8, 640×480) | RELIABLE, VOLATILE |
 
 - 노드 이름 `omx_mujoco_sim`. 시뮬이 실물 팔로워 자리를 대신해서 `/omx/<side>/follower/joint_states` 를 냅니다 (실물과 다른 도메인에서만).
-- 카메라 이름(top/side/left_wrist/right_wrist)과 실물 `camera1~4` 의 대응은 모릅니다 — **TBD — 승인 필요**.
-- 이미지는 구독자가 있을 때만 발행합니다. TF 는 발행하지 않습니다 (`frame_id` 만 `omx_top_camera` 등) — 카메라 TF 는 **TBD**.
+- 카메라 이름은 팀 `omx_dual_teleop/devices.json` 의 `camera1~4` 를 그대로 씁니다 (해상도도 팀 `camera_profiles` 와 같은 640×480).
+  역할 대응은 상단=`camera1`, 측면=`camera2`, 왼팔 손목=`camera3`, 오른팔 손목=`camera4` 로 두었지만
+  실물에서 어느 카메라가 어디에 달리는지는 팀 문서에 없습니다 — **UNVERIFIED, 팀 확인 필요**.
+  바꾸려면 `omx_assembly_sim/teleop_sim.py` 의 `CAMS`.
+- 팀 녹화 설정(`omx_dual_config.yaml`)은 `image_raw/compressed` 와 `camera_info` 도 쓰지만 시뮬은 `image_raw` 만 냅니다 — **TBD**.
+- 이미지는 구독자가 있을 때만 발행합니다. TF 는 발행하지 않습니다 (`frame_id` 만 팀 형식 `omx_cameraN_optical_frame`) — 카메라 TF 는 **TBD**.
 - `JointState.effort` 는 비워 둡니다 (시뮬에서 측정한 토크가 아님).
 - 리더 2대는 `leaders.launch.py` 가 `/omx/<side>/leader` 로 띄웁니다 (팀 `dual.launch.py` 의 리더 부분과 같은 구성, TF 접두사 `omx_<side>_leader_`).
   팀 구성처럼 리더 그리퍼 자동 -0.7 명령은 넣지 않았습니다.
