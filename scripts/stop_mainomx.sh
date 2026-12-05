@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stop the mainOmx robot launches and, with --all, the containers.
 #
-#   scripts/stop_mainomx.sh         # stop the Leader then Follower launches (containers keep running)
+#   scripts/stop_mainomx.sh         # stop the Leader (smoothing too) then Follower launches (containers keep running)
 #   scripts/stop_mainomx.sh --all   # also stop lerobot_server, cyclo_intelligence, open_manipulator
 #   scripts/stop_mainomx.sh --yes   # no confirmation prompt
 #
@@ -50,6 +50,10 @@ stop_launch() {  # <launch file> <name>
     omx_warn "$2: sent SIGTERM after 10 s"
 }
 
+# Smoothing Leader first (smoother + leader_raw.launch.py), if it runs.
+if running "$OM_CONTAINER" && docker exec "$OM_CONTAINER" pgrep -f 'omx_smoothing/smoother.py|leader_raw.launch.py' >/dev/null 2>&1; then
+    "${ROOT}/scripts/motion_smoothing/test_smoothing.sh" stop
+fi
 stop_launch omx_l_leader_ai.launch.py Leader
 stop_launch omx_f_follower_ai.launch.py Follower
 

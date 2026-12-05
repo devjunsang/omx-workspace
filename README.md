@@ -9,7 +9,7 @@ ROBOTIS OMX Leader–Follower 원격 조작, 데이터 녹화, AI 학습 환경 
 
 ```
 omx-workspace/
-├── scripts/        setup_mainomx.sh (설치·빌드), start/stop_mainomx.sh (실행·종료)
+├── scripts/        setup_mainomx.sh (설치·빌드), start/stop_mainomx.sh (실행·종료), motion_smoothing/ (모션 스무딩)
 ├── mainOmx/        공식 패키지 기반 컨테이너 환경
 │   ├── .env.example    PC별 설정 예시 (.env로 복사)
 │   ├── scripts/        setup·check·컨테이너 래퍼 (lib.sh는 공용 함수)
@@ -38,12 +38,15 @@ omx-workspace/
 scripts/start_mainomx.sh --all          # 로봇 + Cyclo 웹 UI(http://localhost:7080) + 로봇 설정 등록 + LeRobot 워커
 scripts/start_mainomx.sh                # 로봇 + Cyclo 웹 UI만
 scripts/start_mainomx.sh --setup --all  # 새 PC: 설치·빌드부터 실행까지 한 번에
+scripts/start_mainomx.sh --smooth       # Leader → 모션 스무딩 → Follower (속도·가속도 제한, 시험값)
 
 scripts/stop_mainomx.sh                 # 로봇 launch 종료 (컨테이너 유지)
 scripts/stop_mainomx.sh --all           # 컨테이너까지 종료
 ```
 
 이미 켜져 있는 부분은 건너뜁니다. 다른 옵션은 `--help`, 단계별 수동 실행은 [수동 실행 절차](Docs/devjunsang/MAINOMX_MANUAL.md)를 참고하세요.
+
+`--smooth`는 `mainOmx/` 파일을 바꾸지 않고 Leader와 Follower 사이에 `scripts/motion_smoothing/smoother.py`를 넣습니다. 처음에는 Follower가 0.3 rad/s로 Leader 자세에 맞춘 뒤 따라가고, 속도 1.5 rad/s·가속도 6 rad/s²로 제한합니다(**UNVERIFIED** 시험값). 이때 Cyclo가 녹화하는 action은 스무딩된 명령입니다. 설명과 전/후 비교는 [모션 스무딩 보고서](Docs/devjunsang/MOTION_SMOOTHING_REPORT.html)에 있습니다.
 
 > **주의:** Leader를 켜는 순간 Follower가 Leader 자세로 **속도 제한 없이** 움직입니다. 공식 Follower 컨트롤러가 `/leader/joint_trajectory`를 직접 받아 `AGENTS.md` §8의 안전 계층을 거치지 않기 때문입니다. 스크립트는 Leader를 켜기 전과 종료 전에 확인을 받습니다. 종료하면 토크가 풀리니 Follower를 받치세요.
 
