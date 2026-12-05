@@ -26,6 +26,7 @@ import uvicorn
 
 from cameras import Cameras, VIEWS
 from isaac_launcher import IsaacLauncher
+from motor_telemetry import decode, load_percent
 from session_recording import COMMAND_TOPIC, SessionRecorder
 from telemetry_schema import CSV_FIELDS, FIELDS
 
@@ -34,26 +35,8 @@ MOVEIT_SERVICE = "/query_planner_interface"
 MOVEIT_TIMEOUT = 2.0
 TOPICS = {"leader": "/leader/joint_states", "follower": "/joint_states"}
 FOLLOWER_LOAD_TOPIC = "/dynamic_joint_states"
-FOLLOWER_LOAD_JOINTS = {"dxl11": "joint1", "dxl12": "joint2", "dxl13": "joint3"}
-
-
 def follower_load_percent(msg):
-    values = {}
-    if len(msg.joint_names) != len(msg.interface_values) or len(set(msg.joint_names)) != len(msg.joint_names):
-        return values
-    for name, interfaces in zip(msg.joint_names, msg.interface_values):
-        if name not in FOLLOWER_LOAD_JOINTS or len(interfaces.interface_names) != len(interfaces.values):
-            continue
-        if interfaces.interface_names.count("Present Load") != 1:
-            continue
-        raw = interfaces.values[interfaces.interface_names.index("Present Load")]
-        if not math.isfinite(raw) or not raw.is_integer():
-            continue
-        # The local XL430 model exposes raw register counts, including unsigned int16.
-        signed = raw - 65536 if 32768 <= raw <= 65535 else raw
-        if -1000 <= signed <= 1000:
-            values[FOLLOWER_LOAD_JOINTS[name]] = signed / 10
-    return values
+    return load_percent(decode(msg))
 
 
 def samples(source, msg, received_ns):
@@ -137,11 +120,12 @@ class Monitor:
     def receive_follower_load(self, msg):
         received_ns = time.monotonic_ns()
         received_at = received_ns / 1e9
-        load = follower_load_percent(msg)
+        motors = list(decode(msg))
+        load = load_percent(motors)
         with self.lock:
-            self.latest_follower_load = received_at, load
+            self.latest_follower_load = received_at, load, motors
         if self.session_recorder is not None:
-            self.session_recorder.load(msg, load, received_ns)
+            self.session_recorder.load(msg, load, received_ns, motors)
 
     def snapshot(self, *, include_load=False):
         with self.lock:
@@ -172,6 +156,9 @@ class Monitor:
                 snapshot["follower_load_percent"] = (
                     load[1] if load and now - load[0] < self.stale_seconds else {}
                 )
+                snapshot["motor_telemetry"] = ([] if load is None else load[2] if now - load[0] < self.stale_seconds else [
+                    dict(row, raw_value=None, value=None, validity="stale") for row in load[2]
+                ])
             return snapshot
 
 

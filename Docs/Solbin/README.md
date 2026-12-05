@@ -17,7 +17,7 @@ Ubuntu 24.04와 ROS 2 Jazzy용 OMX 작업을 모았습니다. 기본 실행기�
 1. OMX와 MoveIt 의존성을 ROS 워크스페이스에 빌드합니다. `subOmx/src/config.example.env`를 `subOmx/src/config.env`로 복사하고 워크스페이스·포트·카메라·Isaac Sim 경로를 해당 PC에 맞춥니다. 카메라 설정 이름은 `front`와 `top`입니다.
 2. `subOmx/src/`에서 `python3 -m venv --system-site-packages monitor/.venv`를 실행하고 `monitor/.venv/bin/python -m pip install -r monitor/requirements.txt -r monitor/requirements-report.txt`로 모니터 의존성을 설치합니다. 실제 카메라와 MP4 녹화에는 OpenCV도 필요합니다.
 3. `bash runtime/run_omx.bash --desktop --mock`으로 격리된 환경에서 웹 화면을 확인합니다. 실물은 `--mock`을 제외하고 실행하며 시작 전 포트 점검과 터미널의 구동 확인을 거칩니다.
-4. 실물 부하를 보려면 공식 `open_manipulator` 소스 루트에서 `hardware/follower-present-load.patch`를 적용하고 해당 패키지의 설치를 갱신합니다. 패치는 Follower 11–13이 XL430-W250인 구성용입니다.
+4. 실물 부하를 보려면 공식 `open_manipulator` 소스 루트에서 `hardware/follower-present-load.patch`를 적용하고 해당 패키지의 설치를 갱신합니다. 부하 패치는 Follower 11–13 XL430-W250용입니다. Follower 14–16 XL330-M288의 전류·전압·온도를 수집하려면 같은 소스 루트에서 `subOmx/src/hardware/follower-present-current.patch`도 적용한 뒤 설치를 갱신합니다.
 
 웹의 **레코딩**은 첫 유의미한 Leader 목표 변화부터 기록하고 **정지** 시 영상·보고서 묶음을 만듭니다. **OMX 전체 종료**는 장치와 웹 리소스가 닫히면 실행 잠금을 해제합니다. 이전 세션의 보고서는 해당 세션의 기록 폴더에 별도로 저장됩니다.
 

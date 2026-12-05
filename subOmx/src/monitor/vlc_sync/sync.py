@@ -33,8 +33,7 @@ def associated_report(video):
     for ancestor in video.parents:
         if ancestor.name == "부하 영상":
             session = video.relative_to(ancestor).parent
-            filename = ancestor.parent / session.parent / (session.name + ".xlsx")
-            return filename if filename.is_file() else None
+            return ancestor.parent / session.parent / (session.name + ".xlsx")
     return None
 
 
@@ -56,7 +55,7 @@ def connect_calc(pipe, attempts=40):
 def workbook(desktop, report):
     url = report.as_uri()
     doc = next((item for item in desktop.Components if unquote(getattr(item, "URL", "")) == unquote(url)), None)
-    if doc is None:
+    if doc is None and report.is_file():
         doc = desktop.loadComponentFromURL(url, "_default", 0, ())
     if doc is None:
         raise RuntimeError("Calc에서 보고서를 열 수 없습니다")
@@ -145,7 +144,7 @@ def follow(program, report, video, lock_path):
     except RuntimeError:
         subprocess.Popen([
             str(program / "soffice"), f"--accept=pipe,name={pipe};urp;StarOffice.ServiceManager",
-            str(report),
+            *([str(report)] if report.is_file() else []),
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         desktop = connect_calc(pipe)
     active = desktop.CurrentComponent
@@ -219,6 +218,12 @@ def main():
     program = office_program()
     if not report or not program:
         return subprocess.call(["/usr/bin/vlc", argument])
+    if not report.is_file():
+        # A report can remain open in Calc after its file was moved or removed.
+        # Avoid starting Calc just to search for a workbook if it is not running.
+        pipe_path = Path("/tmp") / f"OSL_PIPE_{os.getuid()}_omx-calc-sync-{os.getuid()}"
+        if not pipe_path.exists():
+            return subprocess.call(["/usr/bin/vlc", argument])
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/tmp/omx-sync-{os.getuid()}"))
     runtime.mkdir(mode=0o700, exist_ok=True)
     try:

@@ -49,14 +49,45 @@ def check_artifacts(bundle, temp):
         assert events[1]["joint_names"] == ["joint2", "joint1"]
         assert any(event["kind"] == "load" and event["signed_percent"] == {"joint1": -42.5} for event in events)
         assert any(event["kind"] == "joint_state" for event in events)
+        current = next(event for event in events if event["kind"] == "motor_telemetry")
+        assert {sample["joint"]: sample["value"] for sample in current["samples"]
+                if sample["source_interface"] == "Present Current"} == {
+                    "joint4": 500.0, "joint5": -500.0, "gripper_joint_1": 0.0,
+                }
         with ZipFile(BytesIO(archive.read("report.xlsx"))) as workbook:
             assert workbook.testzip() is None
+            assert "모터 요약" in workbook.read("xl/workbook.xml").decode()
+            assert "최대 전류 (mA)" in workbook.read("xl/worksheets/sheet1.xml").decode()
+            replay = workbook.read("xl/worksheets/sheet2.xml").decode()
+            assert "모터 전류 (mA)" in replay and "gripper_joint_1" in replay
+            assert "A52" in replay and "R16" in replay
+            assert "팔 끝 위치 XYZ (mm)" in replay
+            assert "conditionalFormatting" in replay
+            assert "conditionalFormatting" in workbook.read("xl/worksheets/sheet1.xml").decode()
+            assert "모터 부하 크기 (%)" in replay
+            from xml.etree import ElementTree
+            namespace = {"c": "http://schemas.openxmlformats.org/drawingml/2006/chart"}
+            for name in workbook.namelist():
+                if not name.startswith("xl/charts/chart"):
+                    continue
+                xml = workbook.read(name)
+                if "모터 부하 크기".encode() in xml:
+                    chart = ElementTree.fromstring(xml)
+                    values = [float(value.text) for value in chart.findall(".//c:yVal//c:pt/c:v", namespace)]
+                    assert 42.5 in values and min(values) >= 0
+                    assert chart.find(".//c:valAx/c:majorUnit", namespace).attrib["val"] == "10"
+                    break
+            else:
+                raise AssertionError("Missing replay load magnitude chart")
+            assert any("XL330 관절별 전류 크기" in workbook.read(name).decode()
+                       for name in workbook.namelist() if name.startswith("xl/charts/chart"))
             assert b'ObjectType="Scroll"' in workbook.read("xl/drawings/omx-scrollbar.vml")
             assert len([name for name in workbook.namelist() if name.startswith("xl/media/image")]) == 2
             assert b"42.5" in workbook.read("xl/worksheets/sheet1.xml")
             assert b"hand.mp4" in workbook.read("xl/drawings/_rels/drawing2.xml.rels")
             assert b"top.mp4" in workbook.read("xl/drawings/_rels/drawing2.xml.rels")
-            chart = workbook.read("xl/charts/chart1.xml").decode()
+            chart = next(workbook.read(name).decode() for name in workbook.namelist()
+                         if name.startswith("xl/charts/chart") and "최고 부하" in workbook.read(name).decode())
             assert "최고 부하" in chart and "관절별 부하 크기" in chart
         for name in ("hand.mp4", "top.mp4"):
             path = temp / name
@@ -148,9 +179,15 @@ def main():
                 for index in range(8):
                     value = 65111.0 if index == 3 else 125.0
                     load.publish(DynamicJointState(
-                        joint_names=["dxl11"],
-                        interface_values=[InterfaceValue(interface_names=["Present Load"], values=[value])]))
-                    joint.publish(JointState(name=["joint1"], position=[0.03], velocity=[0.02]))
+                        joint_names=["dxl11", "dxl14", "dxl15", "dxl16"],
+                        interface_values=[
+                            InterfaceValue(interface_names=["Present Load"], values=[value]),
+                            InterfaceValue(interface_names=["Present Current"], values=[500.0]),
+                            InterfaceValue(interface_names=["Present Current"], values=[65036.0]),
+                            InterfaceValue(interface_names=["Present Current"], values=[0.0]),
+                        ]))
+                    joint.publish(JointState(name=[f"joint{i}" for i in range(1, 6)],
+                                             position=[0.03, 0.0, 0.0, 0.0, 0.0], velocity=[0.02] * 5))
                     time.sleep(0.15)
 
                 assert json.loads(request("/api/recording/stop", base))["state"] in {"saving", "ready"}

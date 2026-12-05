@@ -1,0 +1,38 @@
+--- a/open_manipulator_description/ros2_control/omx_f.ros2_control.xacro
++++ b/open_manipulator_description/ros2_control/omx_f.ros2_control.xacro
+@@ -136,6 +136,11 @@
+         <command_interface name="Goal Position"/>
+         <state_interface name="Present Position"/>
+         <state_interface name="Present Velocity"/>
++        <xacro:unless value="${use_mock_hardware or use_sim}">
++          <state_interface name="Present Current"/>
++          <state_interface name="Present Input Voltage"/>
++          <state_interface name="Present Temperature"/>
++        </xacro:unless>
+         <param name="Drive Mode">4</param>
+         <param name="Operating Mode">3</param>
+         <param name="Return Delay Time">0</param>
+@@ -153,6 +158,11 @@
+         <command_interface name="Goal Position"/>
+         <state_interface name="Present Position"/>
+         <state_interface name="Present Velocity"/>
++        <xacro:unless value="${use_mock_hardware or use_sim}">
++          <state_interface name="Present Current"/>
++          <state_interface name="Present Input Voltage"/>
++          <state_interface name="Present Temperature"/>
++        </xacro:unless>
+         <param name="Drive Mode">4</param>
+         <param name="Operating Mode">3</param>
+         <param name="Return Delay Time">0</param>
+@@ -170,6 +180,11 @@
+         <command_interface name="Goal Position"/>
+         <state_interface name="Present Position"/>
+         <state_interface name="Present Velocity"/>
++        <xacro:unless value="${use_mock_hardware or use_sim}">
++          <state_interface name="Present Current"/>
++          <state_interface name="Present Input Voltage"/>
++          <state_interface name="Present Temperature"/>
++        </xacro:unless>
+         <param name="Drive Mode">4</param>
+         <param name="Operating Mode">5</param>
+         <param name="Return Delay Time">0</param>

@@ -237,9 +237,14 @@ class SessionRecorder:
         with self.lock:
             self._write("joint_state", received_ns, {"samples": rows})
 
-    def load(self, message, values, received_ns):
+    def load(self, message, values, received_ns, motors=()):
         with self.lock:
             self._write("load", received_ns, {"ros_stamp": stamp(message.header), "signed_percent": values})
+        if motors:
+            self._write("motor_telemetry", received_ns, {
+                "schema_version": 1, "ros_stamp": stamp(message.header),
+                "received_monotonic_ns": received_ns, "samples": motors,
+            })
 
     def frame(self, view, received_ns, jpeg):
         with self.lock:

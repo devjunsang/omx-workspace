@@ -6,8 +6,9 @@ import os
 
 import xlsxwriter
 
-from excel_timeline import REPLAY, Replay, add_scrollbar, finish_replay
+from excel_timeline import REPLAY, Replay, add_scrollbar, finish_replay, shade_current
 from session_recording import VIDEO_NAMES
+from motor_telemetry import MOTORS, primary_interface
 
 JOINTS = ("joint1", "joint2", "joint3")
 VIEW_NAMES = {"front": "핸드", "top": "탑뷰"}
@@ -100,6 +101,20 @@ def export_session(directory, cv, dropped, camera_errors, recording_error):
         temporary.unlink(missing_ok=True)
 
 
+def current_chart(book, current_joints, current_pages):
+    chart = book.add_chart({"type": "scatter", "subtype": "straight"})
+    for column, joint in enumerate(current_joints, 1):
+        for page, last in current_pages.items():
+            chart.add_series({"name": joint, "categories": [page, 1, 0, last, 0],
+                              "values": [page, 1, column, last, column]})
+    chart.show_blanks_as("gap")
+    chart.set_title({"name": "XL330 관절별 전류 크기"})
+    chart.set_x_axis({"name": "경과 (s)"})
+    chart.set_y_axis({"name": "전류 크기 (mA)", "min": 0})
+    chart.set_size({"width": 1020, "height": 560})
+    return chart
+
+
 def _write_report(path, directory, cv, dropped, camera_errors, recording_error):
     with xlsxwriter.Workbook(path, {"constant_memory": True, "strings_to_formulas": False,
                                      "strings_to_urls": False}) as book:
@@ -140,6 +155,21 @@ def _write_report(path, directory, cv, dropped, camera_errors, recording_error):
             "경과 (s)", *(f"{joint} 부호 포함 (%)" for joint in JOINTS),
             *(f"{joint} 크기 (%)" for joint in JOINTS), "ROS 시각 (s)", "ROS 시각 (ns)",
         ), header)
+        motor_summary = book.add_worksheet("모터 요약")
+        motor_summary.set_column("A:H", 22, summary_text)
+        motor_summary.write_row(0, 0, ("ID", "관절", "모델", "측정항목", "단위",
+                                                    "최대 절댓값", "경과 (s)", "유효", "누락·무효"), header)
+        motor_details = DataSheet(book, "모터 원본", (
+            "경과 (s)", "ID", "관절", "모델", "인터페이스", "원본", "값", "단위", "유효성",
+            "ROS 시각 (s)", "ROS 시각 (ns)",
+        ), header)
+        current_joints = tuple(joint for motor_id, joint, _ in MOTORS.values() if motor_id >= 14)
+        currents = DataSheet(book, "전류 데이터", (
+            "경과 (s)", *(f"{joint} 전류 크기 (mA)" for joint in current_joints),
+        ), header)
+        current_pages = {}
+        motor_stats = {}
+        motor_events = 0
         peaks = {}
         load_page_rows = {}
         mode = started = ""
@@ -169,6 +199,26 @@ def _write_report(path, directory, cv, dropped, camera_errors, recording_error):
                             *(channel(point[key], index) for key in ("positions", "velocities", "accelerations", "effort")),
                             *event["ros_stamp"], event["frame_id"],
                         ])
+            elif kind == "motor_telemetry":
+                motor_events += 1
+                current = {}
+                for sample in event["samples"]:
+                    motor_id = sample["motor_id"]
+                    interface = sample["source_interface"]
+                    value = sample["value"] if sample["validity"] == "valid" else None
+                    motor_details.write([
+                        seconds, motor_id, sample["joint"], sample["model"], interface,
+                        sample["raw_value"], value, sample["unit"], sample["validity"], *event["ros_stamp"],
+                    ])
+                    if interface == primary_interface(motor_id) and value is not None:
+                        count, maximum, when = motor_stats.get(motor_id, (0, -1, None))
+                        if abs(value) > maximum:
+                            maximum, when = abs(value), seconds
+                        motor_stats[motor_id] = count + 1, maximum, when
+                        if interface == "Present Current":
+                            current[sample["joint"]] = abs(value)
+                currents.write([seconds, *(current.get(joint) for joint in current_joints)])
+                current_pages[currents.sheet.name] = currents.row - 1
             elif kind == "load":
                 signed = [event["signed_percent"].get(name) for name in JOINTS]
                 sizes = [abs(value) if value is not None else None for value in signed]
@@ -177,6 +227,19 @@ def _write_report(path, directory, cv, dropped, camera_errors, recording_error):
                 for name, magnitude, raw in zip(JOINTS, sizes, signed):
                     if magnitude is not None and (name not in peaks or magnitude > peaks[name][0]):
                         peaks[name] = magnitude, seconds, raw
+
+        for row, (motor_id, joint, model) in enumerate(MOTORS.values(), 1):
+            count, maximum, when = motor_stats.get(motor_id, (0, "N/A", "N/A"))
+            if not motor_events and joint in peaks:
+                maximum, when, _ = peaks[joint]
+            motor_summary.write_row(row, 0, (
+                motor_id, joint, model, primary_interface(motor_id), "%" if motor_id <= 13 else "mA",
+                maximum, when, count if motor_events else "N/A",
+                motor_events - count if motor_events else "N/A",
+            ))
+        if any(motor_stats.get(motor_id) for motor_id in (14, 15, 16)):
+            motor_summary.insert_chart("A11", current_chart(book, current_joints, current_pages))
+            summary.insert_chart("F34", current_chart(book, current_joints, current_pages))
 
         peak_joint = max(peaks, key=lambda joint: peaks[joint][0]) if peaks else None
         peak = peaks.get(peak_joint)
@@ -221,6 +284,12 @@ def _write_report(path, directory, cv, dropped, camera_errors, recording_error):
         summary.write_url("A12", f"internal:'{REPLAY}'!A1", summary_link, "시간 탐색 그래프 열기")
         if recording_error:
             summary.write("A13", f"원본 기록 중단: {recording_error}")
+        summary.write_row("A15", ["관절", "최대 전류 (mA)", "경과 (s)"], summary_header)
+        for row, (motor_id, label) in enumerate(((14, "Joint 4"), (15, "Joint 5"), (16, "그리퍼")), 15):
+            _, maximum, when = motor_stats.get(motor_id, (0, "미기록", None))
+            summary.write_row(row, 0, [label, maximum, when], summary_text)
+            shade_current(book, summary, row, 1, 1)
+        summary.write("A19", "전류 색상: 0~100 mA, 10 mA 간격 (100 mA 이상 진한 보라)", summary_text)
         if peak is not None:
             chart = book.add_chart({"type": "scatter", "subtype": "straight"})
             for index, joint in enumerate(JOINTS):
@@ -241,7 +310,7 @@ def _write_report(path, directory, cv, dropped, camera_errors, recording_error):
             chart.set_title({"name": "관절별 부하 크기", "name_font": {"size": 13}})
             chart.set_legend({"font": {"size": 13}})
             chart.set_x_axis({"name": "경과 시간 (s)", "min": 0, "name_font": {"size": 13}, "num_font": {"size": 13}})
-            chart.set_y_axis({"name": "부하 크기 (%)", "min": 0, "name_font": {"size": 13}, "num_font": {"size": 13}})
+            chart.set_y_axis({"name": "부하 크기 (%)", "min": 0, "max": 100, "major_unit": 10, "num_format": "0", "name_font": {"size": 13}, "num_font": {"size": 13}})
             chart.show_blanks_as("gap")
             chart.set_size({"width": 1020, "height": 560})
             summary.insert_chart("F4", chart)

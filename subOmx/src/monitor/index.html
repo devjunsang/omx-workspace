@@ -259,7 +259,7 @@ for (const [key, label] of Object.entries(labels)) {
   heading.textContent = label;
   const status = document.createElement("p");
   const table = document.createElement("table");
-  table.innerHTML = "<thead><tr><th>관절</th><th>위치 (rad)</th><th>속도 (rad/s)</th><th>부하 크기 (%)</th></tr></thead><tbody></tbody>";
+  table.innerHTML = "<thead><tr><th>관절</th><th>위치 (rad)</th><th>속도 (rad/s)</th><th>부하 크기 (%)</th><th>전류 (mA)</th></tr></thead><tbody></tbody>";
   section.append(heading, status, table);
   sources.append(section);
   panels[key] = {status, body:table.tBodies[0]};
@@ -350,6 +350,9 @@ function render(data) {
   moveit.title = data.moveit.service;
   moveit.className = ready ? "online" : "warning";
   recording.textContent = data.recording_error ? "CSV 기록 오류" : data.recording ? "CSV 기록 중" : "CSV 기록 꺼짐";
+  const current = new Map((data.motor_telemetry ?? [])
+    .filter(sample => sample.source_interface === "Present Current" && sample.validity === "valid")
+    .map(sample => [sample.joint, sample.value]));
   for (const [key, source] of Object.entries(data.sources)) {
     const panel = panels[key];
     if (!panel) continue;
@@ -373,6 +376,8 @@ function render(data) {
         const direction = signedLoad === 0 ? "방향 없음" : signedLoad > 0 ? "양의 방향" : "음의 방향";
         loadCell.title = `모터 보고값 ${signedLoad.toFixed(1)}% · ${direction}`;
       }
+      const amps = key === "follower" ? current.get(sample.joint) : undefined;
+      row.insertCell().textContent = Number.isFinite(amps) ? `${amps} (|${Math.abs(amps)}|)` : "미제공";
     }
   }
   draw();

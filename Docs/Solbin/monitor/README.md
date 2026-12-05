@@ -48,7 +48,7 @@ OMX_DOMAIN=173 ./start_monitor.sh
 
 ## 실시간 모터 부하
 
-웹 표와 최근 30초 그래프에는 `부하 크기 (%)`를 표시합니다. 실물 Follower의 XL430-W250(ID 11–13)이 제공하는 `Present Load`를 기존 `/dynamic_joint_states`에서 구독합니다. 모터가 추정한 부하의 부호는 방향을 나타내며, 표의 값에 마우스를 올리면 부호를 포함한 값을 확인할 수 있습니다. WebSocket의 `follower_load_percent`는 최근에 수신한 유효한 값과 부호를 보존합니다. Leader, Follower의 XL330 관절, 부하 정보가 없는 세션은 `미제공`으로 표시됩니다. 기존 CSV 및 Excel 기록에는 부하 필드가 추가되지 않습니다.
+웹 표와 최근 30초 그래프에는 `부하 크기 (%)`를 표시합니다. 실물 Follower의 XL430-W250(ID 11–13)이 제공하는 `Present Load`를 기존 `/dynamic_joint_states`에서 구독합니다. 모터가 추정한 부하의 부호는 방향을 나타내며, 표의 값에 마우스를 올리면 부호를 포함한 값을 확인할 수 있습니다. WebSocket의 `follower_load_percent`는 최근에 수신한 유효한 값과 부호를 보존합니다. Leader, Follower의 XL330 관절, 부하 정보가 없는 세션은 부하 열에 `미제공`으로 표시됩니다. Follower Joint 4·5와 그리퍼의 XL330 전류는 별도 열에 mA로 표시합니다. 기존 CSV 및 Excel 기록에는 부하 필드가 추가되지 않습니다.
 
 ## Excel 보고서
 
@@ -87,3 +87,11 @@ Ubuntu에서 VLC와 배포판의 `xdg-utils`, 그리고 `/opt/libreoffice*/progr
 `.venv/bin/python check_report.py`로 파일, 수치, 원본 보존을 확인할 수 있습니다. ROS Jazzy 환경에서는 `.venv/bin/python check_mock.py --check-report`로 기록 종료 후 자동 생성까지 검증합니다.
 
 웹에서 핸드 카메라로 표시되는 기존 슬롯의 설정 키와 JPEG 주소는 호환성을 위해 `front`를 사용합니다. 탑뷰는 `top`입니다. 장치 번호가 바뀌어도 다시 연결될 수 있도록 `/dev/v4l/by-id/…-video-index0`를 지정합니다.
+
+### Follower 전류와 팔 끝 위치
+
+조작 레코딩 XLSX는 Joint 4·5와 그리퍼 전류를 별도 표·그래프로 표시합니다.
+전류 색상은 절댓값 0~100 mA를 10 mA 간격으로 표시하며 100 mA 이상에서
+포화됩니다. 기본 CSV 스키마는 그대로 사용합니다. 시간 탐색은 베이스
+`link0` 기준 팔 끝 `end_effector_link`의 XYZ(mm)와 부하 크기(%)를 표시합니다.
+기록에 필요한 값이 없으면 미제공으로 표시합니다.
