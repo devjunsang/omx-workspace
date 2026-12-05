@@ -1,0 +1,207 @@
+# OMX 독립 양팔 Teleoperation
+
+기존 OMX xacro, ros2_control controller 설정과 설치 패키지를 재사용한다.
+기존 단일 팔 launch, Cyclo, ACT 체크포인트, 데이터, LPF 및 백업은 수정하지 않는다.
+Docker 재빌드·재시작·패키지 설치 없이 기존 `open_manipulator` 컨테이너에서 실행한다.
+
+## 확인된 장치 매핑
+
+사용자가 2026-12-05 기존 조합을 L로 승인했다. 실제 양쪽 팔·그리퍼의 독립 추종도 확인했다.
+아래 ttyACM 번호는 조사 당시 값이며 실행은 **고유 Serial ID**를 사용한다.
+
+| 세트 | 역할 | 조사 당시 장치 | OpenRB Serial ID | PING 모터 ID |
+|---|---|---|---|---|
+| L | Leader | ttyACM3 | 8476366E50323952582E3120FF061425 | 1–6 |
+| L | Follower | ttyACM1 | 826540C950323952582E3120FF070C2C | 11–16 |
+| R | Leader | ttyACM2 | AF27855250323952582E3120FF05231D | 1–6 |
+| R | Follower | ttyACM4 | 1A6E643A50323952582E3120FF07262C | 11–16 |
+
+PING 모델 번호: Leader 1–5=1200, 6=1190; Follower 11–13=1060, 14–16=1200.
+전체 24개 모터의 PING 오류는 0이었다. PING은 토크·목표·EEPROM 설정을 변경하지 않는다.
+
+## 통신 분리 방식
+
+| 방식 | 장점 | 비용 / 판단 |
+|---|---|---|
+| 세트별 ROS Domain | 기존 절대 이름도 domain 사이에 분리됨 | 향후 양팔 관측·동기화에 bridge/다중 context 필요; Zenoh 연결 운용도 별도 검토 필요 |
+| 같은 Domain + namespace | 한 ROS 그래프에서 관측 가능, 향후 Cyclo 연결에 유리 | 절대 토픽·TF·controller 이름을 명시적으로 분리해야 함; 이번 구성에서 검증 |
+
+`ROS_DOMAIN_ID=30`, `RMW_IMPLEMENTATION=rmw_zenoh_cpp`를 유지한다.
+기본 Zenoh endpoint는 `tcp/localhost:7447`이다. endpoint가 없으면 이 도구 소유 router만 시작한다.
+시스템 전체 환경 변수나 기존 컨테이너 설정은 변경하지 않는다.
+
+| 항목 | L | R |
+|---|---|---|
+| Leader controller manager | `/omx/left/leader/controller_manager` | `/omx/right/leader/controller_manager` |
+| Follower controller manager | `/omx/left/follower/controller_manager` | `/omx/right/follower/controller_manager` |
+| Teleop 명령 | `/omx/left/leader/joint_trajectory` | `/omx/right/leader/joint_trajectory` |
+| Leader 상태 | `/omx/left/leader/joint_states` | `/omx/right/leader/joint_states` |
+| Follower 상태 | `/omx/left/follower/joint_states` | `/omx/right/follower/joint_states` |
+| collision flag 입력 | `/omx/left/collision_flag` | `/omx/right/collision_flag` |
+
+각 로봇의 TF와 TF static은 해당 로봇 namespace 아래로 분리하며 frame prefix도 구분한다.
+관절 이름은 기존 controller YAML을 재사용하기 위해 그대로 유지한다.
+Follower arm controller의 입력만 같은 세트의 Leader 명령으로 remap한다.
+기존 단일 팔 `/leader/joint_trajectory`, `/joint_states`를 사용하지 않는다.
+
+이 구성은 양팔 충돌 회피 알고리즘을 제공하지 않는다. collision flag 토픽을 분리했지만
+충돌 검출기를 새로 실행하지는 않는다. 물리적 작업 반경을 분리해야 한다.
+
+기존 Leader launch의 자동 `-0.7` 그리퍼 명령과 Follower 초기 자세 실행기를 넣지 않았다.
+그래도 실제 hardware/controller 활성화와 Leader 추종 과정에서 움직일 수 있다.
+
+## 카메라 연결
+
+Innomaker 두 대는 Serial `SN0001`이 중복되고 SNAP U2 두 대는 USB Serial이 없다.
+`/dev/v4l/by-id`를 고유 식별자로 사용하지 않는다. 다음 **USB 물리 포트**를 유지한다.
+
+| 논리 이름 | 모델 | by-path의 USB 부분 | 조사 후 장치 |
+|---|---|---|---|
+| camera1 | Innomaker | `usb-0:1.1:1.0-video-index0` | video2 |
+| camera2 | Innomaker | `usb-0:8.4:1.0-video-index0` | video10 |
+| camera3 | SNAP U2 | `usb-0:8.2:1.0-video-index0` | video6 |
+| camera4 | SNAP U2 | `usb-0:1.4:1.0-video-index0` | video12 |
+
+전체 경로는 `devices.json`에 있다. 재부팅으로 videoN이 바뀌어도 launch 시 by-path를 다시 resolve한다.
+설치된 usb_cam은 중첩 상대 symlink를 잘못 해석하므로, resolve한 videoN을 프로세스에 전달한다.
+포트를 옮기면 설정을 갱신해야 한다. 동일 모델끼리의 물리적 교환은 자동 구분되지 않으므로 케이블에 이름을 표시한다.
+launch는 경로 존재와 카메라 모델도 확인한다.
+
+초기에는 두 SNAP을 같은 USB 2.0 허브에 연결하여 `Not enough bandwidth for altsetting 11`이 발생했다.
+낮은 해상도/YUYV도 해결하지 못했다. 사용자가 SNAP 한 대와 다른 허브의 Innomaker 한 대의 연결 위치를 바꾸어,
+각 허브에 Innomaker 1대 + SNAP 1대로 분산한 후 네 대 동시 스트리밍이 성공했다.
+커널 quirk, USB 드라이버, udev rule은 변경하지 않았다.
+
+기본 프로파일은 네 대 모두 USB MJPEG, 640×480, 요청 30 FPS이며 ROS에는 RGB8을 발행한다.
+각 `/omx/cameras/cameraN/` 아래 `image_raw`, `image_raw/compressed`, `camera_info` 등이 분리된다.
+카메라 캘리브레이션은 이번 범위에서 수행하지 않았다. camera_info 경고는 캘리브레이션 파일 부재에 관한 것이다.
+
+### Cyclo 카메라 설정
+
+**Record** 또는 **Inference**에서 OMX 카메라 영상의 설정 버튼을 누른다.
+카메라마다 지원하는 노출 모드·노출 시간, 화이트 밸런스, 밝기, 대비, 채도를 조절할 수 있다.
+수동 노출과 수동 화이트 밸런스 값은 각각 자동 모드를 꺼야 조절할 수 있다.
+**Apply & Save**로 실제 카메라에 적용한 뒤 저장한다. 장치에서 읽은 값이 일치하면 저장 성공으로 표시한다.
+
+설정은 화면별로 저장하지 않는다. 해당 카메라의 스트림에 반영되므로 두 화면에서 같은 영상을 사용한다.
+프리셋은 OpenManipulator 컨테이너의 영속 마운트인 `/workspace/camera_settings/`에 카메라별로 저장되며,
+이 가이드의 카메라 실행기로 재시작하면 자동 복원된다.
+장치의 고정 USB 경로나 모델이 바뀌면 새 장치에서 값을 다시 선택해 저장한다.
+
+## 실행
+
+호스트 터미널에서 실행한다. Docker 접근 권한이 필요하다. 권한 오류가 있을 때만 `sudo python3`를 사용한다.
+
+```bash
+cd ~/cyclo_intelligence
+python3 tools/omx_dual_teleop/omx.py check
+python3 tools/omx_dual_teleop/omx.py prepare
+python3 tools/omx_dual_teleop/omx.py probe
+```
+
+`prepare`는 새 도구 파일만 컨테이너 `/tmp/omx_dual_teleop/`에 복사한다.
+실행 중인 로봇의 코드·매핑 교체는 거부한다. 로봇 매핑이 동일한 카메라 설정 변경은 허용한다.
+컨테이너 재생성으로 `/tmp` 파일이 없어졌으면 다시 `prepare`한다.
+`probe`는 포트가 비어 있을 때만 PING한다. 실행 중인 포트를 점검하려면 `check`와 `observe`를 사용한다.
+
+실물 시작 전 고정 상태, 두 팔 작업 반경, 사람·물체 제거, 즉시 전원 차단 수단을 확인한다.
+`--armed`는 이 준비를 확인했다는 명시적인 실행 옵션이다. 자동으로 붙이지 않는다.
+
+```bash
+# 왼쪽 / 오른쪽 개별 실행
+python3 tools/omx_dual_teleop/omx.py start left --armed
+python3 tools/omx_dual_teleop/omx.py start right --armed
+
+# 두 세트가 모두 꺼져 있을 때 동시 구성 실행
+python3 tools/omx_dual_teleop/omx.py start both --armed
+
+# 카메라 네 대
+python3 tools/omx_dual_teleop/omx.py start cameras
+
+# 상태 / 로그 / 수신 주파수와 연결 검증
+python3 tools/omx_dual_teleop/omx.py status
+python3 tools/omx_dual_teleop/omx.py logs left
+python3 tools/omx_dual_teleop/omx.py verify --seconds 20
+python3 tools/omx_dual_teleop/omx.py collect
+```
+
+실물 시작마다 해당 두 포트의 점유와 PING 역할을 재확인한다. 두 세트는 순서대로 시작되며,
+실패 시 먼저 시작한 세트를 임의로 종료하지 않는다. `start`의 PID 출력만으로 준비 완료를 판단하지 말고
+controller 활성화 로그와 `verify`를 확인한다.
+
+`verify`는 각 관절/명령 80 Hz 이상, 각 영상 10 FPS 이상, 영상 payload 크기, 명령 구독자 분리를 검사한다.
+이미지/상태 측정은 수신 전용이며 목표 명령이나 서비스 요청을 보내지 않는다.
+실제 움직임과 그리퍼 정상 여부는 사람의 물리적 확인이 별도로 필요하다.
+
+영상은 `rqt_image_view`에서 각 `/omx/cameras/cameraN/image_raw`를 선택하거나
+`collect`로 저장된 `runtime/omx_dual_teleop_state/cameraN.jpg` 샘플을 확인할 수 있다.
+샘플 파일은 마지막 측정 시각을 확인한다. 이전 실패 시험의 샘플이 남아 있을 수 있다.
+
+## 종료 및 복구
+
+Leader 조작을 멈추고 Follower가 안전한 지지 상태인지 확인한 뒤 종료한다.
+controller 종료나 전원 차단 시 팔이 처질 수 있다. 소프트웨어 종료는 비상 정지 장치가 아니다.
+
+```bash
+python3 tools/omx_dual_teleop/omx.py stop left
+python3 tools/omx_dual_teleop/omx.py stop right
+# 또는 두 로봇 세트만 종료
+python3 tools/omx_dual_teleop/omx.py stop both
+python3 tools/omx_dual_teleop/omx.py stop cameras
+```
+
+`stop all`은 도구가 시작한 router까지 종료하므로 공유 router를 쓰는 다른 ROS 노드에 영향이 있을 수 있다.
+일반적으로 위 명령으로 로봇과 카메라만 종료하고 router는 유지한다.
+`session.py`는 PID와 `/proc` 생성 시각을 확인해 이 도구 소유 프로세스 그룹만 SIGINT로 종료한다.
+임의 `pkill`, 기존 학습 종료, 컨테이너 재시작, 자동 토크 OFF 명령은 하지 않는다.
+
+기존 단일 팔 환경으로 돌아가려면 새 양팔 세트를 먼저 종료한 뒤 기존 방식으로 실행한다.
+같은 시리얼 포트를 두 실행 방식이 동시에 열어서는 안 된다. 이번에는 기존 launch의 실물 재실행은 하지 않았다.
+기존 launch와 체크포인트는 수정하지 않았으므로 파일 원복은 필요 없다.
+
+L/R 표기 반전은 두 세트를 종료하고 `devices.json`의 `pairs.left`와 `pairs.right` 전체를 교환한 후
+`prepare`하여 반영한다. ttyACM 번호만 바꾸지 않는다.
+
+## Cyclo에서 양팔 보기와 학습용 데이터 수집
+
+1. 위 실행 절차로 양팔과 카메라를 시작하고 `verify`에서 각 ROS 토픽이 수신되는지 확인한다.
+2. Cyclo 웹 화면을 새로고침한다. **Home → Robot Type Selection → `omx_dual` → Set Robot Type**을 선택한다.
+3. **Record**에서 아래쪽 **L Follower**, **R Follower**의 3D 모델과 **Live** 상태를 확인한다.
+   각 모델은 해당 Follower의 관절 상태를 표시한다. 카메라 4대는 위쪽 2×2에서 확인한다.
+4. **Topic Monitor**에서 10개 항목이 수신되는지 확인한다. **Task Num**, **Task Name**, **Task Instruction**을 입력해 동기화한 후 **Record Start**로 데모를 녹화한다. 데모가 끝나면 녹화를 저장한다.
+5. **Data Tools**에서 해당 MCAP 녹화 폴더를 열어 **LeRobot v3.0**으로 변환한다.
+   두 Innomaker의 프레임 속도가 30 FPS보다 낮게 측정될 수 있으므로 이번 검증과 같은 **15 FPS**부터 사용한다.
+
+`omx_f`는 기존 단일 팔 프로필이다. `omx_dual`은 두 Follower가 같은 OMX F URDF를 재사용하면서
+상태·명령을 좌우 ROS namespace로 구분하는 녹화 프로필이다. 양쪽 Follower 상태와 Leader 명령은
+학습용 상태·행동 벡터로 변환되고, Leader 관절 상태도 MCAP에 참고용으로 저장된다.
+변환 결과는 **L 6개 + R 6개**의 12차원 상태와 12차원 행동, 카메라 4대다.
+열 이름은 `left.joint1`부터 `left.gripper_joint_1`, 이어서 같은 순서의 `right.*`다.
+이 데이터로 양팔 ACT를 새로 학습할 때 같은 12차원 구조와 카메라 입력을 사용한다.
+프로필에는 실물 추론용 명령 발행 토픽을 정의하지 않는다.
+
+## 비구동 검증
+
+실물 세트를 모두 종료한 상태에서만 같은 namespace의 mock 세트를 시작할 수 있다.
+
+```bash
+python3 tools/omx_dual_teleop/omx.py start mock-both
+python3 tools/omx_dual_teleop/omx.py observe --seconds 15
+python3 tools/omx_dual_teleop/omx.py stop mock-both
+python3 -B tools/omx_dual_teleop/test_safety.py
+```
+
+## 문제 진단
+
+- `PORT_BUSY`: `check`의 포트 점유와 기존 s6/UI 서비스 상태를 확인한다. 다른 프로세스를 임의로 종료하지 않는다.
+- `PING role/health verification failed`: 모터 전원·케이블·ID 구성을 확인한다. 역할을 추측해 실행하지 않는다.
+- `Not enough bandwidth`: SNAP 두 대를 같은 허브에 두지 않는다. 현재 검증된 포트 배치를 복구한다.
+- 카메라 경로/모델 오류: `ls -l /dev/v4l/by-path`, `lsusb -t`, `v4l2-ctl --list-devices`로 배치를 확인한다.
+- 실제 FPS가 요청 30보다 낮음: 조명·자동 노출·USB·수신 처리 부하를 구분한다. FPS 저하를 곧바로 전송 손실로 해석하지 않는다.
+- 영상 손실 판단: `verify` JSON의 count, fps, max_gap_s, bad_frames와 드라이버 로그를 함께 본다.
+  이번 observer는 USB 패킷 손실이나 모든 센서 프레임 누락을 정확히 계수하지는 않는다.
+- ROS 수신 없음: domain/RMW, `localhost:7447`, router 로그를 확인한다. 기존 통신 환경을 임의 교체하지 않는다.
+- 컨테이너 내부 상세 로그: `/tmp/omx_dual_teleop_state/*.log`, 측정 JSON과 샘플 이미지도 같은 디렉터리에 있다.
+
+로그·샘플·검증 결과는 `runtime/` 아래에 보존되며 Git에서 제외한다.
+이미지·데이터셋·체크포인트를 이 도구 디렉터리에 복사하지 않는다.
