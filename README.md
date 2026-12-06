@@ -73,8 +73,6 @@ python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py prepare   # 
 
 컨테이너를 새로 만든 뒤에도 위 명령을 다시 실행합니다. 다른 OpenRB 보드를 쓰면 `omx_dual_teleop/devices.json`의 시리얼 ID를 바꾼 뒤 `prepare`합니다.
 
-**PC가 바뀌면 카메라 번호를 지정합니다.** 카메라는 꽂은 USB 포트로 구분되어 PC마다 다릅니다. Home 패널의 **Camera assignment (this PC)** → Detect cameras → 미리보기를 보고 camera1–4 선택 → Save. 녹화할 때와 추론할 때 번호가 같아야 합니다([자세히](mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/README.md#카메라-번호-지정-pc를-바꿨거나-카메라-케이블을-옮겼을-때)).
-
 **실행**
 
 ```bash
@@ -90,6 +88,14 @@ cyclo_intelligence
 ```
 
 http://localhost:7080 → **Home → Robot Type Selection에서 `omx_dual` → Set Robot Type** → 아래 **OMX Dual Control** 패널의 버튼을 사용합니다.
+
+**카메라 번호 지정** (새 PC에서 처음 한 번, 카메라 케이블을 옮겼을 때)
+
+1. 패널에서 카메라를 끈 상태(**Cameras off**)로 **Camera assignment (this PC)** → **Detect cameras**
+2. 우리 카메라(Innomaker, SNAP U2)만 미리보기와 함께 나옵니다. 사진을 보고 각각 camera1–4를 고릅니다(쓰지 않는 카메라는 **Not used**).
+3. **Save assignment** → 이 PC에만 저장됩니다(`devices.local.json`, git에 올라가지 않음).
+
+녹화할 때와 추론할 때 같은 번호가 같은 카메라여야 합니다. 같은 모델끼리 바꿔 꽂으면 자동으로 알 수 없으니 미리보기로 확인하세요([자세히](mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/README.md#카메라-번호-지정-pc를-바꿨거나-카메라-케이블을-옮겼을-때)).
 
 - 컨테이너 오류가 나면 `docker start open_manipulator cyclo_intelligence`를 먼저 실행합니다.
 - ACT 학습·추론에는 `docker start lerobot_server`도 필요합니다(`docker ps`에서 `(healthy)` 확인).
