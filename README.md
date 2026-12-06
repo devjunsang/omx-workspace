@@ -62,6 +62,19 @@ scripts/stop_mainomx.sh --all           # 컨테이너까지 종료
 
 양팔(L/R) 텔레옵과 추론을 Cyclo 웹 UI의 Home 탭 버튼으로 켜고 끕니다.
 
+**처음 한 번 / `git pull` 받은 뒤** (저장소 루트에서)
+
+```bash
+mainOmx/scripts/cyclo_sync.sh        # omx_dual 로봇 설정 등록
+mainOmx/scripts/cyclo_ui.sh deploy   # 패널이 들어간 UI 빌드·복사 (도커 이미지에는 원래 UI만 있음)
+docker restart cyclo_intelligence    # 새 웹 API 적용
+python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py prepare   # 양팔 도구를 컨테이너에 복사
+```
+
+컨테이너를 새로 만든 뒤에도 위 명령을 다시 실행합니다. 다른 OpenRB 보드를 쓰면 `omx_dual_teleop/devices.json`의 시리얼 ID를 바꾼 뒤 `prepare`합니다.
+
+**실행**
+
 ```bash
 # 터미널 1 (먼저)
 docker exec -it open_manipulator bash
