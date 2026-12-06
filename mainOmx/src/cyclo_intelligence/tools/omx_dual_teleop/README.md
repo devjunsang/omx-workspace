@@ -286,8 +286,11 @@ docker exec -it cyclo_intelligence bash
 cyclo_intelligence   # = ros2 launch orchestrator cyclo_intelligence_bringup.launch.py
 ```
 
-**3. (추론할 때만) LeRobot 워커.** 꺼져 있으면 `docker start lerobot_server`, 컨테이너가 없으면
-`mainOmx/scripts/cyclo.sh start-lerobot`(최초 빌드는 오래 걸림). Cyclo UI의 ON 버튼으로 켜도 된다.
+**3. (학습·추론할 때) LeRobot 워커 `lerobot_server`.** ACT **학습**(Training 탭)과 학습된 모델로 돌리는 **추론**
+(Inference 탭의 3D Sim Deploy, Real Robot Deploy) 모두 이 컨테이너에서 실행된다. 텔레옵·데이터 녹화만 할 때는 필요 없다.
+자동 시작되지 않으므로(restart=no) router를 켠 뒤 `docker start lerobot_server`로 켜고, `docker ps`에서 `(healthy)`가
+될 때까지 기다린다. healthy는 컨테이너 안 `engine-process` 서비스가 준비됐다는 뜻이며, 컨테이너가 `Up`이어도 `(health: starting)`이면 아직 사용할 수 없다.
+컨테이너가 없으면 `mainOmx/scripts/cyclo.sh start-lerobot`(최초 빌드는 오래 걸림). Cyclo UI의 ON 버튼으로 켜도 된다.
 
 **4. 기기 연결 후 웹 UI.** 팔 4대 전원·USB와 카메라를 연결한다. 필요하면 `python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py check`로
 장치 경로·포트 점유를 확인한다(읽기 전용). http://localhost:7080 → 로봇 타입 `omx_dual` → Home 패널 사용.
