@@ -43,7 +43,8 @@ camera1–camera4는 녹화할 때와 추론할 때 **같은 시점의 카메라
 카메라에는 고유 번호가 없어서(Innomaker 두 대는 Serial 중복, SNAP U2는 없음) **꽂은 USB 포트**로 구분하며, 이 포트는 PC마다 다르다.
 
 1. 패널의 **Cameras off** 상태에서 **Camera assignment (this PC)** → **Detect cameras**를 누른다.
-2. 연결된 카메라마다 미리보기 사진, 모델, USB 포트가 나온다. 사진을 보고 각 카메라에 camera1–camera4를 고른다.
+2. 우리 제품(Innomaker, SNAP U2)만 미리보기 사진, 모델, USB 포트와 함께 나온다. 노트북 웹캠 등 다른 카메라는 "Ignored"로 표시만 되고 고를 수 없다.
+   사진을 보고 각 카메라에 camera1–camera4를 고른다. 쓰지 않을 카메라는 **Not used**로 둔다.
 3. **Save assignment**를 누른다. 이 PC 전용 파일 `devices.local.json`(git에 올라가지 않음)에 저장되고 바로 적용된다.
 
 - 기준 시점은 기존 데이터의 번호를 따른다: camera1·camera2 = Innomaker, camera3·camera4 = SNAP U2.
@@ -91,10 +92,10 @@ docker ps        # lerobot_server가 (healthy)가 될 때까지 기다린다. (h
 | 항목 | 결과 |
 |---|---|
 | 백엔드 단위 테스트 `docker/supervisor_api/test_omx_dual.py` (cyclo_intelligence 컨테이너 안) | 17 passed |
-| `tools/omx_dual_teleop/test_safety.py` | 19 passed |
+| `tools/omx_dual_teleop/test_safety.py` | 21 passed |
 | UI 단위 테스트 `OmxDualControlPanel.test.js`, `OmxDualCameraAssignment.test.js` | 8 passed |
 | 터미널 두 개로 실행 후 Home 패널 표시, `omx_dual` 선택 | 사용자 확인 |
-| 카메라 감지·미리보기 API (노트북 내장 카메라 1대로 확인) | 동작 확인 |
+| 카메라 감지 API: 노트북 웹캠이 Ignored로 빠지고 미리보기·지정이 거부됨 | 동작 확인 |
 | **실물 팔·카메라를 연결한 상태에서 패널 버튼 동작** | **NOT RUN — 검증 필요** |
 | **실제 카메라 4대로 번호 지정·저장 후 Cameras on** | **NOT RUN — 검증 필요** |
 
@@ -162,7 +163,7 @@ Innomaker 두 대는 Serial `SN0001`이 중복되고 SNAP U2 두 대는 USB Seri
 | camera4 | SNAP U2 | `usb-0:1.4:1.0-video-index0` | video12 |
 
 위 표는 개발 PC 기준이며 전체 경로는 `devices.json`(공용 기본값)에 있다. 다른 PC는 Home 패널의
-**Camera assignment**로 `devices.local.json`(PC별, git 제외)에 저장한다. 이 파일은 카메라 항목만 덮어쓸 수 있고
+**Camera assignment**로 `devices.local.json`(PC별, git 제외)에 저장한다. 감지 대상은 `devices.json`의 `camera_models`에 있는 제품뿐이다(새 제품을 쓰려면 여기에 추가). 이 파일은 카메라 항목만 덮어쓸 수 있고
 로봇 Serial·L/R 매핑은 바꿀 수 없다. `prepare`는 두 파일을 합쳐 컨테이너에 복사한다.
 터미널로 지정하려면 `omx.py cameras`로 감지 결과를 보고 `omx.py assign-cameras --mapping '{"camera1": "/dev/v4l/by-path/...", ...}'`를 실행한다.
 재부팅으로 videoN이 바뀌어도 launch 시 by-path를 다시 resolve한다.

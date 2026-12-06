@@ -103,8 +103,12 @@ export default function OmxDualCameraAssignment({ camerasRunning, disabled }) {
             <>
               <p className="text-gray-600">
                 Using the {report.source === 'local' ? 'saved assignment for this PC' : 'shared default from devices.json'}.
-                {' '}{report.detected.length} camera(s) connected.
+                {' '}{report.detected.length} supported camera(s) connected
+                {report.supported_models?.length > 0 && ` (${report.supported_models.join(', ')})`}.
               </p>
+              {report.ignored?.length > 0 && (
+                <p className="text-gray-500">Ignored (not a supported model): {report.ignored.join(', ')}</p>
+              )}
               {report.missing.length > 0 && (
                 <p className="text-red-700">
                   No camera on the port of: {report.missing.join(', ')}. Assign the connected cameras below.

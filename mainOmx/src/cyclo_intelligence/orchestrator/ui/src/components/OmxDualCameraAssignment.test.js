@@ -5,6 +5,8 @@ import OmxDualCameraAssignment, { assignmentProblem } from './OmxDualCameraAssig
 const port = (p) => `/dev/v4l/by-path/pci-0000:00:14.0-usb-0:${p}:1.0-video-index0`;
 const report = (assigned = [null, null, null, null]) => ({
   detected: [1, 2, 3, 4].map((p, i) => ({ path: port(p), model: 'Innomaker', port: String(p), assigned_as: assigned[i] })),
+  ignored: ['HD Webcam: HD Webcam'],
+  supported_models: ['Innomaker', 'SNAP U2'],
   assignment: {},
   missing: [],
   source: 'shared',
@@ -34,6 +36,8 @@ test('save posts camera number -> USB port only after all four are assigned', as
 
   const save = screen.getByRole('button', { name: 'Save assignment' });
   expect(save).toBeDisabled();
+  expect(screen.getByText(/Ignored \(not a supported model\): HD Webcam/)).toBeInTheDocument();
+  expect(screen.getAllByRole('combobox')).toHaveLength(4);
   ['camera3', 'camera1', 'camera4', 'camera2'].forEach((name, i) => {
     fireEvent.change(screen.getByLabelText(`Camera number for USB port ${i + 1}`), { target: { value: name } });
   });

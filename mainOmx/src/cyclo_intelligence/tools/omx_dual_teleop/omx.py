@@ -60,20 +60,51 @@ def detect_script(*args):
     return result.stdout
 
 
+def supported_models():
+    """Camera products this rig uses, from the shared devices.json (e.g. Innomaker, SNAP U2)."""
+    shared = json.loads((ROOT / 'devices.json').read_text())
+    return sorted(set(shared['camera_models'].values()))
+
+
+def supported_cameras():
+    """Connected cameras of a supported model, and the other cameras (e.g. a laptop webcam).
+
+    A supported camera's model becomes the shared product name, which the
+    camera launcher checks against `v4l2-ctl --info` like devices.json.
+    """
+    models = supported_models()
+    supported, ignored = [], []
+    for camera in json.loads(detect_script('list')):
+        product = next((m for m in models if m in camera['model']), None)
+        if product:
+            supported.append({**camera, 'model': product, 'card': camera['model']})
+        else:
+            ignored.append(camera)
+    return supported, ignored
+
+
 def camera_report():
-    """Detected cameras plus the camera number each one is assigned to."""
+    """Supported cameras plus the camera number each one is assigned to."""
     cfg = load_config()
-    detected = json.loads(detect_script('list'))
+    detected, ignored = supported_cameras()
     by_path = {path: name for name, path in cfg['cameras'].items()}
     for camera in detected:
         camera['assigned_as'] = by_path.get(camera['path'])
     present = {camera['path'] for camera in detected}
     return {
         'detected': detected,
+        'ignored': [camera['model'] for camera in ignored],
+        'supported_models': supported_models(),
         'assignment': cfg['cameras'],
         'missing': [name for name, path in cfg['cameras'].items() if path not in present],
         'source': 'local' if LOCAL_CONFIG.exists() else 'shared',
     }
+
+
+def camera_snapshot(path):
+    if path not in {camera['path'] for camera in supported_cameras()[0]}:
+        raise SystemExit('Not a connected camera of a supported model')
+    return detect_script('snapshot', path)
 
 
 def assign_cameras(mapping):
@@ -86,10 +117,11 @@ def assign_cameras(mapping):
     state = inside('python3', f'{TARGET}/session.py', 'status', 'cameras', capture=True).stdout
     if '"alive": true' in state:
         raise SystemExit('Turn cameras off before changing the camera assignment')
-    models = {camera['path']: camera['model'] for camera in json.loads(detect_script('list'))}
+    models = {camera['path']: camera['model'] for camera in supported_cameras()[0]}
     unknown = [name for name, path in mapping.items() if path not in models]
     if unknown:
-        raise SystemExit('Not connected now: ' + ', '.join(unknown))
+        raise SystemExit('Not a connected camera of a supported model ('
+                         + ', '.join(supported_models()) + '): ' + ', '.join(unknown))
     LOCAL_CONFIG.write_text(json.dumps({
         'note': 'Per-PC camera assignment written by the Cyclo Home panel; not committed.',
         'cameras': {name: mapping[name] for name in CAMERA_NAMES},
@@ -232,7 +264,7 @@ def main():
     if args.action == 'cameras': print(json.dumps(camera_report())); return
     if args.action == 'camera-snapshot':
         if not args.path: raise SystemExit('--path is required')
-        sys.stdout.write(detect_script('snapshot', args.path)); return
+        sys.stdout.write(camera_snapshot(args.path)); return
     if args.action == 'assign-cameras':
         if not args.mapping: raise SystemExit('--mapping is required')
         assign_cameras(json.loads(args.mapping)); print('camera assignment saved'); return

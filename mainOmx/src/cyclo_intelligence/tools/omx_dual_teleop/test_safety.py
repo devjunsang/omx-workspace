@@ -116,7 +116,8 @@ class SafetyTests(unittest.TestCase):
 
 PORT = '/dev/v4l/by-path/pci-0000:00:14.0-usb-0:{}:1.0-video-index0'
 DETECTED = json.dumps([{'path': PORT.format(p), 'model': m}
-                       for p, m in (('1', 'Innomaker'), ('2', 'Innomaker'), ('3', 'SNAP U2'), ('4', 'SNAP U2'))])
+                       for p, m in (('1', 'Innomaker-U20CAM'), ('2', 'Innomaker-U20CAM'), ('3', 'SNAP U2: SNAP U2'),
+                                    ('4', 'SNAP U2: SNAP U2'), ('6', 'HD Webcam: HD Webcam'))])
 
 
 class CameraAssignmentTests(unittest.TestCase):
@@ -188,6 +189,24 @@ class CameraAssignmentTests(unittest.TestCase):
         self.assertEqual(report['source'], 'local')
         self.assertEqual(report['missing'], ['camera4'])
         self.assertEqual(report['detected'][0]['assigned_as'], 'camera1')
+
+    def test_unsupported_camera_is_ignored_and_cannot_be_assigned(self):
+        report = omx.camera_report()
+        self.assertEqual(len(report['detected']), 4)
+        self.assertEqual(report['ignored'], ['HD Webcam: HD Webcam'])
+        mapping = self.mapping()
+        mapping['camera4'] = PORT.format('6')
+        with self.assertRaisesRegex(SystemExit, 'supported model'):
+            omx.assign_cameras(mapping)
+        with self.assertRaisesRegex(SystemExit, 'supported model'):
+            omx.camera_snapshot(PORT.format('6'))
+        self.assertFalse(self.local.exists())
+
+    def test_saved_model_is_the_shared_product_name(self):
+        omx.assign_cameras(self.mapping())
+        models = json.loads(self.local.read_text())['camera_models']
+        self.assertEqual(models, {'camera1': 'Innomaker', 'camera2': 'Innomaker',
+                                  'camera3': 'SNAP U2', 'camera4': 'SNAP U2'})
 
 
 if __name__ == '__main__':
