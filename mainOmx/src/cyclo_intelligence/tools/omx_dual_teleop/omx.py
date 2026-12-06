@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -29,6 +30,35 @@ def arm_side(unit):
 
 def roles_for(unit):
     return ['follower'] if unit.endswith('-follower') else ['leader', 'follower']
+
+
+# Lists PIDs holding any given device open, read from /proc inside the robot container.
+PORT_SCAN = (
+    "import os,sys\n"
+    "want={os.path.realpath(p) for p in sys.argv[1:]}\n"
+    "for pid in filter(str.isdigit, os.listdir('/proc')):\n"
+    "    try: fds=os.listdir(f'/proc/{pid}/fd')\n"
+    "    except OSError: continue\n"
+    "    for fd in fds:\n"
+    "        try: target=os.readlink(f'/proc/{pid}/fd/{fd}')\n"
+    "        except OSError: continue\n"
+    "        if target in want: print(pid, target)\n"
+)
+
+
+def port_owners(ports):
+    """Describe processes holding the serial ports open; empty when free.
+
+    On the host, fuser sees every process. Inside a container (the Cyclo web
+    control path) fuser is absent and /proc is per-container, so scan the robot
+    container where every launch opens these ports. Host processes outside
+    containers are then not visible.
+    """
+    if shutil.which('fuser'):
+        busy = subprocess.run(['fuser', *ports], capture_output=True)
+        return busy.stdout.decode().strip() if busy.returncode == 0 else ''
+    scan = inside('python3', '-c', PORT_SCAN, *ports, capture=True)
+    return scan.stdout.strip()
 
 
 def run(*args, **kwargs):
@@ -167,11 +197,10 @@ def main():
             for u in units:
                 if u not in HARDWARE_UNITS: continue
                 wanted = {role: cfg['pairs'][arm_side(u)][role] for role in roles_for(u)}
-                # Check host-wide owners; container /proc cannot see every host process.
                 ports = [f'/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_{s}-if00' for s in wanted.values()]
                 if not all(os.path.exists(p) for p in ports): raise SystemExit('Missing serial device')
-                busy = subprocess.run(['fuser', *ports], capture_output=True)
-                if busy.returncode == 0: raise SystemExit('Serial ports busy: ' + busy.stdout.decode())
+                owners = port_owners(ports)
+                if owners: raise SystemExit('Serial ports busy: ' + owners)
                 serial_args = [arg for s in wanted.values() for arg in ('--serial', s)]
                 probe = inside('python3', '-B', f'{TARGET}/probe_serial.py', *serial_args, capture=True)
                 found = json.loads(probe.stdout)

@@ -67,6 +67,32 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual(stopped[-1], 'router')
         self.assertEqual(sorted(stopped), sorted(omx.UNITS))
 
+    def test_port_scan_reports_open_holder(self):
+        import os, subprocess, tempfile
+        with tempfile.NamedTemporaryFile() as held:
+            out = subprocess.run([sys.executable, '-c', omx.PORT_SCAN, held.name],
+                                 capture_output=True, text=True, check=True).stdout
+            self.assertIn(str(os.getpid()), out.split())
+        free = subprocess.run([sys.executable, '-c', omx.PORT_SCAN, '/nonexistent/port'],
+                              capture_output=True, text=True, check=True).stdout
+        self.assertEqual(free.strip(), '')
+
+    def test_port_owners_scans_robot_container_without_fuser(self):
+        with patch.object(omx.shutil, 'which', return_value=None), \
+             patch.object(omx, 'inside') as inside:
+            inside.return_value.stdout = '42 /dev/ttyACM1\n'
+            self.assertEqual(omx.port_owners(['/dev/x']), '42 /dev/ttyACM1')
+            self.assertEqual(inside.call_args.args[:2], ('python3', '-c'))
+
+    def test_port_owners_uses_fuser_on_host(self):
+        busy = type('R', (), {'returncode': 0, 'stdout': b' 7'})()
+        with patch.object(omx.shutil, 'which', return_value='/usr/bin/fuser'), \
+             patch.object(omx.subprocess, 'run', return_value=busy) as run, \
+             patch.object(omx, 'inside') as inside:
+            self.assertEqual(omx.port_owners(['/dev/x']), '7')
+            self.assertEqual(run.call_args.args[0][0], 'fuser')
+            inside.assert_not_called()
+
     def test_cross_subscription_rejected(self):
         report = good_report()
         report['topics']['/omx/left/leader/joint_trajectory']['subscribers'].append(

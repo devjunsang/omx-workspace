@@ -235,6 +235,88 @@ Cyclo에서 **Inference → Real Robot Deploy**를 선택하고 Start한다. 정
 > Follower 컨트롤러로 직접 전달된다. 저장 자세(Saved Pose)는 양팔 관절 이름이 겹쳐 지원하지 않는다(UNVERIFIED).
 > `verify`/`observe`는 Leader 토픽을 전제로 하므로 Follower 전용 모드에서는 Leader 항목이 실패로 표시된다.
 
+## Cyclo Home 탭에서 버튼으로 제어
+
+`omx_dual`을 선택하면 **Home** 탭에 **OMX Dual Control** 패널이 나타난다. 버튼은 위 터미널 명령과
+같은 `omx.py`를 Cyclo 컨테이너에서 실행하므로 PING 검사, 같은 쪽 팔 세션 겹침 거부 등 안전 검사가 그대로 적용된다.
+`prepare`는 버튼에 없다. 도구 코드를 바꿨으면 터미널에서 먼저 `prepare`한다.
+
+### 검증 상태 (2026-12-06)
+
+| 항목 | 결과 |
+|---|---|
+| 백엔드 단위 테스트 `docker/supervisor_api/test_omx_dual.py` (cyclo_intelligence 컨테이너 안) | 12 passed |
+| `tools/omx_dual_teleop/test_safety.py` | 12 passed |
+| UI 단위 테스트 `OmxDualControlPanel.test.js` | 5 passed |
+| UI 배포 후 Home 탭에 패널 표시, 로봇 목록에서 `omx_dual` 선택 | 사용자 확인 |
+| **실물 팔·카메라를 연결한 상태에서 패널 버튼 동작** | **NOT RUN — 검증 필요** |
+
+실물 시험 전까지 패널의 하드웨어 시작·종료 경로는 UNVERIFIED다. 첫 시험은 텔레옵을 한 팔씩, Follower를 지지하고
+전원 차단 수단을 준비한 상태에서 수행하고 결과를 이 표에 기록한다. 확인할 항목: 팔별 Connect/Disconnect,
+Start/Stop Follower only, Cameras on/off, Start demonstration, Start inference(teleop 자동 종료 포함), Stop all,
+포트 점유·PING 실패 시 오류 표시.
+
+### 패널 사용 전 준비 (재부팅 후 매번)
+
+로봇 목록이 비어 있거나 패널이 보이지 않으면 아래 순서를 확인한다. 1–2단계는 모터를 움직이지 않는다.
+명령은 저장소 루트(`omx-workspace/`)에서 실행한다.
+
+**0. Docker 컨테이너 확인.** 보통 재부팅 후 자동으로 켜진다(`open_manipulator`: restart=always,
+`cyclo_intelligence`: restart=unless-stopped). `docker ps`에 둘이 없으면 시작한다.
+
+```bash
+docker ps --format '{{.Names}} {{.Status}}'        # open_manipulator, cyclo_intelligence 확인
+docker start open_manipulator cyclo_intelligence   # 컨테이너가 있는데 꺼져 있을 때
+# 컨테이너 자체가 없을 때 (새 PC 또는 삭제 후). open_manipulator는 sudo(udev 규칙) 입력을 요구한다
+mainOmx/scripts/open_manipulator.sh start
+mainOmx/scripts/cyclo.sh start
+```
+
+**1. 터미널 1 — Zenoh router.** 반드시 Cyclo보다 먼저 켠다. 창을 닫거나 Ctrl+C하면 꺼진다.
+
+```bash
+docker exec -it open_manipulator bash
+zenohd            # = ros2 run rmw_zenoh_cpp rmw_zenohd
+```
+
+**2. 터미널 2 — Cyclo Intelligence.** router가 뜬 뒤 실행한다. 순서가 바뀌면 노드가 router에 연결되지 않아 로봇 목록이 비므로 Ctrl+C 후 다시 실행한다.
+
+```bash
+docker exec -it cyclo_intelligence bash
+cyclo_intelligence   # = ros2 launch orchestrator cyclo_intelligence_bringup.launch.py
+```
+
+**3. (추론할 때만) LeRobot 워커.** 꺼져 있으면 `docker start lerobot_server`, 컨테이너가 없으면
+`mainOmx/scripts/cyclo.sh start-lerobot`(최초 빌드는 오래 걸림). Cyclo UI의 ON 버튼으로 켜도 된다.
+
+**4. 기기 연결 후 웹 UI.** 팔 4대 전원·USB와 카메라를 연결한다. 필요하면 `python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py check`로
+장치 경로·포트 점유를 확인한다(읽기 전용). http://localhost:7080 → 로봇 타입 `omx_dual` → Home 패널 사용.
+
+- 패널의 `Stop all`은 팔·카메라만 끈다. 터미널 1·2의 router와 Cyclo는 계속 실행되므로 다시 패널에서 시작하면 된다.
+- 같은 것을 두 번 띄우지 않는다. Cyclo를 두 번 실행하면 `Policy Runtime is already running` 오류가 나고,
+  router가 이미 있으면 `zenohd`가 7447 포트를 잡지 못한다. 터미널 대신 백그라운드로 실행 중이었다면 먼저 끈다:
+  `docker exec cyclo_intelligence /command/s6-rc -d change cyclo_intelligence`, `python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py stop router`.
+- 별칭 `zenohd`, `cyclo_intelligence`는 각 Docker 이미지의 `.bashrc`에 들어 있어 같은 이미지를 쓰는 조원 PC에서 동일하게 동작한다.
+  컨테이너 이름이 다르면(직접 compose 수정 등) `docker exec` 대상만 바꾼다. 다른 PC에서의 동작은 UNVERIFIED.
+
+| 버튼 | 동작 |
+|---|---|
+| Start demonstration (teleop) | 카메라(꺼져 있으면) → `left`, `right` teleop 시작. 추론용 Follower가 실행 중이면 거부 |
+| Start inference (followers only) | teleop이 실행 중이면 종료한 뒤 카메라(꺼져 있으면) → `left-follower`, `right-follower` 시작 |
+| Stop all | 실행 중인 팔 유닛 → 카메라 순서로 종료. 공유 Zenoh router는 유지 |
+| Connect / Disconnect Leader | 해당 쪽 teleop(`left`/`right`) 시작·종료 |
+| Start Follower only / Stop Follower | 해당 쪽 Follower 전용 유닛 시작·종료 |
+| Cameras on / off | 카메라 4대 시작·종료 |
+
+- 실물 팔을 시작하는 버튼은 매번 확인 대화상자의 안전 항목(작업 반경 비움, 팔 고정, 물리적 정지 수단)을 모두 체크해야
+  실행된다. 터미널의 `--armed`와 같은 의미다.
+- 팔을 끄는 버튼과 teleop을 자동 종료하는 추론 시작은 "Follower를 지지했다" 항목도 확인해야 한다.
+- 한 번에 하나의 작업만 실행된다. 중간에 실패하면 이미 실행된 단계와 실패 메시지를 표시하고, 이미 시작한 유닛은 임의로 끄지 않는다.
+- 추론이 실행 중이면 패널에 경고가 표시된다. Inference 탭에서 먼저 추론을 정지한다.
+- 이 버튼은 프로세스 시작·종료이며 비상 정지 장치가 아니다.
+- 컨테이너 안에는 `fuser`가 없어서, 웹 경로의 포트 점유 검사는 `open_manipulator` 컨테이너의 프로세스만 확인한다.
+  호스트에서 직접 포트를 연 프로세스는 보이지 않는다.
+
 ## 비구동 검증
 
 실물 세트를 모두 종료한 상태에서만 같은 namespace의 mock 세트를 시작할 수 있다.

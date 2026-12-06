@@ -110,6 +110,8 @@ navigation_missions_router = _navigation_missions_module.router
 _bt_support_module = _load_sibling_module("bt_support", "bt_support.py")
 _bt_trees_module = _load_sibling_module("bt_trees", "bt_trees.py")
 bt_trees_router = _bt_trees_module.router
+_omx_dual_module = _load_sibling_module("omx_dual", "omx_dual.py")
+omx_dual_router = _omx_dual_module.router
 
 
 logger = logging.getLogger("supervisor_api")
@@ -1360,6 +1362,7 @@ _include_router_with_eager_routes(app, navigation_router)
 _include_router_with_eager_routes(app, navigation_spots_router)
 _include_router_with_eager_routes(app, navigation_missions_router)
 _include_router_with_eager_routes(app, bt_trees_router)
+_include_router_with_eager_routes(app, omx_dual_router)
 
 
 class CameraSettingsRequest(BaseModel):
