@@ -73,6 +73,8 @@ python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py prepare   # 
 
 컨테이너를 새로 만든 뒤에도 위 명령을 다시 실행합니다. 다른 OpenRB 보드를 쓰면 `omx_dual_teleop/devices.json`의 시리얼 ID를 바꾼 뒤 `prepare`합니다.
 
+**PC가 바뀌면 카메라 번호를 지정합니다.** 카메라는 꽂은 USB 포트로 구분되어 PC마다 다릅니다. Home 패널의 **Camera assignment (this PC)** → Detect cameras → 미리보기를 보고 camera1–4 선택 → Save. 녹화할 때와 추론할 때 번호가 같아야 합니다([자세히](mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/README.md#카메라-번호-지정-pc를-바꿨거나-카메라-케이블을-옮겼을-때)).
+
 **실행**
 
 ```bash

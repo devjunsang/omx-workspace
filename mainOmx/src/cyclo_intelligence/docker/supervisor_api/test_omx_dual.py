@@ -1,5 +1,6 @@
 """OMX Dual web control: no hardware, Docker or tool process is touched."""
 import importlib.util
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -136,3 +137,53 @@ def test_tool_failure_surfaces_last_line(monkeypatch):
     with pytest.raises(HTTPException) as err:
         omx_dual._tool("start", "left", armed=True)
     assert "Serial ports busy" in err.value.detail
+
+
+CAM = "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:{}:1.0-video-index0"
+
+
+def _assignment():
+    return {f"camera{i}": CAM.format(i) for i in range(1, 5)}
+
+
+def test_snapshot_rejects_non_camera_path(rig, monkeypatch):
+    monkeypatch.setattr(omx_dual, "_run_tool", lambda *a: pytest.fail("tool must not run"))
+    with pytest.raises(HTTPException) as err:
+        omx_dual.camera_snapshot("/etc/passwd")
+    assert err.value.status_code == 400
+
+
+def test_snapshot_and_assignment_refused_while_cameras_run(rig, monkeypatch):
+    monkeypatch.setattr(omx_dual, "_run_tool", lambda *a: pytest.fail("tool must not run"))
+    rig.alive["cameras"] = True
+    with pytest.raises(HTTPException) as err:
+        omx_dual.camera_snapshot(CAM.format(1))
+    assert err.value.status_code == 409
+    with pytest.raises(HTTPException) as err:
+        omx_dual.save_camera_assignment(omx_dual.CameraAssignmentRequest(cameras=_assignment()))
+    assert err.value.status_code == 409
+
+
+def test_snapshot_returns_jpeg(rig, monkeypatch):
+    monkeypatch.setattr(omx_dual, "_run_tool", lambda args, label: "/9j/4A==")
+    response = omx_dual.camera_snapshot(CAM.format(1))
+    assert response.media_type == "image/jpeg"
+    assert response.body.startswith(b"\xff\xd8")
+
+
+def test_assignment_needs_all_four_numbers(rig, monkeypatch):
+    monkeypatch.setattr(omx_dual, "_run_tool", lambda *a: pytest.fail("tool must not run"))
+    partial = _assignment()
+    del partial["camera4"]
+    with pytest.raises(HTTPException) as err:
+        omx_dual.save_camera_assignment(omx_dual.CameraAssignmentRequest(cameras=partial))
+    assert err.value.status_code == 400
+
+
+def test_assignment_passes_mapping_to_tool(rig, monkeypatch):
+    seen = []
+    monkeypatch.setattr(omx_dual, "_run_tool", lambda args, label: seen.append(args) or "")
+    result = omx_dual.save_camera_assignment(omx_dual.CameraAssignmentRequest(cameras=_assignment()))
+    assert seen[0][:2] == ["assign-cameras", "--mapping"]
+    assert json.loads(seen[0][2]) == _assignment()
+    assert result["steps"][0]["step"] == "save camera assignment"

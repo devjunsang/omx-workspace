@@ -1,6 +1,8 @@
 """Offline regression checks: no Docker access and no command publication."""
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -110,6 +112,82 @@ class SafetyTests(unittest.TestCase):
     def test_ping_crc_known_protocol_example(self):
         # DYNAMIXEL Protocol 2 ID=1 PING example ends in CRC 19 4e.
         self.assertEqual(crc(bytes.fromhex('ff ff fd 00 01 03 00 01')), 0x4e19)
+
+
+PORT = '/dev/v4l/by-path/pci-0000:00:14.0-usb-0:{}:1.0-video-index0'
+DETECTED = json.dumps([{'path': PORT.format(p), 'model': m}
+                       for p, m in (('1', 'Innomaker'), ('2', 'Innomaker'), ('3', 'SNAP U2'), ('4', 'SNAP U2'))])
+
+
+class CameraAssignmentTests(unittest.TestCase):
+    """Per-PC camera mapping: no Docker, no camera, no robot."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.local = Path(self.tmp.name) / 'devices.local.json'
+        self.patches = [patch.object(omx, 'LOCAL_CONFIG', self.local),
+                        patch.object(omx, 'detect_script', return_value=DETECTED),
+                        patch.object(omx, 'stage')]
+        for p in self.patches: p.start()
+        self.inside = patch.object(omx, 'inside').start()
+        self.inside.return_value.stdout = '{"alive": false}'
+
+    def tearDown(self):
+        patch.stopall()
+        self.tmp.cleanup()
+
+    def mapping(self, order=(1, 2, 3, 4)):
+        return {f'camera{i + 1}': PORT.format(p) for i, p in enumerate(order)}
+
+    def test_without_local_file_shared_config_is_unchanged(self):
+        self.assertEqual(omx.config_bytes(), (ROOT / 'devices.json').read_bytes())
+
+    def test_local_file_overrides_cameras_but_keeps_robot_pairs(self):
+        shared = json.loads((ROOT / 'devices.json').read_text())
+        omx.assign_cameras(self.mapping((3, 1, 4, 2)))
+        merged = omx.load_config()
+        self.assertEqual(merged['pairs'], shared['pairs'])
+        self.assertEqual(merged['cameras']['camera1'], PORT.format(3))
+        self.assertEqual(merged['camera_models']['camera1'], 'SNAP U2')
+        self.assertEqual(merged['camera_profiles'], shared['camera_profiles'])
+        omx.stage.assert_called_once()
+
+    def test_local_file_cannot_change_robot_pairs(self):
+        self.local.write_text(json.dumps({'pairs': {}}))
+        with self.assertRaisesRegex(SystemExit, 'only set camera keys'):
+            omx.load_config()
+
+    def test_assignment_rejects_duplicates_and_missing_numbers(self):
+        dup = self.mapping()
+        dup['camera2'] = dup['camera1']
+        with self.assertRaisesRegex(SystemExit, 'different camera'):
+            omx.assign_cameras(dup)
+        partial = self.mapping()
+        del partial['camera4']
+        with self.assertRaisesRegex(SystemExit, 'exactly camera1'):
+            omx.assign_cameras(partial)
+        self.assertFalse(self.local.exists())
+
+    def test_assignment_refused_while_cameras_run(self):
+        self.inside.return_value.stdout = '{"alive": true}'
+        with self.assertRaisesRegex(SystemExit, 'Turn cameras off'):
+            omx.assign_cameras(self.mapping())
+        self.assertFalse(self.local.exists())
+
+    def test_assignment_rejects_unplugged_camera(self):
+        mapping = self.mapping()
+        mapping['camera4'] = PORT.format('9')
+        with self.assertRaisesRegex(SystemExit, 'camera4'):
+            omx.assign_cameras(mapping)
+        self.assertFalse(self.local.exists())
+
+    def test_report_marks_assigned_and_missing_cameras(self):
+        omx.assign_cameras(self.mapping())
+        with patch.object(omx, 'detect_script', return_value=DETECTED.replace('usb-0:4:', 'usb-0:7:')):
+            report = omx.camera_report()
+        self.assertEqual(report['source'], 'local')
+        self.assertEqual(report['missing'], ['camera4'])
+        self.assertEqual(report['detected'][0]['assigned_as'], 'camera1')
 
 
 if __name__ == '__main__':

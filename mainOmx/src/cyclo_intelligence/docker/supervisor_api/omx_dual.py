@@ -10,16 +10,18 @@ Starting or stopping these units is not an emergency stop.
 """
 from __future__ import annotations
 
+import base64
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import threading
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/omx-dual", tags=["omx-dual"])
@@ -35,13 +37,21 @@ FOLLOWER_UNITS = ("left-follower", "right-follower")
 ARM_UNITS = TELEOP_UNITS + FOLLOWER_UNITS
 UNITS = ARM_UNITS + ("cameras",)
 TOOL_TIMEOUT_S = 120
+CAMERA_NAMES = ("camera1", "camera2", "camera3", "camera4")
+CAMERA_PATH = re.compile(r"/dev/v4l/by-path/pci-[0-9a-f:.]+-usb-\d+:[0-9.]+:[0-9.]+-video-index0")
 
 _operation = threading.Lock()
+_snapshot = threading.Lock()
 
 
 class StartRequest(BaseModel):
     # Operator confirmed: arms supported, workspace clear, stop means ready.
     armed: bool = False
+
+
+class CameraAssignmentRequest(BaseModel):
+    # camera1..camera4 -> /dev/v4l/by-path/...-video-index0
+    cameras: dict[str, str]
 
 
 class SequenceRequest(BaseModel):
@@ -92,21 +102,24 @@ def _status() -> dict:
             "busy": _operation.locked()}
 
 
-def _tool(action: str, unit: str, armed: bool = False) -> dict:
-    command = ["python3", "-B", str(TOOL), action, unit]
-    if armed:
-        command.append("--armed")
+def _run_tool(args: list, label: str) -> str:
     try:
-        result = subprocess.run(command, capture_output=True, text=True,
-                                timeout=TOOL_TIMEOUT_S)
+        result = subprocess.run(["python3", "-B", str(TOOL), *args], capture_output=True,
+                                text=True, timeout=TOOL_TIMEOUT_S)
     except subprocess.TimeoutExpired as exc:
-        raise HTTPException(504, f"{action} {unit} timed out") from exc
+        raise HTTPException(504, f"{label} timed out") from exc
     except OSError as exc:
         raise HTTPException(503, f"OMX Dual tool unavailable: {exc}") from exc
-    output = (result.stdout + result.stderr).strip()
     if result.returncode:
+        output = (result.stdout + result.stderr).strip()
         lines = [line for line in output.splitlines() if line.strip()]
-        raise HTTPException(400, f"{action} {unit} failed: {lines[-1] if lines else 'no output'}")
+        raise HTTPException(400, f"{label} failed: {lines[-1] if lines else 'no output'}")
+    return result.stdout
+
+
+def _tool(action: str, unit: str, armed: bool = False) -> dict:
+    args = [action, unit] + (["--armed"] if armed else [])
+    output = _run_tool(args, f"{action} {unit}").strip()
     return {"step": f"{action} {unit}", "output": output[-2000:]}
 
 
@@ -192,3 +205,50 @@ def _run_sequence(name: str, request: SequenceRequest, steps: list) -> None:
 @router.post("/sequences/{name}")
 def run_sequence(name: Literal["teleop", "inference", "stop-all"], request: SequenceRequest):
     return _exclusive(lambda steps: _run_sequence(name, request, steps))
+
+
+# -- Camera assignment ---------------------------------------------------------
+# camera1..camera4 must mean the same view when recording and at inference.
+# The cameras have no unique serial, so each PC maps numbers to USB ports in
+# devices.local.json (git-ignored); omx.py validates and stages it.
+
+def _require_cameras_off(action: str) -> None:
+    if _unit_alive("cameras"):
+        raise HTTPException(409, f"Turn cameras off before {action}")
+
+
+@router.get("/cameras")
+def get_cameras():
+    report = json.loads(_run_tool(["cameras"], "camera detection"))
+    report["cameras_running"] = _unit_alive("cameras")
+    return report
+
+
+@router.get("/cameras/snapshot")
+def camera_snapshot(path: str):
+    if not CAMERA_PATH.fullmatch(path):
+        raise HTTPException(400, "Not a camera USB port path")
+    _require_cameras_off("previewing")
+    # One camera at a time: opening several USB cameras at once can exceed bandwidth.
+    with _snapshot:
+        encoded = _run_tool(["camera-snapshot", "--path", path], "camera preview")
+    try:
+        image = base64.b64decode(encoded, validate=True)
+    except ValueError as exc:
+        raise HTTPException(502, "Camera preview was not an image") from exc
+    return Response(content=image, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.post("/cameras/assignment")
+def save_camera_assignment(request: CameraAssignmentRequest):
+    if sorted(request.cameras) != list(CAMERA_NAMES):
+        raise HTTPException(400, "Assign exactly camera1, camera2, camera3 and camera4")
+    if any(not CAMERA_PATH.fullmatch(p) for p in request.cameras.values()):
+        raise HTTPException(400, "Not a camera USB port path")
+
+    def work(steps):
+        _require_cameras_off("changing the camera assignment")
+        _run_tool(["assign-cameras", "--mapping", json.dumps(request.cameras)], "camera assignment")
+        steps.append({"step": "save camera assignment", "output": ""})
+
+    return _exclusive(work)

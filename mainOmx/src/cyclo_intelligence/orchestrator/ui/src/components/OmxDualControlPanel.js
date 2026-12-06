@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import clsx from 'clsx';
 import { InferencePhase } from '../constants/taskPhases';
+import OmxDualCameraAssignment from './OmxDualCameraAssignment';
 
 // Process control for OMX Dual (tools/omx_dual_teleop/omx.py via /api/omx-dual).
 // Each hardware start asks the operator to confirm the same physical safety
@@ -225,6 +226,8 @@ export default function OmxDualControlPanel() {
           </div>
         </div>
       </div>
+
+      <OmxDualCameraAssignment camerasRunning={Boolean(units.cameras)} disabled={busy || !status} />
 
       {busy && <p className="mt-3 text-sm text-gray-600">Running... this can take up to a minute.</p>}
       {result && !busy && (

@@ -37,6 +37,21 @@ cyclo_intelligence
 버튼은 상태에 따라 켜기/끄기로 바뀐다. 팔을 켜거나 끌 때는 안전 확인 창이 뜬다.
 끝낼 때는 **Stop all**을 누른 뒤 터미널 2, 터미널 1 순서로 Ctrl+C 한다.
 
+### 카메라 번호 지정 (PC를 바꿨거나 카메라 케이블을 옮겼을 때)
+
+camera1–camera4는 녹화할 때와 추론할 때 **같은 시점의 카메라**여야 한다. 번호가 바뀌면 학습한 모델이 엉뚱한 영상을 받는다.
+카메라에는 고유 번호가 없어서(Innomaker 두 대는 Serial 중복, SNAP U2는 없음) **꽂은 USB 포트**로 구분하며, 이 포트는 PC마다 다르다.
+
+1. 패널의 **Cameras off** 상태에서 **Camera assignment (this PC)** → **Detect cameras**를 누른다.
+2. 연결된 카메라마다 미리보기 사진, 모델, USB 포트가 나온다. 사진을 보고 각 카메라에 camera1–camera4를 고른다.
+3. **Save assignment**를 누른다. 이 PC 전용 파일 `devices.local.json`(git에 올라가지 않음)에 저장되고 바로 적용된다.
+
+- 기준 시점은 기존 데이터의 번호를 따른다: camera1·camera2 = Innomaker, camera3·camera4 = SNAP U2.
+  각 카메라가 무엇을 보는지(위치)는 녹화 데이터의 영상과 비교해 맞춘다.
+- 저장 후에는 같은 USB 포트에 같은 카메라를 꽂아 두면 된다. 케이블을 옮기면 다시 지정한다.
+- **같은 모델 두 대를 서로 바꿔 꽂으면 자동으로 알 수 없다.** 녹화·추론 전에 미리보기로 확인하고, 케이블에 번호를 붙여 둔다.
+- 저장한 지정을 없애고 공용 기본값(`devices.json`)으로 돌아가려면 `devices.local.json`을 지우고 `omx.py prepare`를 실행한다.
+
 ### 안 될 때
 
 - **`docker exec`가 `No such container` 또는 `is not running` 오류를 낸다** → 컨테이너를 켠다.
@@ -75,11 +90,13 @@ docker ps        # lerobot_server가 (healthy)가 될 때까지 기다린다. (h
 
 | 항목 | 결과 |
 |---|---|
-| 백엔드 단위 테스트 `docker/supervisor_api/test_omx_dual.py` (cyclo_intelligence 컨테이너 안) | 12 passed |
-| `tools/omx_dual_teleop/test_safety.py` | 12 passed |
-| UI 단위 테스트 `OmxDualControlPanel.test.js` | 5 passed |
+| 백엔드 단위 테스트 `docker/supervisor_api/test_omx_dual.py` (cyclo_intelligence 컨테이너 안) | 17 passed |
+| `tools/omx_dual_teleop/test_safety.py` | 19 passed |
+| UI 단위 테스트 `OmxDualControlPanel.test.js`, `OmxDualCameraAssignment.test.js` | 8 passed |
 | 터미널 두 개로 실행 후 Home 패널 표시, `omx_dual` 선택 | 사용자 확인 |
+| 카메라 감지·미리보기 API (노트북 내장 카메라 1대로 확인) | 동작 확인 |
 | **실물 팔·카메라를 연결한 상태에서 패널 버튼 동작** | **NOT RUN — 검증 필요** |
+| **실제 카메라 4대로 번호 지정·저장 후 Cameras on** | **NOT RUN — 검증 필요** |
 
 실물 시험 전까지 패널의 하드웨어 시작·종료는 UNVERIFIED다. 첫 시험은 텔레옵을 한 팔씩, Follower를 받치고
 전원 차단 수단을 준비한 상태에서 하고 결과를 이 표에 기록한다. 확인 항목: 팔별 Connect/Disconnect,
@@ -144,7 +161,11 @@ Innomaker 두 대는 Serial `SN0001`이 중복되고 SNAP U2 두 대는 USB Seri
 | camera3 | SNAP U2 | `usb-0:8.2:1.0-video-index0` | video6 |
 | camera4 | SNAP U2 | `usb-0:1.4:1.0-video-index0` | video12 |
 
-전체 경로는 `devices.json`에 있다. 재부팅으로 videoN이 바뀌어도 launch 시 by-path를 다시 resolve한다.
+위 표는 개발 PC 기준이며 전체 경로는 `devices.json`(공용 기본값)에 있다. 다른 PC는 Home 패널의
+**Camera assignment**로 `devices.local.json`(PC별, git 제외)에 저장한다. 이 파일은 카메라 항목만 덮어쓸 수 있고
+로봇 Serial·L/R 매핑은 바꿀 수 없다. `prepare`는 두 파일을 합쳐 컨테이너에 복사한다.
+터미널로 지정하려면 `omx.py cameras`로 감지 결과를 보고 `omx.py assign-cameras --mapping '{"camera1": "/dev/v4l/by-path/...", ...}'`를 실행한다.
+재부팅으로 videoN이 바뀌어도 launch 시 by-path를 다시 resolve한다.
 설치된 usb_cam은 중첩 상대 symlink를 잘못 해석하므로, resolve한 videoN을 프로세스에 전달한다.
 포트를 옮기면 설정을 갱신해야 한다. 동일 모델끼리의 물리적 교환은 자동 구분되지 않으므로 케이블에 이름을 표시한다.
 launch는 경로 존재와 카메라 모델도 확인한다.

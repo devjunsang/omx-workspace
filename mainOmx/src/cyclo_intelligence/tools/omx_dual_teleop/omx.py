@@ -22,6 +22,81 @@ ARM_UNITS = [u for u in UNITS if u not in ('cameras', 'router')]
 HARDWARE_UNITS = [u for u in ARM_UNITS if not u.startswith('mock-')]
 SOURCE = ('source /opt/ros/jazzy/setup.bash; source /root/ros2_ws/install/setup.bash; '
           'export ROS_DOMAIN_ID=30 RMW_IMPLEMENTATION=rmw_zenoh_cpp PYTHONDONTWRITEBYTECODE=1; ')
+# Per-PC camera assignment (git-ignored). It may only override camera keys:
+# the robot serial pairs and L/R confirmation stay shared in devices.json.
+LOCAL_CONFIG = ROOT / 'devices.local.json'
+CAMERA_KEYS = ('cameras', 'camera_models', 'camera_profiles')
+CAMERA_NAMES = [f'camera{i}' for i in range(1, 5)]
+
+
+def load_config():
+    """devices.json with the per-PC camera overrides from devices.local.json."""
+    cfg = json.loads((ROOT / 'devices.json').read_text())
+    if LOCAL_CONFIG.exists():
+        override = json.loads(LOCAL_CONFIG.read_text())
+        extra = sorted(set(override) - set(CAMERA_KEYS) - {'note'})
+        if extra:
+            raise SystemExit(f'devices.local.json may only set camera keys, not: {extra}')
+        for key in CAMERA_KEYS:
+            if key in override:
+                cfg[key] = {**cfg.get(key, {}), **override[key]}
+    return cfg
+
+
+def config_bytes():
+    if not LOCAL_CONFIG.exists():  # unchanged shared file, byte for byte
+        return (ROOT / 'devices.json').read_bytes()
+    return (json.dumps(load_config(), indent=2) + '\n').encode()
+
+
+def detect_script(*args):
+    """Run camera_detect.py inside the robot container without staging it."""
+    result = subprocess.run(['docker', 'exec', '-i', CONTAINER, 'python3', '-', *args],
+                            input=(ROOT / 'camera_detect.py').read_text(),
+                            text=True, capture_output=True, timeout=60)
+    if result.returncode:
+        lines = [line for line in result.stderr.splitlines() if line.strip()]
+        raise SystemExit(lines[-1] if lines else 'camera detection failed')
+    return result.stdout
+
+
+def camera_report():
+    """Detected cameras plus the camera number each one is assigned to."""
+    cfg = load_config()
+    detected = json.loads(detect_script('list'))
+    by_path = {path: name for name, path in cfg['cameras'].items()}
+    for camera in detected:
+        camera['assigned_as'] = by_path.get(camera['path'])
+    present = {camera['path'] for camera in detected}
+    return {
+        'detected': detected,
+        'assignment': cfg['cameras'],
+        'missing': [name for name, path in cfg['cameras'].items() if path not in present],
+        'source': 'local' if LOCAL_CONFIG.exists() else 'shared',
+    }
+
+
+def assign_cameras(mapping):
+    """Save camera1..camera4 -> USB port for this PC, then stage it."""
+    if sorted(mapping) != CAMERA_NAMES:
+        raise SystemExit('Assign exactly camera1, camera2, camera3 and camera4')
+    paths = list(mapping.values())
+    if len(set(paths)) != len(paths):
+        raise SystemExit('Each camera number needs a different camera')
+    state = inside('python3', f'{TARGET}/session.py', 'status', 'cameras', capture=True).stdout
+    if '"alive": true' in state:
+        raise SystemExit('Turn cameras off before changing the camera assignment')
+    models = {camera['path']: camera['model'] for camera in json.loads(detect_script('list'))}
+    unknown = [name for name, path in mapping.items() if path not in models]
+    if unknown:
+        raise SystemExit('Not connected now: ' + ', '.join(unknown))
+    LOCAL_CONFIG.write_text(json.dumps({
+        'note': 'Per-PC camera assignment written by the Cyclo Home panel; not committed.',
+        'cameras': {name: mapping[name] for name in CAMERA_NAMES},
+        'camera_models': {name: models[mapping[name]] for name in CAMERA_NAMES},
+    }, indent=2) + '\n')
+    LOCAL_CONFIG.chmod(0o666)  # written as root by the web path; keep it editable on the host
+    stage()
 
 
 def arm_side(unit):
@@ -77,7 +152,9 @@ def stage():
                  'probe_serial.py', 'observe.py', 'camera_settings.py']:
         old = subprocess.run(['docker', 'exec', CONTAINER, 'sha256sum', f'{TARGET}/{name}'],
                              text=True, capture_output=True)
-        digest = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+        # devices.json is staged with this PC's camera overrides merged in.
+        content = config_bytes() if name == 'devices.json' else (ROOT / name).read_bytes()
+        digest = hashlib.sha256(content).hexdigest()
         if old.returncode == 0 and old.stdout.split()[0] == digest:
             continue
         if name in ('devices.json', 'dual.launch.py', 'session.py'):
@@ -86,14 +163,14 @@ def stage():
                 old_cfg = subprocess.run(['docker', 'exec', CONTAINER, 'cat', f'{TARGET}/{name}'], text=True, capture_output=True)
                 if old_cfg.returncode == 0:
                     previous = json.loads(old_cfg.stdout)
-                    current = json.loads((ROOT / name).read_text())
+                    current = json.loads(content)
                     camera_only = all(previous.get(k) == current.get(k) for k in ('pairs', 'mapping_confirmed'))
             for unit in ARM_UNITS:
                 state = subprocess.run(['docker', 'exec', CONTAINER, 'python3', f'{TARGET}/session.py', 'status', unit],
                                        text=True, capture_output=True)
                 if '"alive": true' in state.stdout and not camera_only:
                     raise SystemExit(f'Stop {unit} before replacing {name}')
-        run('docker', 'cp', str(ROOT / name), f'{CONTAINER}:{TARGET}/{name}', stdout=subprocess.DEVNULL)
+        run('docker', 'exec', '-i', CONTAINER, 'sh', '-c', f'cat > {TARGET}/{name}', input=content)
 
 
 def session(action, unit):
@@ -125,7 +202,7 @@ def ensure_router():
 
 
 def device_check():
-    cfg = json.loads((ROOT / 'devices.json').read_text())
+    cfg = load_config()
     ports = []
     for side, pair in cfg['pairs'].items():
         for role, serial in pair.items():
@@ -142,17 +219,27 @@ def device_check():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['check', 'prepare', 'probe', 'start', 'stop', 'status', 'logs', 'observe', 'verify', 'collect'])
+    parser.add_argument('action', choices=['check', 'prepare', 'probe', 'start', 'stop', 'status', 'logs', 'observe', 'verify', 'collect',
+                                           'cameras', 'camera-snapshot', 'assign-cameras'])
     parser.add_argument('unit', nargs='?',
                         choices=UNITS + ['both', 'mock-both', 'followers', 'mock-followers', 'all'])
     parser.add_argument('--armed', action='store_true', help='Physical safety preparation confirmed for this hardware start')
     parser.add_argument('--seconds', type=float, default=15)
+    parser.add_argument('--path', help='camera-snapshot: /dev/v4l/by-path/... capture node')
+    parser.add_argument('--mapping', help='assign-cameras: JSON {"camera1": "/dev/v4l/by-path/...", ...}')
     args = parser.parse_args()
     if args.action == 'check': device_check(); return
+    if args.action == 'cameras': print(json.dumps(camera_report())); return
+    if args.action == 'camera-snapshot':
+        if not args.path: raise SystemExit('--path is required')
+        sys.stdout.write(detect_script('snapshot', args.path)); return
+    if args.action == 'assign-cameras':
+        if not args.mapping: raise SystemExit('--mapping is required')
+        assign_cameras(json.loads(args.mapping)); print('camera assignment saved'); return
     if args.action == 'prepare': stage(); return
     if args.action == 'probe':
         stage()
-        cfg = json.loads((ROOT / 'devices.json').read_text())
+        cfg = load_config()
         paths = [f'/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_{s}-if00' for pair in cfg['pairs'].values() for s in pair.values()]
         busy = subprocess.run(['fuser', *paths], capture_output=True)
         if busy.returncode == 0:
@@ -192,7 +279,7 @@ def main():
             if '"alive": true' in state: raise SystemExit(f'{unit} already running')
         if any(u in HARDWARE_UNITS for u in units):
             if not args.armed: raise SystemExit('Hardware start requires --armed after physical safety preparation')
-            cfg = json.loads((ROOT / 'devices.json').read_text())
+            cfg = load_config()
             if not cfg['mapping_confirmed']: raise SystemExit('L/R mapping is unconfirmed')
             for u in units:
                 if u not in HARDWARE_UNITS: continue
