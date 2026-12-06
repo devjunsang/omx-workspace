@@ -58,6 +58,30 @@ scripts/stop_mainomx.sh --all           # 컨테이너까지 종료
 - LeRobot 워커는 healthy이고 GPU를 인식합니다(PyTorch 2.11.0+cu128). 실제 학습·추론은 **NOT RUN**, 추론 명령이 로봇까지 전달되는지 **UNVERIFIED**.
 - 추가 의존성: NVIDIA Container Toolkit 1.20.2 (Apache-2.0).
 
+## OMX Dual (양팔) — Cyclo 웹 버튼으로 실행
+
+양팔(L/R) 텔레옵과 추론을 Cyclo 웹 UI의 Home 탭 버튼으로 켜고 끕니다.
+
+```bash
+# 터미널 1 (먼저)
+docker exec -it open_manipulator bash
+zenohd
+```
+
+```bash
+# 터미널 2
+docker exec -it cyclo_intelligence bash
+cyclo_intelligence
+```
+
+http://localhost:7080 → **Home → Robot Type Selection에서 `omx_dual` → Set Robot Type** → 아래 **OMX Dual Control** 패널의 버튼을 사용합니다.
+
+- 컨테이너 오류가 나면 `docker start open_manipulator cyclo_intelligence`를 먼저 실행합니다.
+- ACT 학습·추론에는 `docker start lerobot_server`도 필요합니다(`docker ps`에서 `(healthy)` 확인).
+- 실물 팔을 연결한 상태의 패널 동작은 **NOT RUN — 검증 필요**입니다.
+
+버튼 설명, 문제 해결, 터미널 명령으로 제어하는 방법은 [OMX Dual 가이드](mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/README.md)를 참고하세요.
+
 ## subOmx 시작 (teleop·카메라)
 
 ```bash
