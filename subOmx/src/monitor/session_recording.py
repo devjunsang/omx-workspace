@@ -165,7 +165,7 @@ class SessionRecorder:
         with self.lock:
             return self._snapshot()
 
-    def arm(self):
+    def arm(self, *, immediate=False):
         with self.lock:
             if self.state in {"armed", "recording", "saving"}:
                 return self._snapshot()
@@ -175,6 +175,12 @@ class SessionRecorder:
             self.state = "armed"
             self.directory = self.error = None
             self.saved_report = self.saved_videos = None
+            if immediate:
+                try:
+                    self._start(now)
+                except OSError as error:
+                    self.error = str(error)
+                    self.state = "error"
             return self._snapshot()
 
     def command(self, msg, source="follower"):

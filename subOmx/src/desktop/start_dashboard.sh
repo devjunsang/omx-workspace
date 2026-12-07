@@ -8,7 +8,7 @@ if (( $# > 1 )); then
     printf '%s\n' 'Expected only the session log directory.' >&2
     exit 2
 fi
-if [[ "${ROS_DOMAIN_ID:-}" != 173 && "${ROS_DOMAIN_ID:-}" != 176 ]]; then
+if [[ "${ROS_DOMAIN_ID:-}" != 173 && "${ROS_DOMAIN_ID:-}" != 176 && "${ROS_DOMAIN_ID:-}" != 177 ]]; then
     printf '%s\n' 'Expected the existing OMX desktop ROS domain.' >&2
     exit 2
 fi
@@ -16,7 +16,7 @@ preferred_port="${OMX_DASHBOARD_PORT:-8766}"
 port_file="$desktop_logs/dashboard-port"
 report_library="${OMX_REPORT_LIBRARY:-$(dirname -- "$directory")/보고서}"
 isaac_args=()
-if [[ -n "${OMX_ISAAC_LAUNCHER:-}" ]]; then
+if [[ -n "${OMX_ISAAC_LAUNCHER:-}" && -z "${OMX_SINGLE_ROLE:-}" ]]; then
     isaac_args=(--isaac-launcher "$OMX_ISAAC_LAUNCHER" --isaac-logs "$desktop_logs")
 fi
 export OMX_MONITOR_DESKTOP=1
