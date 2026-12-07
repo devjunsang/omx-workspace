@@ -18,8 +18,12 @@ def good_report():
     for side in ('left', 'right'):
         for suffix in ('leader/joint_states', 'follower/joint_states', 'leader/joint_trajectory'):
             topics[f'/omx/{side}/{suffix}'] = {'fps': 100, 'publishers': [{}]}
+        follower = f'/omx/{side}/follower'
         topics[f'/omx/{side}/leader/joint_trajectory']['subscribers'] = [
-            {'name': 'arm_controller', 'namespace': f'/omx/{side}/follower'}]
+            {'name': 'gripper_guard', 'namespace': follower}]
+        topics[f'{follower}/guarded_joint_trajectory'] = {
+            'fps': 100, 'publishers': [{'name': 'gripper_guard', 'namespace': follower}],
+            'subscribers': [{'name': 'arm_controller', 'namespace': follower}]}
     for i in range(1, 5):
         topics[f'/omx/cameras/camera{i}/image_raw'] = {
             'fps': 30, 'bad_frames': 0,
@@ -99,6 +103,18 @@ class SafetyTests(unittest.TestCase):
         report = good_report()
         report['topics']['/omx/left/leader/joint_trajectory']['subscribers'].append(
             {'name': 'arm_controller', 'namespace': '/omx/right/follower'})
+        self.assertTrue(validate(report))
+
+    def test_leader_bypassing_gripper_guard_rejected(self):
+        report = good_report()
+        report['topics']['/omx/left/leader/joint_trajectory']['subscribers'] = [
+            {'name': 'arm_controller', 'namespace': '/omx/left/follower'}]
+        self.assertTrue(validate(report))
+
+    def test_second_publisher_on_guarded_topic_rejected(self):
+        report = good_report()
+        report['topics']['/omx/right/follower/guarded_joint_trajectory']['publishers'].append(
+            {'name': 'policy', 'namespace': '/'})
         self.assertTrue(validate(report))
 
     def test_missing_fourth_camera_rejected(self):

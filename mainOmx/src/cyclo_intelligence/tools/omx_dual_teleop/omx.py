@@ -180,7 +180,7 @@ def stage():
     # Unchanged sources are never recopied. Do not replace launch/config code
     # that is being used by an active robot or mock session.
     inside('mkdir', '-p', TARGET)
-    for name in ['devices.json', 'dual.launch.py', 'cameras.launch.py', 'session.py',
+    for name in ['devices.json', 'dual.launch.py', 'gripper_guard.py', 'cameras.launch.py', 'session.py',
                  'probe_serial.py', 'observe.py', 'camera_settings.py']:
         old = subprocess.run(['docker', 'exec', CONTAINER, 'sha256sum', f'{TARGET}/{name}'],
                              text=True, capture_output=True)
@@ -189,14 +189,14 @@ def stage():
         digest = hashlib.sha256(content).hexdigest()
         if old.returncode == 0 and old.stdout.split()[0] == digest:
             continue
-        if name in ('devices.json', 'dual.launch.py', 'session.py'):
+        if name in ('devices.json', 'dual.launch.py', 'gripper_guard.py', 'session.py'):
             camera_only = False
             if name == 'devices.json':
                 old_cfg = subprocess.run(['docker', 'exec', CONTAINER, 'cat', f'{TARGET}/{name}'], text=True, capture_output=True)
                 if old_cfg.returncode == 0:
                     previous = json.loads(old_cfg.stdout)
                     current = json.loads(content)
-                    camera_only = all(previous.get(k) == current.get(k) for k in ('pairs', 'mapping_confirmed'))
+                    camera_only = all(previous.get(k) == current.get(k) for k in ('pairs', 'mapping_confirmed', 'gripper_limits_rad'))
             for unit in ARM_UNITS:
                 state = subprocess.run(['docker', 'exec', CONTAINER, 'python3', f'{TARGET}/session.py', 'status', unit],
                                        text=True, capture_output=True)

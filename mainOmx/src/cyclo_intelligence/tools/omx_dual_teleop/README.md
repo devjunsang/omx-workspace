@@ -137,11 +137,30 @@ PING 모델 번호: Leader 1–5=1200, 6=1190; Follower 11–13=1060, 14–16=12
 | Teleop 명령 | `/omx/left/leader/joint_trajectory` | `/omx/right/leader/joint_trajectory` |
 | Leader 상태 | `/omx/left/leader/joint_states` | `/omx/right/leader/joint_states` |
 | Follower 상태 | `/omx/left/follower/joint_states` | `/omx/right/follower/joint_states` |
+| Follower 실제 입력 (gripper_guard 출력) | `/omx/left/follower/guarded_joint_trajectory` | `/omx/right/follower/guarded_joint_trajectory` |
 | collision flag 입력 | `/omx/left/collision_flag` | `/omx/right/collision_flag` |
 
 각 로봇의 TF와 TF static은 해당 로봇 namespace 아래로 분리하며 frame prefix도 구분한다.
 관절 이름은 기존 controller YAML을 재사용하기 위해 그대로 유지한다.
-Follower arm controller의 입력만 같은 세트의 Leader 명령으로 remap한다.
+Follower arm controller는 `guarded_joint_trajectory`만 구독하고, 이 토픽은 `gripper_guard.py`만 발행한다.
+teleop에서는 gripper_guard가 같은 세트의 Leader 명령을 받는다.
+
+### 집게 명령 제한 (gripper_guard)
+
+Leader 방아쇠를 놓은 상태의 집게 명령이 Follower 집게가 닫히는 위치보다 더 닫는 값이다
+(2026-12-07 실측: 왼쪽 명령 -0.183 / 닫힘 +0.002 rad, 오른쪽 명령 -0.207 / 닫힘 -0.086 rad).
+Follower 집게(ID 16)는 전류 기반 위치 모드(Goal Current 600)라서 닫힘 위치에서 계속 힘을 주고,
+왼쪽 집게가 Hardware Error 16(Electrical Shock)으로 두 번 토크가 꺼졌다.
+
+`gripper_guard.py`는 `gripper_joint_1` 위치만 `devices.json`의 `gripper_limits_rad` 범위로 자르고
+다른 관절과 필드는 그대로 전달한다. 스스로 명령을 만들지 않으며, 멈추면 Follower는 마지막 목표를 유지한다.
+범위는 토크를 끈 상태에서 손으로 끝까지 닫고 연 위치(읽기 전용 측정)에서 닫힘 +0.02, 열림 -0.05 rad를 둔 값이고
+**UNVERIFIED**다. 로봇(Follower 보드)을 바꾸면 다시 측정한다. 범위가 없거나 잘못되면 launch가 시작을 거부한다.
+
+- Cyclo가 녹화하는 action은 여전히 `/omx/{left,right}/leader/joint_trajectory`(제한 전 값)다.
+  녹화 action과 실제 Follower 입력의 집게 값이 범위 밖에서 다르다. 녹화 토픽을 바꿀지는 **TBD**.
+- 물체를 잡은 채로 오래 유지하면 같은 원리로 집게가 계속 힘을 준다. Goal Current 조정은 공식 설정 변경이라 하지 않았다(**TBD**).
+- 방아쇠 방향(당기면 열림, 놓으면 닫힘)은 바꾸지 않았다.
 기존 단일 팔 `/leader/joint_trajectory`, `/joint_states`를 사용하지 않는다.
 
 이 구성은 양팔 충돌 회피 알고리즘을 제공하지 않는다. collision flag 토픽을 분리했지만
@@ -314,10 +333,10 @@ L/R 표기 반전은 두 세트를 종료하고 `devices.json`의 `pairs.left`�
 
 ### Real Robot Deploy (Follower 전용 모드)
 
-실물 추론에서는 Leader 추종(teleop)을 끄고 Follower만 실행한다. teleop 모드의 Follower는
-`arm_controller/joint_trajectory`가 Leader 명령 토픽으로 remap되어 있어 추론 명령을 받지 않는다.
-Follower 전용 모드(`dual.launch.py leader:=false`)에서는 각 Follower가 자기 토픽
-`/omx/{left,right}/follower/arm_controller/joint_trajectory`만 구독한다.
+실물 추론에서는 Leader 추종(teleop)을 끄고 Follower만 실행한다. teleop 모드에서는 gripper_guard가
+Leader 명령 토픽만 받으므로 추론 명령이 Follower에 전달되지 않는다.
+Follower 전용 모드(`dual.launch.py leader:=false`)에서는 gripper_guard가 각 Follower의 토픽
+`/omx/{left,right}/follower/arm_controller/joint_trajectory`만 받아 집게 범위를 자른 뒤 전달한다.
 
 ```bash
 # 1) teleop 종료: Follower가 처지지 않도록 지지한 뒤 실행
