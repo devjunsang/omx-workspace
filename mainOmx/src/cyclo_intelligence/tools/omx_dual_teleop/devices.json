@@ -1,7 +1,7 @@
 {
   "mapping_confirmed": true,
   "pairs": {
-    "left": {"leader": "5BD83DA45157375037202020FF0F1E17", "follower": "25F6857250323952582E3120FF060C26"},
+    "left": {"leader": "C42B24BB50323952582E3120FF071C01", "follower": "FDC73ADC50323952582E3120FF061B2A"},
     "right": {"leader": "AF27855250323952582E3120FF05231D", "follower": "1A6E643A50323952582E3120FF07262C"}
   },
   "camera_models": {"camera1": "Innomaker", "camera2": "Innomaker", "camera3": "SNAP U2", "camera4": "SNAP U2"},
