@@ -107,24 +107,31 @@ Start/Stop Follower only, Cameras on/off, Start demonstration, Start inference(�
 ## 확인된 장치 매핑
 
 사용자가 2026-12-05 기존 조합을 L로 승인했다. 실제 양쪽 팔·그리퍼의 독립 추종도 확인했다.
-2026-12-07 L 세트(Leader·Follower 보드)를 교체했다. 새 보드는 이전 L 보드와 같은 허브 포트
-(Leader `usb-0:6.3.3`, Follower `usb-0:6.2.3`)에 연결되어 있고 사용자가 교체를 알렸다.
-새 L 세트의 실제 팔 추종 확인은 **UNVERIFIED**다.
+2026-12-07 L 세트를 여러 번 교체했다. 사용자가 최종 L로 Leader `5BD83DA4…`·Follower `25F68572…` 한 쌍을
+지정했다(허브 재연결 후 Leader `usb-0:10.4`, Follower `usb-0:10.1`, 조사 당시). 이 한 쌍의 실물 추종 확인은
+**UNVERIFIED**다(아래 집게 이력 참고).
 아래 ttyACM 번호는 조사 당시 값이며 실행은 **고유 Serial ID**를 사용한다.
 
 | 세트 | 역할 | 조사 당시 장치 | OpenRB Serial ID | PING 모터 ID |
 |---|---|---|---|---|
 | L | Leader | ttyACM1 | 5BD83DA45157375037202020FF0F1E17 | 1–6 |
-| L | Follower | ttyACM3 | 25F6857250323952582E3120FF060C26 | 11–16 |
-| R | Leader | ttyACM2 | AF27855250323952582E3120FF05231D | 1–6 |
-| R | Follower | ttyACM4 | 1A6E643A50323952582E3120FF07262C | 11–16 |
+| L | Follower | ttyACM0 | 25F6857250323952582E3120FF060C26 | 11–16 |
+| R | Leader | ttyACM3 | AF27855250323952582E3120FF05231D | 1–6 |
+| R | Follower | ttyACM2 | 1A6E643A50323952582E3120FF07262C | 11–16 |
 
 PING 모델 번호: Leader 1–5=1200, 6=1190; Follower 11–13=1060, 14–16=1200.
-전체 24개 모터의 PING 오류는 0이었다. 교체한 L 세트 12개도 2026-12-07 PING 오류 0, 모델 번호 동일.
+전체 24개 모터의 PING 오류는 0이었다. 현재 L 세트 12개도 2026-12-07 PING 오류 0, 모델 번호 동일.
 
 이전 L 세트(Leader `8476366E50323952582E3120FF061425`, Follower `826540C950323952582E3120FF070C2C`)는
 2026-12-07 Follower 집게(ID 16)가 명령에 반응하지 않고, Hardware Error 16(Electrical Shock)이 두 번 났으며,
-마지막 실행에서 USB 통신이 끊겨 교체했다. 원인(집게 기어 손상 또는 연결 문제)은 **UNVERIFIED**. PING은 토크·목표·EEPROM 설정을 변경하지 않는다.
+마지막 실행에서 USB 통신이 끊겨 교체했다.
+현재 L 한 쌍(Leader `5BD83DA4…`, Follower `25F68572…`)은 같은 날 앞선 시험에서 Follower 집게(ID 16)가
+열림·닫힘 명령 모두에 움직이지 않고 Hardware Error 16이 반복되었다(보드·전원선 교체 후에도 같은 증상, R 세트는 정상).
+Leader 방아쇠 시작 명령(PR #20)을 적용해 열림 명령(+0.698)을 보낸 상태에서도 집게는 +0.060에 머물렀다.
+그 사이 단일 팔(mainOmx) 한 쌍(Leader `C42B24BB50323952582E3120FF071C01`, Follower `FDC73ADC50323952582E3120FF061B2A`)을
+L로 임시 사용해 집게까지 정상 추종을 확인했고(Leader -0.693 → Follower +0.695), 이후 사용자가 현재 한 쌍으로 다시 교체했다.
+현재 L 집게 증상의 해소 여부와 원인(집게 모터·기구·명령)은 **UNVERIFIED**이므로 첫 실행 시 팔을 받치고 집게 LED를 확인한다.
+PING은 토크·목표·EEPROM 설정을 변경하지 않는다.
 
 ## 통신 분리 방식
 
