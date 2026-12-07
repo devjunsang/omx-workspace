@@ -175,6 +175,12 @@ mock 확인(2026-12-07): 3초 설정에서 0 → -0.7 rad를 3.01초, 6초 설�
 ID 6에 Hardware Error 1(Input Voltage)이 남았다. 모터 전압은 4.2 V(한계 3.5–7.0 V)로 USB 전원 강하가 의심된다
 (**UNVERIFIED**). 전류를 줄이려고 램프를 6초로 늘렸다. 오류는 보드 전원을 다시 넣어야 풀린다.
 
+방아쇠 모터(ID 6)는 전류 기반 위치 모드(Current Limit 300)라 이 명령이 방아쇠를 놓았을 때 돌아갈 위치가 된다.
+이 명령이 없으면 방아쇠가 닫힘 쪽 끝(+0.18)에 머물러 Follower 집게가 닫힘 한계 너머(약 -0.18 rad)로
+계속 명령받는다. 2026-12-07 이 상태에서 L Follower 집게(ID 16)가 Hardware Error 16(Electrical Shock)을 반복했다.
+시작 직후 Leader 방아쇠가 스스로 열림 쪽으로 움직이고 Follower 집게도 열린다. 놓으면 열림, 당기면 닫힘이다.
+그래도 실제 hardware/controller 활성화와 Leader 추종 과정에서 움직일 수 있다.
+
 ### Follower 속도 제한 (smooth, 기본 켜짐)
 
 텔레옵(`left`, `right`, `both`, mock 포함)은 Leader와 Follower 사이에 `smoother.py`를 넣는다.
@@ -184,20 +190,19 @@ ID 6에 Hardware Error 1(Input Voltage)이 남았다. 모터 전압은 4.2 V(한
 - 경로: `/omx/<side>/leader/joint_trajectory` → smoother(`/omx/<side>/omx_motion_smoother_test`)
   → `/omx/<side>/smoother/joint_trajectory` → `/omx/<side>/follower/arm_controller`.
   추론용 `/omx/<side>/follower/arm_controller/joint_trajectory`는 텔레옵 중 구독자가 없다.
-- 시작: Follower 실측 위치에서 출발해 `smooth_sync_vel`(0.2 rad/s)로 Leader 자세(집게 포함)에 맞춘 뒤 따라간다.
-- 제한: 관절 1.0 rad/s·3.0 rad/s², 집게 1.0 rad/s·5.0 rad/s². 모두 **UNVERIFIED** 시험값이며
-  launch 인자 `smooth_max_vel`, `smooth_max_acc`, `smooth_gripper_vel`, `smooth_gripper_acc`로 바꾼다.
+- 시작(초기 연결): Follower 실측 위치에서 출발해 `smooth_sync_vel`(0.2 rad/s)로 Leader 자세(집게 포함)에 맞춘다.
+- 추종: 속도 제한 없는 직결 경로의 속도, 즉 Follower 모터 위치 프로파일(공식 xacro의 Profile Velocity 50,
+  Profile Acceleration 25 → 1.199 rad/s, 9.363 rad/s²)의 `smooth_track_ratio`(기본 0.8)로 제한한다.
+  기본값은 관절·집게 모두 0.959 rad/s, 7.49 rad/s²이고, `track_limits.py`가 launch 때 Follower URDF에서 계산한다
+  (단위: ROBOTIS e-manual XL430-W250/XL330-M288 0.229 rev/min, 214.577 rev/min²). 실물 적합성은 **UNVERIFIED**.
 - Leader/Follower 데이터가 끊기거나 Follower가 명령에서 0.6 rad 넘게 0.25초 이상 벗어나면(걸림·과부하) 명령을 멈추고
   Follower는 마지막 명령을 유지한다. 다시 움직이려면 해당 유닛을 껐다 켠다. 비상정지가 아니다.
 - Cyclo가 녹화하는 action은 그대로 Leader 원본 `leader/joint_trajectory`이다. Follower는 이 값보다 늦게 따라간다.
 - `smooth:=false`로 기존 직결(속도 제한 없음)로 되돌린다.
 - mock 확인(2026-12-07): SYNC → TRACK 전환, 집게 명령 0.7 일치, 명령 그래프 위와 같음.
   시작 직후 `arm_controller`에서 `Failed to set value for joint 'joint4'` 오류가 1회 기록됨(원인 **UNVERIFIED**).
-방아쇠 모터(ID 6)는 전류 기반 위치 모드(Current Limit 300)라 이 명령이 방아쇠를 놓았을 때 돌아갈 위치가 된다.
-이 명령이 없으면 방아쇠가 닫힘 쪽 끝(+0.18)에 머물러 Follower 집게가 닫힘 한계 너머(약 -0.18 rad)로
-계속 명령받는다. 2026-12-07 이 상태에서 L Follower 집게(ID 16)가 Hardware Error 16(Electrical Shock)을 반복했다.
-시작 직후 Leader 방아쇠가 스스로 열림 쪽으로 움직이고 Follower 집게도 열린다. 놓으면 열림, 당기면 닫힘이다.
-그래도 실제 hardware/controller 활성화와 Leader 추종 과정에서 움직일 수 있다.
+- 실물 확인(2026-12-07, 이전 제한 1.0 rad/s·3.0 rad/s²): 양팔 40초 동안 6관절·집게 모두 추종, 오류·USB 끊김 0건.
+  정지 상태 오차는 R 0.03 rad 이내, L joint2 0.12·집게 0.11 rad가 남음(원인 **UNVERIFIED**). 80% 제한의 실물 확인은 **NOT RUN**.
 
 ## 카메라 연결
 

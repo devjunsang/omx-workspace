@@ -9,10 +9,11 @@ commanded past its closed stop. Hardware mode still enables controllers and can 
 only after physical identification and consent.
 
 smooth:=true (default) puts smoother.py (copy of scripts/motion_smoothing/smoother.py)
-between the Leader and the Follower: the Follower starts from its measured position,
-moves to the Leader pose (gripper included) at smooth_sync_vel, then follows with
-velocity/acceleration limits on its own /omx/<side>/smoother/joint_trajectory. The
-limits are UNVERIFIED test values chosen low to keep motor current down. Cyclo still
+between the Leader and the Follower: the Follower starts from its measured position and
+moves to the Leader pose (gripper included) at smooth_sync_vel (slow first connection),
+then follows on its own /omx/<side>/smoother/joint_trajectory at smooth_track_ratio
+(default 0.8) of the Follower motors' own position profile, the speed of the direct path
+(track_limits.py: 0.959 rad/s, 7.49 rad/s^2 with the official profile). Cyclo still
 records the raw /omx/<side>/leader/joint_trajectory as action. smooth:=false restores
 the direct Leader -> Follower remap (no speed limit).
 
@@ -22,6 +23,7 @@ no Leader topic can drive it.
 """
 import json
 from pathlib import Path
+import sys
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -33,6 +35,8 @@ import xacro
 
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from track_limits import track_limits  # noqa: E402  (staged next to this file)
 
 
 def setup(context):
@@ -81,27 +85,22 @@ def setup(context):
                 'python3', str(ROOT / 'trigger_ramp.py'), '--ns', ns,
                 '--duration', LaunchConfiguration('trigger_ramp_s').perform(context)])
             actions.append(RegisterEventHandler(OnProcessExit(target_action=spawner, on_exit=[trigger])))
+        if role == 'follower':
+            follower_urdf = urdf
     if smooth:
-        actions.append(smoother_process(side, context))
+        actions.append(smoother_process(side, context, follower_urdf))
     return actions
 
 
-SMOOTH_PARAMS = {  # launch argument -> smoother.py parameter; UNVERIFIED test values
-    'smooth_sync_vel': ('sync_vel_rad_s', '0.2'),
-    'smooth_max_vel': ('max_vel_rad_s', '1.0'),
-    'smooth_max_acc': ('max_acc_rad_s2', '3.0'),
-    'smooth_gripper_vel': ('gripper_max_vel_rad_s', '1.0'),
-    'smooth_gripper_acc': ('gripper_max_acc_rad_s2', '5.0'),
-}
-
-
-def smoother_process(side, context):
-    params = []
-    for arg, (name, _) in SMOOTH_PARAMS.items():
-        value = float(LaunchConfiguration(arg).perform(context))
-        if not value > 0:
-            raise ValueError(f'{arg} must be > 0')
-        params += ['-p', f'{name}:={value}']
+def smoother_process(side, context, follower_urdf):
+    sync = float(LaunchConfiguration('smooth_sync_vel').perform(context))
+    if not sync > 0:
+        raise ValueError('smooth_sync_vel must be > 0')
+    velocity, acceleration = track_limits(
+        follower_urdf, float(LaunchConfiguration('smooth_track_ratio').perform(context)))
+    values = {'sync_vel_rad_s': sync, 'max_vel_rad_s': velocity, 'max_acc_rad_s2': acceleration,
+              'gripper_max_vel_rad_s': velocity, 'gripper_max_acc_rad_s2': acceleration}
+    params = [arg for name, value in values.items() for arg in ('-p', f'{name}:={value:.4f}')]
     return ExecuteProcess(name='smoother', output='screen', cmd=[
         'python3', str(ROOT / 'smoother.py'), '--ros-args', '-r', f'__ns:=/omx/{side}',
         '-r', f'/leader/raw_joint_trajectory:=/omx/{side}/leader/joint_trajectory',
@@ -115,6 +114,6 @@ def generate_launch_description():
                               DeclareLaunchArgument('leader', default_value='true'),
                               DeclareLaunchArgument('trigger_ramp_s', default_value='6.0'),
                               DeclareLaunchArgument('smooth', default_value='true'),
-                              *[DeclareLaunchArgument(arg, default_value=default)
-                                for arg, (_, default) in SMOOTH_PARAMS.items()],
+                              DeclareLaunchArgument('smooth_sync_vel', default_value='0.2'),
+                              DeclareLaunchArgument('smooth_track_ratio', default_value='0.8'),
                               OpaqueFunction(function=setup)])
