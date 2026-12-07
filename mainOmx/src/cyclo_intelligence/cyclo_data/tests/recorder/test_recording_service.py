@@ -676,6 +676,61 @@ def test_refresh_topics_caches_robot_type_for_idle_status():
     assert published[-1].robot_type == 'ffw_sg2_rev2'
 
 
+def _refresh_service(recording=False):
+    service, _ = _service_with_logger()
+    prepared = []
+    service._session_lock = RLock()
+    service._robot_type = ''
+    service._data_manager = (
+        SimpleNamespace(is_recording=lambda: recording) if recording else None
+    )
+    service._last_prepared_topics = ()
+    service._rosbag = SimpleNamespace(
+        is_available=lambda: True,
+        prepare_rosbag=lambda topics: prepared.append(list(topics)),
+    )
+    service._ensure_video_pipeline = lambda robot_type: None
+    return service, prepared
+
+
+def test_refresh_topics_re_prepares_rosbag_when_topic_set_is_unchanged():
+    # Topics missing from the graph at the first PREPARE (arms started after
+    # Cyclo) are only subscribed by a fresh PREPARE, so a repeated refresh of
+    # the same set must still reach rosbag_recorder.
+    service, prepared = _refresh_service()
+    topics = ['/omx/left/follower/joint_states', '/omx/right/follower/joint_states']
+
+    for _ in range(2):
+        response = SimpleNamespace(success=False, message='')
+        service._do_refresh_topics(_request(robot_type='omx_dual', topics=topics), response)
+        assert response.success is True
+
+    assert prepared == [topics, topics]
+
+
+def test_start_still_skips_prepare_after_refresh_of_same_topic_set():
+    service, prepared = _refresh_service()
+    topics = ['/b', '/a']
+    response = SimpleNamespace(success=False, message='')
+    service._do_refresh_topics(_request(robot_type='omx_dual', topics=topics), response)
+
+    service._prepare_rosbag_topics(['/a', '/b'])
+
+    assert prepared == [topics]
+
+
+def test_refresh_topics_does_not_prepare_rosbag_while_recording():
+    service, prepared = _refresh_service(recording=True)
+    service._last_prepared_topics = ('/a',)
+    response = SimpleNamespace(success=False, message='')
+
+    service._do_refresh_topics(_request(robot_type='omx_dual', topics=['/a']), response)
+
+    assert response.success is True
+    assert prepared == []
+    assert service._last_prepared_topics == ('/a',)
+
+
 def test_recording_status_prefers_current_service_robot_type_over_old_manager():
     service, _ = _service_with_logger()
     published = []

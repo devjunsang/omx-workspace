@@ -492,7 +492,19 @@ class RecordingService:
             response.success = False
             response.message = 'rosbag_recorder service unavailable'
             return response
-        self._prepare_rosbag_topics(topics)
+        if self._rosbag_recording_active():
+            # rosbag_recorder rejects PREPARE while recording; keep the
+            # live subscriptions untouched until the episode ends.
+            self._node.get_logger().info(
+                'REFRESH_TOPICS: recording active, rosbag prepare skipped')
+        else:
+            # An explicit refresh (page entry, Topic Monitor refresh button,
+            # robot selection) must re-PREPARE even when the topic set is
+            # unchanged: rosbag_recorder skips topics that were not yet in
+            # the graph at PREPARE time (e.g. arms started after Cyclo), and
+            # only a fresh PREPARE subscribes them. START keeps the cache.
+            self._last_prepared_topics = ()
+            self._prepare_rosbag_topics(topics)
 
         # When the orchestrator forwards REFRESH_TOPICS from
         # set_robot_type_callback, it carries the freshly-selected
@@ -514,6 +526,11 @@ class RecordingService:
         response.message = f'Topics refreshed ({len(topics)} topics)'
         return response
 
+    def _rosbag_recording_active(self) -> bool:
+        with self._session_lock:
+            dm = self._data_manager
+        return dm is not None and dm.is_recording()
+
     def _prepare_rosbag_topics(self, topics: list) -> None:
         """Forward `prepare` to rosbag_recorder only when the set changes.
 
@@ -522,7 +539,8 @@ class RecordingService:
         monitor's EMA baseline and fires a fresh zenoh liveliness
         declaration wave. Caching by sorted-tuple lets the no-op case
         (REFRESH_TOPICS already prepared this set, and START hands us
-        the same one) skip the round-trip entirely.
+        the same one) skip the round-trip entirely. REFRESH_TOPICS
+        clears the cache first so an explicit refresh always re-prepares.
         """
         new_set = tuple(sorted(topics))
         if new_set == self._last_prepared_topics:
