@@ -154,7 +154,12 @@ Follower arm controller의 입력만 같은 세트의 Leader 명령으로 remap�
 이 구성은 양팔 충돌 회피 알고리즘을 제공하지 않는다. collision flag 토픽을 분리했지만
 충돌 검출기를 새로 실행하지는 않는다. 물리적 작업 반경을 분리해야 한다.
 
-기존 Leader launch의 자동 `-0.7` 그리퍼 명령과 Follower 초기 자세 실행기를 넣지 않았다.
+Follower 초기 자세 실행기는 넣지 않았다. Leader 방아쇠 시작 명령은 공식 `omx_l_leader_ai.launch.py`와 같게
+spawner 종료 후 `/omx/<side>/leader/trigger_position_controller/commands`에 `data: [-0.7]`을 50 Hz로 50회 보낸다.
+방아쇠 모터(ID 6)는 전류 기반 위치 모드(Current Limit 300)라 이 명령이 방아쇠를 놓았을 때 돌아갈 위치가 된다.
+이 명령이 없으면 방아쇠가 닫힘 쪽 끝(+0.18)에 머물러 Follower 집게가 닫힘 한계 너머(약 -0.18 rad)로
+계속 명령받는다. 2026-12-07 이 상태에서 L Follower 집게(ID 16)가 Hardware Error 16(Electrical Shock)을 반복했다.
+시작 직후 Leader 방아쇠가 스스로 열림 쪽으로 움직이고 Follower 집게도 열린다. 놓으면 열림, 당기면 닫힘이다.
 그래도 실제 hardware/controller 활성화와 Leader 추종 과정에서 움직일 수 있다.
 
 ## 카메라 연결

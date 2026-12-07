@@ -1,7 +1,11 @@
 """Isolated OMX teleoperation using the installed xacro and controller plugins.
 
-No initial-pose executor, no Leader trigger command. Hardware mode still enables
-controllers and can move: launch only after physical identification and consent.
+No initial-pose executor. The Leader trigger gets the same start command as the
+official omx_l_leader_ai.launch.py (data: [-0.7], 50 messages at 50 Hz, after the
+spawner exits), on this set's namespaced trigger_position_controller. Without it
+the trigger rests at its closed end and the Follower gripper is commanded past
+its closed stop. Hardware mode still enables controllers and can move: launch
+only after physical identification and consent.
 
 leader:=false starts the Follower alone for policy inference. Its arm_controller
 then listens on its own /omx/<side>/follower/arm_controller/joint_trajectory and
@@ -12,7 +16,8 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, RegisterEventHandler
+from launch.event_handlers import OnProcessExit
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 import xacro
@@ -54,9 +59,17 @@ def setup(context):
         controllers = (['joint_state_broadcaster', 'trigger_position_controller',
                         'joint_trajectory_command_broadcaster'] if role == 'leader' else
                        ['joint_state_broadcaster', 'arm_controller'])
-        actions.append(Node(package='controller_manager', executable='spawner', namespace=ns,
-                            arguments=[*controllers, '-c', f'{ns}/controller_manager',
-                                       '--controller-manager-timeout', '30'], output='screen'))
+        spawner = Node(package='controller_manager', executable='spawner', namespace=ns,
+                       arguments=[*controllers, '-c', f'{ns}/controller_manager',
+                                  '--controller-manager-timeout', '30'], output='screen')
+        actions.append(spawner)
+        if role == 'leader':
+            # Official Leader trigger start command (omx_l_leader_ai.launch.py), namespaced.
+            trigger = ExecuteProcess(name='trigger_position_command', output='screen', cmd=[
+                'ros2', 'topic', 'pub', '-r', '50', '-t', '50', '-p', '50',
+                f'{ns}/trigger_position_controller/commands',
+                'std_msgs/msg/Float64MultiArray', 'data: [-0.7]'])
+            actions.append(RegisterEventHandler(OnProcessExit(target_action=spawner, on_exit=[trigger])))
     return actions
 
 
