@@ -70,7 +70,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'port_name',
-            default_value=os.environ.get('OMX_FOLLOWER_PORT') or '/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_826540C950323952582E3120FF070C2C-if00',
+            default_value=os.environ.get('OMX_FOLLOWER_PORT') or '/dev/serial/by-id/usb-ROBOTIS_OpenRB-150_25F6857250323952582E3120FF060C26-if00',
             description='Port name for the hardware interface',
         ),
     ]
