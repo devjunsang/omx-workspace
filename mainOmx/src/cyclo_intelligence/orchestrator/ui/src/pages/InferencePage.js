@@ -27,6 +27,7 @@ import InferenceControlPanel from '../components/InferenceControlPanel';
 import HeartbeatStatus from '../components/HeartbeatStatus';
 import InlineSystemStatus from '../components/InlineSystemStatus';
 import ImageGrid from '../components/ImageGrid';
+import DualOmxView from '../components/DualOmxView';
 import RobotViewer3D from '../components/RobotViewer3D';
 import InferencePanel from '../components/InferencePanel';
 import RecordTopicMonitor from '../components/RecordTopicMonitor';
@@ -71,6 +72,7 @@ export default function InferencePage({ isActive = true }) {
 
   const inferenceMode = taskInfo.inferenceMode || 'simulation';
   const isRobotMode = inferenceMode === 'robot';
+  const isDualOmx = robotType === 'omx_dual';
 
   const classMainContainer = 'h-full flex flex-col overflow-hidden';
   const classContentsArea = 'flex-1 flex min-h-0 pt-0 px-0 justify-center items-start';
@@ -193,8 +195,14 @@ export default function InferencePage({ isActive = true }) {
             </div>
             <ImageGrid isActive={isActive} />
           </div>
-          <div className="flex-[4] min-h-[120px] flex flex-row items-center justify-center mx-1 gap-2 h-full relative">
-            {show3DViewer && (
+          <div className={clsx('flex-[4] min-h-[120px] flex flex-row items-center justify-center mx-1 gap-2 h-full relative',
+            isDualOmx && 'items-stretch justify-start')}>
+            {show3DViewer && isDualOmx && isActive && (
+              <div className="min-w-0 max-w-[640px] basis-3/5 flex-1 pt-8">
+                <DualOmxView showInferencePreview />
+              </div>
+            )}
+            {show3DViewer && !isDualOmx && (
               <div className="h-[85%] rounded-2xl overflow-hidden relative" style={{ aspectRatio: '4/3' }}>
                 <RobotViewer3D
                   mode="live"
@@ -203,7 +211,7 @@ export default function InferencePage({ isActive = true }) {
                 />
               </div>
             )}
-            <div className="h-[85%]" style={{ aspectRatio: '4/3' }}>
+            <div className={isDualOmx ? 'min-w-0 flex-[1_0_36%] py-2' : 'h-[85%]'} style={isDualOmx ? undefined : { aspectRatio: '4/3' }}>
               <RecordTopicMonitor />
             </div>
             <button

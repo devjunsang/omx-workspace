@@ -101,6 +101,36 @@ def test_ambiguous_source_and_invalid_values_rejected():
             mapping.action(values)
 
 
+def test_dual_preview_uses_the_original_name_for_each_physical_state_topic():
+    groups = {
+        f"follower_{side}": {
+            "role": "follower", "msg_type": "sensor_msgs/msg/JointState",
+            "joint_names": ["joint1", "gripper_joint_1"], "policy_joint_prefix": side,
+        }
+        for side in ("left", "right")
+    }
+    preview_groups = {
+        side: {
+            "msg_type": "trajectory_msgs/msg/JointTrajectory",
+            "joint_names": [f"{side}.joint1", f"{side}.gripper_joint_1"],
+        }
+        for side in ("left", "right")
+    }
+    bot = SimpleNamespace(_config={"joint_groups": groups}, _action_groups={},
+                          _preview_action_groups=preview_groups)
+    names = preview_groups["right"]["joint_names"] + preview_groups["left"]["joint_names"]
+    mapping = ChannelMapping(bot, config(4, 4), metadata(names, names), [])
+
+    assert mapping.action_keys == ["left", "right"]
+    assert mapping.joint_views["follower_cyclo_input_0"] == {
+        "parent": "follower_right", "joint_names": ["joint1", "gripper_joint_1"],
+    }
+    np.testing.assert_array_equal(mapping.state(([30, 40], [10, 20])), [30, 40, 10, 20])
+    np.testing.assert_array_equal(mapping.action([[30, 40, 10, 20]]), [[10, 20, 30, 40]])
+    with pytest.raises(ValueError, match="both arms"):
+        ChannelMapping(bot, config(2, 2), metadata(names[:2], names[:2]), [])
+
+
 def test_relative_processor_prefix_contract():
     class RelativeActionsProcessorStep:
         enabled = True

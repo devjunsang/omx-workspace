@@ -20,6 +20,20 @@ orchestrator:
           right:
             topic: /omx/right/follower/joint_states
             joint_names: [joint1, joint2, joint3, joint4, joint5, gripper_joint_1]
+      # Real-robot inference commands. Each follower's arm_controller listens on
+      # its native topic only in follower-only mode
+      # (tools/omx_dual_teleop/omx.py start followers). In teleop mode the
+      # followers are remapped to their Leader topics, so these commands have
+      # no subscriber there. Policy output order: left (6) then right (6).
+      action:
+        left:
+          topic: /omx/left/follower/arm_controller/joint_trajectory
+          msg_type: trajectory_msgs/msg/JointTrajectory
+          joint_names: [joint1, joint2, joint3, joint4, joint5, gripper_joint_1]
+        right:
+          topic: /omx/right/follower/arm_controller/joint_trajectory
+          msg_type: trajectory_msgs/msg/JointTrajectory
+          joint_names: [joint1, joint2, joint3, joint4, joint5, gripper_joint_1]
       recording:
         qualify_joint_names: true
         actions:

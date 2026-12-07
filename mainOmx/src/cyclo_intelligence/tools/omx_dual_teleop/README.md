@@ -4,6 +4,106 @@
 기존 단일 팔 launch, Cyclo, ACT 체크포인트, 데이터, LPF 및 백업은 수정하지 않는다.
 Docker 재빌드·재시작·패키지 설치 없이 기존 `open_manipulator` 컨테이너에서 실행한다.
 
+## 빠른 시작: 웹 버튼으로 제어 (가장 쉬운 방법)
+
+**1. 터미널 두 개를 열고 순서대로 실행한다.** 터미널 1을 먼저 켠다. 두 창은 사용하는 동안 열어 둔다.
+
+```bash
+# 터미널 1
+docker exec -it open_manipulator bash
+zenohd
+```
+
+```bash
+# 터미널 2
+docker exec -it cyclo_intelligence bash
+cyclo_intelligence
+```
+
+**2. 브라우저에서 http://localhost:7080 에 접속한다.**
+**Home → Robot Type Selection에서 `omx_dual` 선택 → Set Robot Type**을 누르면 아래에 **OMX Dual Control** 패널이 나온다.
+
+**3. 팔·카메라를 연결하고 패널 버튼을 누른다.**
+
+| 버튼 | 하는 일 |
+|---|---|
+| Start demonstration (teleop) | 카메라와 양팔 텔레옵 시작 (데이터 수집용) |
+| Start inference (followers only) | 텔레옵을 끄고 Follower만 시작 (추론용) |
+| Stop all | 팔·카메라 모두 종료. 터미널 1·2는 계속 켜져 있으므로 다시 버튼으로 시작하면 된다 |
+| Left / Right 칸의 Connect·Disconnect Leader | 해당 쪽 텔레옵 시작·종료 |
+| Left / Right 칸의 Start Follower only·Stop Follower | 해당 쪽 Follower만 시작·종료 |
+| Cameras on / off | 카메라 4대 시작·종료 |
+
+버튼은 상태에 따라 켜기/끄기로 바뀐다. 팔을 켜거나 끌 때는 안전 확인 창이 뜬다.
+끝낼 때는 **Stop all**을 누른 뒤 터미널 2, 터미널 1 순서로 Ctrl+C 한다.
+
+### 카메라 번호 지정 (PC를 바꿨거나 카메라 케이블을 옮겼을 때)
+
+camera1–camera4는 녹화할 때와 추론할 때 **같은 시점의 카메라**여야 한다. 번호가 바뀌면 학습한 모델이 엉뚱한 영상을 받는다.
+카메라에는 고유 번호가 없어서(Innomaker 두 대는 Serial 중복, SNAP U2는 없음) **꽂은 USB 포트**로 구분하며, 이 포트는 PC마다 다르다.
+
+1. 패널의 **Cameras off** 상태에서 **Camera assignment (this PC)** → **Detect cameras**를 누른다.
+2. 우리 제품(Innomaker, SNAP U2)만 미리보기 사진, 모델, USB 포트와 함께 나온다. 노트북 웹캠 등 다른 카메라는 "Ignored"로 표시만 되고 고를 수 없다.
+   사진을 보고 각 카메라에 camera1–camera4를 고른다. 쓰지 않을 카메라는 **Not used**로 둔다.
+3. **Save assignment**를 누른다. 이 PC 전용 파일 `devices.local.json`(git에 올라가지 않음)에 저장되고 바로 적용된다.
+
+- 기준 시점은 기존 데이터의 번호를 따른다: camera1·camera2 = Innomaker, camera3·camera4 = SNAP U2.
+  각 카메라가 무엇을 보는지(위치)는 녹화 데이터의 영상과 비교해 맞춘다.
+- 저장 후에는 같은 USB 포트에 같은 카메라를 꽂아 두면 된다. 케이블을 옮기면 다시 지정한다.
+- **같은 모델 두 대를 서로 바꿔 꽂으면 자동으로 알 수 없다.** 녹화·추론 전에 미리보기로 확인하고, 케이블에 번호를 붙여 둔다.
+- 저장한 지정을 없애고 공용 기본값(`devices.json`)으로 돌아가려면 `devices.local.json`을 지우고 `omx.py prepare`를 실행한다.
+
+### 안 될 때
+
+- **`docker exec`가 `No such container` 또는 `is not running` 오류를 낸다** → 컨테이너를 켠다.
+  ```bash
+  docker start open_manipulator cyclo_intelligence
+  ```
+  컨테이너가 아예 없으면(새 PC 등) 저장소 루트에서 `mainOmx/scripts/open_manipulator.sh start`, `mainOmx/scripts/cyclo.sh start`.
+- **로봇 목록이 비어 있다** → 터미널 2를 Ctrl+C 하고 다시 `cyclo_intelligence`. 터미널 1(`zenohd`)이 먼저 떠 있어야 한다.
+- **`Policy Runtime is already running` 오류** → Cyclo가 이미 다른 곳에서 실행 중이다. 하나만 실행한다.
+- **패널이 안 보인다** → 브라우저 강력 새로고침(Ctrl+Shift+R), 로봇 타입이 `omx_dual`인지 확인.
+
+### 학습·추론할 때 (LeRobot 워커)
+
+ACT **학습**(Training 탭)과 학습된 모델로 돌리는 **추론**(Inference 탭의 3D Sim Deploy, Real Robot Deploy)에는
+`lerobot_server` 컨테이너가 필요하다. 텔레옵·데이터 녹화만 할 때는 필요 없다. 자동으로 켜지지 않는다.
+
+```bash
+docker start lerobot_server
+docker ps        # lerobot_server가 (healthy)가 될 때까지 기다린다. (health: starting)이면 아직 사용 불가
+```
+
+컨테이너가 없으면 저장소 루트에서 `mainOmx/scripts/cyclo.sh start-lerobot`(최초 빌드는 오래 걸림).
+
+### 웹 버튼 주의사항
+
+- 버튼은 아래 터미널 명령과 같은 `omx.py`를 실행하므로 PING 검사, 같은 쪽 팔 중복 실행 거부 등 안전 검사가 그대로 적용된다.
+  안전 확인 창의 체크는 터미널의 `--armed`와 같은 의미다.
+- 팔을 끄면 토크가 풀려 처질 수 있으니 Follower를 받친다. 버튼은 비상 정지 장치가 아니다. 물리적 전원 차단 수단을 준비한다.
+- 추론 중이면 패널에 경고가 뜬다. Inference 탭에서 먼저 추론을 정지한다.
+- 한 번에 하나의 작업만 실행된다. 중간에 실패하면 완료된 단계와 오류를 보여 주고, 이미 켠 유닛은 끄지 않는다.
+- 웹 경로의 포트 점유 검사는 `open_manipulator` 컨테이너 안의 프로세스만 본다. 호스트에서 포트를 연 프로세스는 보이지 않는다.
+- 도구 코드나 `devices.json`을 바꿨으면 먼저 터미널에서 `omx.py prepare`를 실행한다(버튼에는 없다).
+- 별칭 `zenohd`, `cyclo_intelligence`는 Docker 이미지에 들어 있어 같은 이미지를 쓰는 PC에서 동일하게 동작한다(다른 PC는 UNVERIFIED).
+
+### 검증 상태 (2026-12-06)
+
+| 항목 | 결과 |
+|---|---|
+| 백엔드 단위 테스트 `docker/supervisor_api/test_omx_dual.py` (cyclo_intelligence 컨테이너 안) | 17 passed |
+| `tools/omx_dual_teleop/test_safety.py` | 21 passed |
+| UI 단위 테스트 `OmxDualControlPanel.test.js`, `OmxDualCameraAssignment.test.js` | 8 passed |
+| 터미널 두 개로 실행 후 Home 패널 표시, `omx_dual` 선택 | 사용자 확인 |
+| 카메라 감지 API: 노트북 웹캠이 Ignored로 빠지고 미리보기·지정이 거부됨 | 동작 확인 |
+| **실물 팔·카메라를 연결한 상태에서 패널 버튼 동작** | **NOT RUN — 검증 필요** |
+| **실제 카메라 4대로 번호 지정·저장 후 Cameras on** | **NOT RUN — 검증 필요** |
+
+실물 시험 전까지 패널의 하드웨어 시작·종료는 UNVERIFIED다. 첫 시험은 텔레옵을 한 팔씩, Follower를 받치고
+전원 차단 수단을 준비한 상태에서 하고 결과를 이 표에 기록한다. 확인 항목: 팔별 Connect/Disconnect,
+Start/Stop Follower only, Cameras on/off, Start demonstration, Start inference(텔레옵 자동 종료 포함), Stop all,
+포트 점유·PING 실패 시 오류 표시.
+
 ## 확인된 장치 매핑
 
 사용자가 2026-12-05 기존 조합을 L로 승인했다. 실제 양쪽 팔·그리퍼의 독립 추종도 확인했다.
@@ -62,7 +162,11 @@ Innomaker 두 대는 Serial `SN0001`이 중복되고 SNAP U2 두 대는 USB Seri
 | camera3 | SNAP U2 | `usb-0:8.2:1.0-video-index0` | video6 |
 | camera4 | SNAP U2 | `usb-0:1.4:1.0-video-index0` | video12 |
 
-전체 경로는 `devices.json`에 있다. 재부팅으로 videoN이 바뀌어도 launch 시 by-path를 다시 resolve한다.
+위 표는 개발 PC 기준이며 전체 경로는 `devices.json`(공용 기본값)에 있다. 다른 PC는 Home 패널의
+**Camera assignment**로 `devices.local.json`(PC별, git 제외)에 저장한다. 감지 대상은 `devices.json`의 `camera_models`에 있는 제품뿐이다(새 제품을 쓰려면 여기에 추가). 이 파일은 카메라 항목만 덮어쓸 수 있고
+로봇 Serial·L/R 매핑은 바꿀 수 없다. `prepare`는 두 파일을 합쳐 컨테이너에 복사한다.
+터미널로 지정하려면 `omx.py cameras`로 감지 결과를 보고 `omx.py assign-cameras --mapping '{"camera1": "/dev/v4l/by-path/...", ...}'`를 실행한다.
+재부팅으로 videoN이 바뀌어도 launch 시 by-path를 다시 resolve한다.
 설치된 usb_cam은 중첩 상대 symlink를 잘못 해석하므로, resolve한 videoN을 프로세스에 전달한다.
 포트를 옮기면 설정을 갱신해야 한다. 동일 모델끼리의 물리적 교환은 자동 구분되지 않으므로 케이블에 이름을 표시한다.
 launch는 경로 존재와 카메라 모델도 확인한다.
@@ -88,21 +192,40 @@ launch는 경로 존재와 카메라 모델도 확인한다.
 이 가이드의 카메라 실행기로 재시작하면 자동 복원된다.
 장치의 고정 USB 경로나 모델이 바뀌면 새 장치에서 값을 다시 선택해 저장한다.
 
-## 실행
+## 터미널 코드로 제어
 
 호스트 터미널에서 실행한다. Docker 접근 권한이 필요하다. 권한 오류가 있을 때만 `sudo python3`를 사용한다.
+이 문서의 모든 명령은 저장소 안의 `mainOmx/src/cyclo_intelligence` 디렉터리를 기준으로 한다.
+저장소를 clone한 위치는 사람마다 다르므로, 저장소 폴더 안에서 아래처럼 이동한다.
+저장소 밖(예: 새 터미널의 홈 디렉터리)이나 서브모듈 폴더 안에서는 이 명령이 올바른 경로를 찾지 못한다.
 
 ```bash
-cd ~/cyclo_intelligence
-python3 tools/omx_dual_teleop/omx.py check
-python3 tools/omx_dual_teleop/omx.py prepare
-python3 tools/omx_dual_teleop/omx.py probe
+cd "$(git rev-parse --show-toplevel)/mainOmx/src/cyclo_intelligence"
 ```
 
-`prepare`는 새 도구 파일만 컨테이너 `/tmp/omx_dual_teleop/`에 복사한다.
-실행 중인 로봇의 코드·매핑 교체는 거부한다. 로봇 매핑이 동일한 카메라 설정 변경은 허용한다.
-컨테이너 재생성으로 `/tmp` 파일이 없어졌으면 다시 `prepare`한다.
-`probe`는 포트가 비어 있을 때만 PING한다. 실행 중인 포트를 점검하려면 `check`와 `observe`를 사용한다.
+### 준비 명령: 필수/선택
+
+아래 세 명령은 로봇을 움직이지 않는다. 매번 실행할 필요는 없고 표의 조건에 해당할 때만 실행한다.
+
+| 명령 | 구분 | 실행 조건 | 하는 일 |
+|---|---|---|---|
+| `omx.py prepare` | **조건부 필수** | 최초 1회, `tools/omx_dual_teleop/` 코드나 `devices.json`을 바꾼 뒤, 컨테이너 재생성으로 `/tmp`가 비었을 때 | 도구 파일을 컨테이너 `/tmp/omx_dual_teleop/`에 복사한다. 실제 실행은 이 복사본으로 한다 |
+| `omx.py check` | 선택 | 재부팅 후 장치 확인, 시작 실패 원인 확인 | 시리얼·카메라 경로, 매핑 중복, router 상태, 포트 점유 프로세스를 출력한다(읽기 전용) |
+| `omx.py probe` | 선택 | 모터 연결·역할 문제 진단 | 4개 보드의 모터에 PING을 보내 역할·ID·오류를 `runtime/serial_probe.json`에 저장한다 |
+
+```bash
+python3 tools/omx_dual_teleop/omx.py prepare   # 조건부 필수
+python3 tools/omx_dual_teleop/omx.py check     # 선택
+python3 tools/omx_dual_teleop/omx.py probe     # 선택
+```
+
+- `prepare`는 팔 유닛이 실행 중이면 코드·매핑 교체를 거부한다. 로봇 매핑이 동일한 카메라 설정 변경은 허용한다.
+- `probe`는 포트가 모두 비어 있을 때만 PING한다. 실행 중인 포트를 점검하려면 `check`와 `observe`를 사용한다.
+- `start ... --armed`는 시작 직전에 해당 포트의 점유와 PING 역할·오류를 다시 검사하므로, 평소에는 `probe`를 생략해도 된다.
+  `start`가 PING 단계에서 실패하면 해당 유닛을 끈 상태에서 `probe`로 원인을 확인한다.
+
+평소 실행 흐름: (코드를 바꿨으면 `prepare`) → `start cameras` → 데이터 수집은 `start both --armed`,
+추론은 `start followers --armed`.
 
 실물 시작 전 고정 상태, 두 팔 작업 반경, 사람·물체 제거, 즉시 전원 차단 수단을 확인한다.
 `--armed`는 이 준비를 확인했다는 명시적인 실행 옵션이다. 자동으로 붙이지 않는다.
@@ -114,6 +237,9 @@ python3 tools/omx_dual_teleop/omx.py start right --armed
 
 # 두 세트가 모두 꺼져 있을 때 동시 구성 실행
 python3 tools/omx_dual_teleop/omx.py start both --armed
+
+# 추론용 Follower 전용 모드 (Leader 미실행, Leader 추종 remap 없음)
+python3 tools/omx_dual_teleop/omx.py start followers --armed
 
 # 카메라 네 대
 python3 tools/omx_dual_teleop/omx.py start cameras
@@ -147,10 +273,12 @@ python3 tools/omx_dual_teleop/omx.py stop left
 python3 tools/omx_dual_teleop/omx.py stop right
 # 또는 두 로봇 세트만 종료
 python3 tools/omx_dual_teleop/omx.py stop both
+# Follower 전용 모드 종료
+python3 tools/omx_dual_teleop/omx.py stop followers
 python3 tools/omx_dual_teleop/omx.py stop cameras
 ```
 
-`stop all`은 도구가 시작한 router까지 종료하므로 공유 router를 쓰는 다른 ROS 노드에 영향이 있을 수 있다.
+`stop all`은 로봇·카메라 유닛을 먼저 종료하고 마지막에 도구가 시작한 router까지 종료하므로 공유 router를 쓰는 다른 ROS 노드에 영향이 있을 수 있다.
 일반적으로 위 명령으로 로봇과 카메라만 종료하고 router는 유지한다.
 `session.py`는 PID와 `/proc` 생성 시각을 확인해 이 도구 소유 프로세스 그룹만 SIGINT로 종료한다.
 임의 `pkill`, 기존 학습 종료, 컨테이너 재시작, 자동 토크 OFF 명령은 하지 않는다.
@@ -178,7 +306,38 @@ L/R 표기 반전은 두 세트를 종료하고 `devices.json`의 `pairs.left`�
 변환 결과는 **L 6개 + R 6개**의 12차원 상태와 12차원 행동, 카메라 4대다.
 열 이름은 `left.joint1`부터 `left.gripper_joint_1`, 이어서 같은 순서의 `right.*`다.
 이 데이터로 양팔 ACT를 새로 학습할 때 같은 12차원 구조와 카메라 입력을 사용한다.
-프로필에는 실물 추론용 명령 발행 토픽을 정의하지 않는다.
+### Inference 탭에서 양팔 예측 보기
+
+`omx_dual`을 선택하고 **Inference → 3D Sim Deploy**에서 양팔 ACT 체크포인트의 `pretrained_model` 폴더를 지정한다. **Start Inference**를 누르면 **L Follower**와 **R Follower**에 각 팔의 예측값이 표시된다. 각 모델의 소스 선택기로 실시간 관절 상태를 볼 수 있다. 모델을 불러오려면 좌우 관절 상태와 체크포인트가 요구하는 카메라 입력이 수신되어야 한다.
+
+로더는 체크포인트의 `cyclo_io_mapping.json`을 사용한다. 이 파일이 없는 기존 체크포인트는 `train_config.json`에 기록된 `/workspace/lerobot/` 아래 학습 데이터의 `meta/info.json`을 읽는다. 다른 PC로 옮길 때는 채널 매핑 파일 또는 원래 데이터셋의 메타데이터도 같은 경로에 준비한다.
+
+### Real Robot Deploy (Follower 전용 모드)
+
+실물 추론에서는 Leader 추종(teleop)을 끄고 Follower만 실행한다. teleop 모드의 Follower는
+`arm_controller/joint_trajectory`가 Leader 명령 토픽으로 remap되어 있어 추론 명령을 받지 않는다.
+Follower 전용 모드(`dual.launch.py leader:=false`)에서는 각 Follower가 자기 토픽
+`/omx/{left,right}/follower/arm_controller/joint_trajectory`만 구독한다.
+
+```bash
+# 1) teleop 종료: Follower가 처지지 않도록 지지한 뒤 실행
+python3 tools/omx_dual_teleop/omx.py stop both
+# 2) Follower만 시작: Follower 포트만 점유·PING 확인, Leader 포트는 열지 않음
+python3 tools/omx_dual_teleop/omx.py start followers --armed
+python3 tools/omx_dual_teleop/omx.py status
+```
+
+같은 쪽 팔에서 teleop·Follower 전용·mock 세션은 동시에 실행할 수 없다(`Stop ... before starting ...`).
+Cyclo에서 **Inference → Real Robot Deploy**를 선택하고 Start한다. 정책 출력 12차원은 L 6개, R 6개 순으로
+각 Follower 컨트롤러에 나뉘어 전달된다. 현재 자세 유지(hold)와 Slow Start는 각 팔의 Follower 상태만 사용하며,
+한쪽 팔 상태가 없거나 오래되면 명령을 보내지 않는다. 처음에는 3D Sim Deploy로 확인한 뒤 전환하고,
+작업 반경에서 사람을 제거하고 물리적 정지 수단을 준비한다.
+
+데이터 수집으로 돌아갈 때는 `stop followers` 후 `start both --armed`로 다시 시작한다.
+
+> 안전 승인 필요: 이 경로의 명령은 AGENTS.md §8의 Control Manager/Arbiter를 거치지 않고
+> Follower 컨트롤러로 직접 전달된다. 저장 자세(Saved Pose)는 양팔 관절 이름이 겹쳐 지원하지 않는다(UNVERIFIED).
+> `verify`/`observe`는 Leader 토픽을 전제로 하므로 Follower 전용 모드에서는 Leader 항목이 실패로 표시된다.
 
 ## 비구동 검증
 

@@ -20,7 +20,9 @@ def birth(pid):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('action', choices=['run', 'stop', 'status'])
-    parser.add_argument('unit', choices=['left', 'right', 'mock-left', 'mock-right', 'cameras', 'router'])
+    parser.add_argument('unit', choices=['left', 'right', 'mock-left', 'mock-right', 'cameras', 'router',
+                                         'left-follower', 'right-follower',
+                                         'mock-left-follower', 'mock-right-follower'])
     args = parser.parse_args()
     STATE.mkdir(exist_ok=True)
     record = STATE / f'{args.unit}.json'
@@ -54,9 +56,10 @@ def main():
     elif args.unit == 'cameras':
         command = ['ros2', 'launch', str(ROOT / 'cameras.launch.py')]
     else:
-        side = args.unit.removeprefix('mock-')
+        side = args.unit.removeprefix('mock-').removesuffix('-follower')
         command = ['ros2', 'launch', str(ROOT / 'dual.launch.py'), f'side:={side}',
-                   'mock:=' + ('true' if args.unit.startswith('mock-') else 'false')]
+                   'mock:=' + ('true' if args.unit.startswith('mock-') else 'false'),
+                   'leader:=' + ('false' if args.unit.endswith('-follower') else 'true')]
     stopped = False
 
     def stop(_sig, _frame):

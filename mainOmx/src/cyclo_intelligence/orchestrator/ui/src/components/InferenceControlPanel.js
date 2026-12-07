@@ -697,6 +697,13 @@ export default function InferenceControlPanel() {
                 Keep people clear of the robot workspace before continuing.
                 For first-time inference, test with 3D Sim Deploy before switching to Real Robot Deploy.
               </p>
+              {robotType === 'omx_dual' && (
+                <p className="rounded-md border border-orange-200 bg-orange-50 p-2 font-semibold text-orange-800">
+                  OMX Dual: start the followers only
+                  (<code>omx.py start followers --armed</code>) and keep both Leaders off.
+                  Left and right arms both move.
+                </p>
+              )}
               {pendingRobotDeployIntent.willRunInitialPoseSync && (
                 <p className="font-semibold text-orange-800">
                   Slow Start: {Number(taskInfo.initialPoseSyncDurationS || 5).toFixed(1)} s

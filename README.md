@@ -92,6 +92,51 @@ python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py prepare
 - LeRobot 워커는 healthy이고 GPU를 인식합니다(PyTorch 2.11.0+cu128). 실제 학습·추론은 **NOT RUN**, 추론 명령이 로봇까지 전달되는지 **UNVERIFIED**.
 - 추가 의존성: NVIDIA Container Toolkit 1.20.2 (Apache-2.0).
 
+## OMX Dual (양팔) — Cyclo 웹 버튼으로 실행
+
+양팔(L/R) 텔레옵과 추론을 Cyclo 웹 UI의 Home 탭 버튼으로 켜고 끕니다.
+
+**처음 한 번 / `git pull` 받은 뒤** (저장소 루트에서)
+
+```bash
+mainOmx/scripts/cyclo_sync.sh        # omx_dual 로봇 설정 등록
+mainOmx/scripts/cyclo_ui.sh deploy   # 패널이 들어간 UI 빌드·복사 (도커 이미지에는 원래 UI만 있음)
+docker restart cyclo_intelligence    # 새 웹 API 적용
+python3 mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/omx.py prepare   # 양팔 도구를 컨테이너에 복사
+```
+
+컨테이너를 새로 만든 뒤에도 위 명령을 다시 실행합니다. 다른 OpenRB 보드를 쓰면 `omx_dual_teleop/devices.json`의 시리얼 ID를 바꾼 뒤 `prepare`합니다.
+
+**실행**
+
+```bash
+# 터미널 1 (먼저)
+docker exec -it open_manipulator bash
+zenohd
+```
+
+```bash
+# 터미널 2
+docker exec -it cyclo_intelligence bash
+cyclo_intelligence
+```
+
+http://localhost:7080 → **Home → Robot Type Selection에서 `omx_dual` → Set Robot Type** → 아래 **OMX Dual Control** 패널의 버튼을 사용합니다.
+
+**카메라 번호 지정** (새 PC에서 처음 한 번, 카메라 케이블을 옮겼을 때)
+
+1. 패널에서 카메라를 끈 상태(**Cameras off**)로 **Camera assignment (this PC)** → **Detect cameras**
+2. 우리 카메라(Innomaker, SNAP U2)만 미리보기와 함께 나옵니다. 사진을 보고 각각 camera1–4를 고릅니다(쓰지 않는 카메라는 **Not used**).
+3. **Save assignment** → 이 PC에만 저장됩니다(`devices.local.json`, git에 올라가지 않음).
+
+녹화할 때와 추론할 때 같은 번호가 같은 카메라여야 합니다. 같은 모델끼리 바꿔 꽂으면 자동으로 알 수 없으니 미리보기로 확인하세요([자세히](mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/README.md#카메라-번호-지정-pc를-바꿨거나-카메라-케이블을-옮겼을-때)).
+
+- 컨테이너 오류가 나면 `docker start open_manipulator cyclo_intelligence`를 먼저 실행합니다.
+- ACT 학습·추론에는 `docker start lerobot_server`도 필요합니다(`docker ps`에서 `(healthy)` 확인).
+- 실물 팔을 연결한 상태의 패널 동작은 **NOT RUN — 검증 필요**입니다.
+
+버튼 설명, 문제 해결, 터미널 명령으로 제어하는 방법은 [OMX Dual 가이드](mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/README.md)를 참고하세요.
+
 ## subOmx 시작 (teleop·카메라)
 
 ```bash

@@ -235,6 +235,17 @@ class ControlLoopSafetyTests(unittest.TestCase):
 
         self.assertEqual(robot.state_subscription_changes, [True, False])
 
+    def test_dual_supports_real_robot_publishing(self) -> None:
+        loop = ControlLoop(requester=object())
+        robot = FakeRobot()
+        robot._robot_type = "omx_dual"
+        with mock.patch.object(control_loop_module, "RobotClient", return_value=robot) as factory:
+            loop.configure(robot_type="omx_dual", publish_to_robot=False)
+            self.assertTrue(factory.call_args.kwargs["enable_command_publishers"])
+            loop.set_publish_to_robot(True)
+        self.assertTrue(loop._publish_to_robot)
+        self.assertFalse(loop._lpf_omx)
+
     def test_emergency_stop_clears_buffer_and_holds_current_pose(self) -> None:
         robot = FakeRobot()
         processor = FakeProcessor(actions=[[1.0]], buffer_size=1)

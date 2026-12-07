@@ -494,6 +494,7 @@ export default function RobotViewer3D({
   urdfPathOverride = '',
   endEffectorLinksOverride = NO_EXTRA_LINKS,
   stateJointTopicsOverride,
+  previewJointPrefix,
   showLiveStatus = false,
 }) {
   const globalRobotType = useSelector((state) => state.tasks.robotType);
@@ -622,6 +623,7 @@ export default function RobotViewer3D({
       visualizationSource,
       liveUpdateHz,
       enableActionPreview: showSourceSelector,
+      previewJointPrefix,
       stateTopics: liveStateTopics,
       actionTopics: liveActionTopics,
     },
@@ -707,7 +709,7 @@ export default function RobotViewer3D({
       </button>
         </>
       )}
-      {showLiveStatus && (
+      {showLiveStatus && visualizationSource === 'state' && (
         <span role="status" className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-xs text-white">
           {stateLive ? 'Live' : 'No joint data'}
         </span>

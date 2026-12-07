@@ -20,10 +20,12 @@ class ChannelMapping:
                 continue
             if spec.get("msg_type") != "sensor_msgs/msg/JointState":
                 continue
-            for name in spec.get("joint_names", []):
+            prefix = spec.get("policy_joint_prefix")
+            for joint_name in spec.get("joint_names", []):
+                name = f"{prefix}.{joint_name}" if prefix else joint_name
                 if name in available:
                     raise ValueError(f"Ambiguous state channel: {name}")
-                available[name] = group
+                available[name] = (group, joint_name)
         velocities = {}
         if "odom" in robot._config.get("sensors", {}):
             velocities = {f"{kind}_{axis}": (f"sensor:odom.{kind}_velocity", index)
@@ -32,7 +34,8 @@ class ChannelMapping:
             raise ValueError("Joint and velocity channel names overlap")
 
         commands = {}
-        for group, spec in sorted(robot._action_groups.items()):
+        preview_groups = getattr(robot, "_preview_action_groups", {})
+        for group, spec in sorted((preview_groups or robot._action_groups).items()):
             if spec["msg_type"] == "geometry_msgs/msg/Twist":
                 names = ["linear_x", "linear_y", "angular_z"]
                 if spec.get("joint_names", names) != names:
@@ -47,6 +50,8 @@ class ChannelMapping:
             raise ValueError("Robot command channels must be nonempty and unambiguous")
 
         legacy = metadata is None
+        if preview_groups and legacy:
+            raise ValueError("OMX Dual requires verified checkpoint or training dataset channel names")
         if legacy:
             state_names = [name for modality in legacy_modalities
                            for name in (["linear_x", "linear_y", "angular_z"] if modality == "mobile"
@@ -60,6 +65,8 @@ class ChannelMapping:
             raise
         self.state_names = tuple(metadata["state_names"])
         self.action_names = tuple(metadata["action_names"])
+        if preview_groups and (set(self.state_names) != set(available) or set(self.action_names) != set(all_actions)):
+            raise ValueError("OMX Dual requires all state and action channels for both arms")
         missing = set(self.state_names) - available.keys() - velocities.keys()
         if missing:
             raise ValueError(f"Unknown state channels: {sorted(missing)}")
@@ -84,12 +91,14 @@ class ChannelMapping:
         parents = {}
         for name in self.state_names:
             if name in available:
-                parents.setdefault(available[name], []).append(name)
-        self.joint_views = {f"follower_cyclo_input_{i}": {"parent": parent, "joint_names": names}
-                            for i, (parent, names) in enumerate(parents.items())}
+                parent, joint_name = available[name]
+                parents.setdefault(parent, []).append((name, joint_name))
+        self.joint_views = {}
         locations = dict(velocities)
-        for group, spec in self.joint_views.items():
-            locations.update({name: (f"joint:{group}", index) for index, name in enumerate(spec["joint_names"])})
+        for i, (parent, channels) in enumerate(parents.items()):
+            group = f"follower_cyclo_input_{i}"
+            self.joint_views[group] = {"parent": parent, "joint_names": [joint_name for _, joint_name in channels]}
+            locations.update({name: (f"joint:{group}", index) for index, (name, _) in enumerate(channels)})
         self.state_sources = tuple(dict.fromkeys(locations[name][0] for name in self.state_names))
         self.state_indices = tuple((self.state_sources.index(locations[name][0]), locations[name][1])
                                    for name in self.state_names)

@@ -16,7 +16,9 @@
 
 import React from 'react';
 import clsx from 'clsx';
+import { useSelector } from 'react-redux';
 import RobotTypeSelector from '../components/RobotTypeSelector';
+import OmxDualControlPanel from '../components/OmxDualControlPanel';
 import HeartbeatStatus from '../components/HeartbeatStatus';
 import packageJson from '../../package.json';
 import { FaGithub, FaYoutube } from 'react-icons/fa';
@@ -24,6 +26,7 @@ import { SiHuggingface } from 'react-icons/si';
 import { FaExternalLinkAlt } from 'react-icons/fa';
 
 export default function HomePage() {
+  const robotType = useSelector((state) => state.tasks.robotType);
   const classContainer = clsx(
     'w-full',
     'h-full',
@@ -120,9 +123,12 @@ export default function HomePage() {
       <div className={classHeartbeatStatus}>
         <HeartbeatStatus />
       </div>
-      <div className="flex flex-raw items-center justify-center gap-16">
-        {aboutCycloIntelligence()}
-        <RobotTypeSelector />
+      <div className="flex flex-col items-center gap-6">
+        <div className="flex flex-raw items-center justify-center gap-16">
+          {aboutCycloIntelligence()}
+          <RobotTypeSelector />
+        </div>
+        {robotType === 'omx_dual' && <OmxDualControlPanel />}
       </div>
     </div>
   );
