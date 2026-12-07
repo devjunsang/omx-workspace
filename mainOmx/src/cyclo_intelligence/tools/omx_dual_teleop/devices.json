@@ -5,8 +5,8 @@
     "right": {"leader": "AF27855250323952582E3120FF05231D", "follower": "1A6E643A50323952582E3120FF07262C"}
   },
   "gripper_limits_rad": {
-    "note": "UNVERIFIED. Follower gripper_joint_1 command range for gripper_guard.py. Hand-measured stops 2026-12-07 (torque off, read-only): left closed +0.002 / open +1.155, right closed -0.086 / open +0.907. min = closed + 0.02, max = open - 0.05.",
-    "left": {"min": 0.022, "max": 1.105},
+    "note": "UNVERIFIED. Follower gripper_joint_1 command range for gripper_guard.py. Hand-measured stops 2026-12-07 (torque off, read-only): left (replacement follower 25F68572) closed +0.058 / open +0.913, right closed -0.086 / open +0.907. min = closed + 0.02, max = open - 0.05. Re-measure after replacing a follower.",
+    "left": {"min": 0.078, "max": 0.863},
     "right": {"min": -0.066, "max": 0.857}
   },
   "camera_models": {"camera1": "Innomaker", "camera2": "Innomaker", "camera3": "SNAP U2", "camera4": "SNAP U2"},

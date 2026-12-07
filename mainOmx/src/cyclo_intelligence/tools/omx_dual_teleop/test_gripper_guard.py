@@ -46,7 +46,7 @@ class GripperGuardTests(unittest.TestCase):
 
     def test_shared_config_limits_are_valid_and_inside_measured_stops(self):
         cfg = json.loads((ROOT / 'devices.json').read_text())
-        stops = {'left': (0.002, 1.155), 'right': (-0.086, 0.907)}  # hand-measured, UNVERIFIED
+        stops = {'left': (0.058, 0.913), 'right': (-0.086, 0.907)}  # hand-measured, UNVERIFIED
         for side, (closed, opened) in stops.items():
             low, high = side_limits(cfg, side)
             self.assertGreater(low, closed)

@@ -162,7 +162,9 @@ Follower 집게(ID 16)는 전류 기반 위치 모드(Goal Current 600)라서 �
 `gripper_guard.py`는 `gripper_joint_1` 위치만 `devices.json`의 `gripper_limits_rad` 범위로 자르고
 다른 관절과 필드는 그대로 전달한다. 스스로 명령을 만들지 않으며, 멈추면 Follower는 마지막 목표를 유지한다.
 범위는 토크를 끈 상태에서 손으로 끝까지 닫고 연 위치(읽기 전용 측정)에서 닫힘 +0.02, 열림 -0.05 rad를 둔 값이고
-**UNVERIFIED**다. 로봇(Follower 보드)을 바꾸면 다시 측정한다. 범위가 없거나 잘못되면 launch가 시작을 거부한다.
+**UNVERIFIED**다. 로봇(Follower 보드)을 바꾸면 다시 측정한다.
+교체한 L Follower(`25F68572…`)는 닫힘 +0.058 / 열림 +0.913 rad로 이전 L(+0.002 / +1.155)과 달라 L 범위를 0.078–0.863으로 바꿨다.
+새 L 집게는 토크를 끈 상태에서 손으로 움직일 때 뻑뻑했다(사용자 확인). 범위가 없거나 잘못되면 launch가 시작을 거부한다.
 
 - Cyclo가 녹화하는 action은 여전히 `/omx/{left,right}/leader/joint_trajectory`(제한 전 값)다.
   녹화 action과 실제 Follower 입력의 집게 값이 범위 밖에서 다르다. 녹화 토픽을 바꿀지는 **TBD**.
