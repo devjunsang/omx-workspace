@@ -180,7 +180,7 @@ def stage():
     # Unchanged sources are never recopied. Do not replace launch/config code
     # that is being used by an active robot or mock session.
     inside('mkdir', '-p', TARGET)
-    for name in ['devices.json', 'dual.launch.py', 'trigger_ramp.py', 'cameras.launch.py', 'session.py',
+    for name in ['devices.json', 'dual.launch.py', 'trigger_ramp.py', 'smoother.py', 'cameras.launch.py', 'session.py',
                  'probe_serial.py', 'observe.py', 'camera_settings.py']:
         old = subprocess.run(['docker', 'exec', CONTAINER, 'sha256sum', f'{TARGET}/{name}'],
                              text=True, capture_output=True)
@@ -189,7 +189,7 @@ def stage():
         digest = hashlib.sha256(content).hexdigest()
         if old.returncode == 0 and old.stdout.split()[0] == digest:
             continue
-        if name in ('devices.json', 'dual.launch.py', 'trigger_ramp.py', 'session.py'):
+        if name in ('devices.json', 'dual.launch.py', 'trigger_ramp.py', 'smoother.py', 'session.py'):
             camera_only = False
             if name == 'devices.json':
                 old_cfg = subprocess.run(['docker', 'exec', CONTAINER, 'cat', f'{TARGET}/{name}'], text=True, capture_output=True)

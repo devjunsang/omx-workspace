@@ -29,7 +29,7 @@ def ramp(start_rad, target_rad, duration_s, rate_hz=RATE_HZ):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ns', required=True, help='Leader namespace, e.g. /omx/left/leader')
-    parser.add_argument('--duration', type=float, default=3.0, help='ramp time in s')
+    parser.add_argument('--duration', type=float, default=6.0, help='ramp time in s')
     parser.add_argument('--wait', type=float, default=5.0, help='max wait for joint_states in s')
     args = parser.parse_args(argv)
     if args.duration <= 0:

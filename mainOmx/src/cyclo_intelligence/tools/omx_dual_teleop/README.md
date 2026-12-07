@@ -165,8 +165,30 @@ Follower 초기 자세 실행기는 넣지 않았다. Leader 방아쇠 시작 �
 `-0.7`이다. spawner 종료 후 `trigger_ramp.py`가 `/omx/<side>/leader/joint_states`에서 방아쇠 현재 위치를 읽고,
 `/omx/<side>/leader/trigger_position_controller/commands`에 현재 위치에서 `-0.7`까지 직선 램프를 50 Hz로 보낸 뒤
 `-0.7`을 50회 더 보낸다. 공식처럼 한 번에 보내면 집게가 순간적으로 확 벌어지므로 천천히 열리게 했다.
-램프 시간은 launch 인자 `trigger_ramp_s`(기본 3.0초)다. 5초 안에 현재 위치를 읽지 못하면 명령을 보내지 않는다.
-mock 확인(2026-12-07): 0 → -0.7 rad를 3.01초, 표본당 최대 0.0047 rad로 이동. 실물 확인은 **UNVERIFIED**.
+램프 시간은 launch 인자 `trigger_ramp_s`(기본 6.0초)다. 5초 안에 현재 위치를 읽지 못하면 명령을 보내지 않는다.
+mock 확인(2026-12-07): 3초 설정에서 0 → -0.7 rad를 3.01초, 6초 설정에서 7.06초(유지 50회 포함). 실물 확인은 **UNVERIFIED**.
+2026-12-07 실물 L(Leader `5BD83DA4`): 3초 램프로 시작했을 때 방아쇠(ID 6)가 +0.178에서 움직이지 않았고,
+ID 6에 Hardware Error 1(Input Voltage)이 남았다. 모터 전압은 4.2 V(한계 3.5–7.0 V)로 USB 전원 강하가 의심된다
+(**UNVERIFIED**). 전류를 줄이려고 램프를 6초로 늘렸다. 오류는 보드 전원을 다시 넣어야 풀린다.
+
+### Follower 속도 제한 (smooth, 기본 켜짐)
+
+텔레옵(`left`, `right`, `both`, mock 포함)은 Leader와 Follower 사이에 `smoother.py`를 넣는다.
+`scripts/motion_smoothing/smoother.py`의 복사본이다. Cyclo 컨테이너에는 `cyclo_intelligence`만 마운트되기 때문이며,
+`test_smoothing.py`가 두 파일이 같은지 검사한다.
+
+- 경로: `/omx/<side>/leader/joint_trajectory` → smoother(`/omx/<side>/omx_motion_smoother_test`)
+  → `/omx/<side>/smoother/joint_trajectory` → `/omx/<side>/follower/arm_controller`.
+  추론용 `/omx/<side>/follower/arm_controller/joint_trajectory`는 텔레옵 중 구독자가 없다.
+- 시작: Follower 실측 위치에서 출발해 `smooth_sync_vel`(0.2 rad/s)로 Leader 자세(집게 포함)에 맞춘 뒤 따라간다.
+- 제한: 관절 1.0 rad/s·3.0 rad/s², 집게 1.0 rad/s·5.0 rad/s². 모두 **UNVERIFIED** 시험값이며
+  launch 인자 `smooth_max_vel`, `smooth_max_acc`, `smooth_gripper_vel`, `smooth_gripper_acc`로 바꾼다.
+- Leader/Follower 데이터가 끊기거나 Follower가 명령에서 0.6 rad 넘게 0.25초 이상 벗어나면(걸림·과부하) 명령을 멈추고
+  Follower는 마지막 명령을 유지한다. 다시 움직이려면 해당 유닛을 껐다 켠다. 비상정지가 아니다.
+- Cyclo가 녹화하는 action은 그대로 Leader 원본 `leader/joint_trajectory`이다. Follower는 이 값보다 늦게 따라간다.
+- `smooth:=false`로 기존 직결(속도 제한 없음)로 되돌린다.
+- mock 확인(2026-12-07): SYNC → TRACK 전환, 집게 명령 0.7 일치, 명령 그래프 위와 같음.
+  시작 직후 `arm_controller`에서 `Failed to set value for joint 'joint4'` 오류가 1회 기록됨(원인 **UNVERIFIED**).
 방아쇠 모터(ID 6)는 전류 기반 위치 모드(Current Limit 300)라 이 명령이 방아쇠를 놓았을 때 돌아갈 위치가 된다.
 이 명령이 없으면 방아쇠가 닫힘 쪽 끝(+0.18)에 머물러 Follower 집게가 닫힘 한계 너머(약 -0.18 rad)로
 계속 명령받는다. 2026-12-07 이 상태에서 L Follower 집게(ID 16)가 Hardware Error 16(Electrical Shock)을 반복했다.
