@@ -191,10 +191,11 @@ ID 6에 Hardware Error 1(Input Voltage)이 남았다. 모터 전압은 4.2 V(한
   → `/omx/<side>/smoother/joint_trajectory` → `/omx/<side>/follower/arm_controller`.
   추론용 `/omx/<side>/follower/arm_controller/joint_trajectory`는 텔레옵 중 구독자가 없다.
 - 시작(초기 연결): Follower 실측 위치에서 출발해 `smooth_sync_vel`(0.2 rad/s)로 Leader 자세(집게 포함)에 맞춘다.
-- 추종: 속도 제한 없는 직결 경로의 속도, 즉 Follower 모터 위치 프로파일(공식 xacro의 Profile Velocity 50,
-  Profile Acceleration 25 → 1.199 rad/s, 9.363 rad/s²)의 `smooth_track_ratio`(기본 0.8)로 제한한다.
-  기본값은 관절·집게 모두 0.959 rad/s, 7.49 rad/s²이고, `track_limits.py`가 launch 때 Follower URDF에서 계산한다
-  (단위: ROBOTIS e-manual XL430-W250/XL330-M288 0.229 rev/min, 214.577 rev/min²). 실물 적합성은 **UNVERIFIED**.
+- 추종: 스무더가 추가로 제한하지 않는다. 상한은 직결 경로에도 걸리는 Follower 모터 위치 프로파일
+  (공식 xacro의 Profile Velocity 50, Profile Acceleration 25 → 1.199 rad/s, 9.363 rad/s²)이며
+  `smooth_track_ratio`(기본 1.0)로 낮출 수 있다(예: 0.8 → 0.959 rad/s, 7.49 rad/s²). `track_limits.py`가 launch 때
+  Follower URDF에서 계산한다(단위: ROBOTIS e-manual XL430-W250/XL330-M288 0.229 rev/min, 214.577 rev/min²).
+  저역 필터 `smooth_filter_tau`는 기본 0(지연 없음)이다. 데이터 끊김·걸림 정지는 그대로 동작한다.
 - Leader/Follower 데이터가 끊기거나 Follower가 명령에서 0.6 rad 넘게 0.25초 이상 벗어나면(걸림·과부하) 명령을 멈추고
   Follower는 마지막 명령을 유지한다. 다시 움직이려면 해당 유닛을 껐다 켠다. 비상정지가 아니다.
 - Cyclo가 녹화하는 action은 그대로 Leader 원본 `leader/joint_trajectory`이다. Follower는 이 값보다 늦게 따라간다.

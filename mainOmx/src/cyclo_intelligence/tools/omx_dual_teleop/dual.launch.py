@@ -12,8 +12,9 @@ smooth:=true (default) puts smoother.py (copy of scripts/motion_smoothing/smooth
 between the Leader and the Follower: the Follower starts from its measured position and
 moves to the Leader pose (gripper included) at smooth_sync_vel (slow first connection),
 then follows on its own /omx/<side>/smoother/joint_trajectory at smooth_track_ratio
-(default 0.8) of the Follower motors' own position profile, the speed of the direct path
-(track_limits.py: 0.959 rad/s, 7.49 rad/s^2 with the official profile). Cyclo still
+(default 1.0) of the Follower motors' own position profile, which the motors apply on the
+direct path too (track_limits.py: 1.199 rad/s, 9.363 rad/s^2 with the official profile),
+with smooth_filter_tau (default 0: no added lag). The stale-data and jam stops stay. Cyclo still
 records the raw /omx/<side>/leader/joint_trajectory as action. smooth:=false restores
 the direct Leader -> Follower remap (no speed limit).
 
@@ -98,8 +99,12 @@ def smoother_process(side, context, follower_urdf):
         raise ValueError('smooth_sync_vel must be > 0')
     velocity, acceleration = track_limits(
         follower_urdf, float(LaunchConfiguration('smooth_track_ratio').perform(context)))
+    tau = float(LaunchConfiguration('smooth_filter_tau').perform(context))
+    if tau < 0:
+        raise ValueError('smooth_filter_tau must be >= 0')
     values = {'sync_vel_rad_s': sync, 'max_vel_rad_s': velocity, 'max_acc_rad_s2': acceleration,
-              'gripper_max_vel_rad_s': velocity, 'gripper_max_acc_rad_s2': acceleration}
+              'gripper_max_vel_rad_s': velocity, 'gripper_max_acc_rad_s2': acceleration,
+              'filter_tau_s': tau, 'output_tau_s': tau}
     params = [arg for name, value in values.items() for arg in ('-p', f'{name}:={value:.4f}')]
     return ExecuteProcess(name='smoother', output='screen', cmd=[
         'python3', str(ROOT / 'smoother.py'), '--ros-args', '-r', f'__ns:=/omx/{side}',
@@ -115,5 +120,6 @@ def generate_launch_description():
                               DeclareLaunchArgument('trigger_ramp_s', default_value='6.0'),
                               DeclareLaunchArgument('smooth', default_value='true'),
                               DeclareLaunchArgument('smooth_sync_vel', default_value='0.2'),
-                              DeclareLaunchArgument('smooth_track_ratio', default_value='0.8'),
+                              DeclareLaunchArgument('smooth_track_ratio', default_value='1.0'),
+                              DeclareLaunchArgument('smooth_filter_tau', default_value='0.0'),
                               OpaqueFunction(function=setup)])
