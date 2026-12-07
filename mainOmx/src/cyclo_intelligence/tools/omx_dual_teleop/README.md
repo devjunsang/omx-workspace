@@ -181,9 +181,11 @@ ID 6에 Hardware Error 1(Input Voltage)이 남았다. 모터 전압은 4.2 V(한
 시작 직후 Leader 방아쇠가 스스로 열림 쪽으로 움직이고 Follower 집게도 열린다. 놓으면 열림, 당기면 닫힘이다.
 그래도 실제 hardware/controller 활성화와 Leader 추종 과정에서 움직일 수 있다.
 
-### Follower 속도 제한 (smooth, 기본 켜짐)
+### Follower 속도 제한 (smooth, 기본 꺼짐)
 
-텔레옵(`left`, `right`, `both`, mock 포함)은 Leader와 Follower 사이에 `smoother.py`를 넣는다.
+2026-12-07 사용자 요청으로 기본값을 `smooth:=false`(Leader → Follower 직결)로 바꿨다. 직결에서는 시작 시 저속 동기화가 없고
+Follower가 모터 위치 프로파일 속도(1.199 rad/s)로 Leader 자세로 바로 이동한다. 시작 전 팔을 받친다.
+`smooth:=true`로 launch하면 Leader와 Follower 사이에 `smoother.py`를 넣는다.
 `scripts/motion_smoothing/smoother.py`의 복사본이다. Cyclo 컨테이너에는 `cyclo_intelligence`만 마운트되기 때문이며,
 `test_smoothing.py`가 두 파일이 같은지 검사한다.
 
@@ -199,7 +201,7 @@ ID 6에 Hardware Error 1(Input Voltage)이 남았다. 모터 전압은 4.2 V(한
 - Leader/Follower 데이터가 끊기거나 Follower가 명령에서 0.6 rad 넘게 0.25초 이상 벗어나면(걸림·과부하) 명령을 멈추고
   Follower는 마지막 명령을 유지한다. 다시 움직이려면 해당 유닛을 껐다 켠다. 비상정지가 아니다.
 - Cyclo가 녹화하는 action은 그대로 Leader 원본 `leader/joint_trajectory`이다. Follower는 이 값보다 늦게 따라간다.
-- `smooth:=false`로 기존 직결(속도 제한 없음)로 되돌린다.
+- `smooth:=false`(기본)는 직결이다. 스무더 자체 제한은 없고 Follower 모터 위치 프로파일만 적용된다.
 - mock 확인(2026-12-07): SYNC → TRACK 전환, 집게 명령 0.7 일치, 명령 그래프 위와 같음.
   시작 직후 `arm_controller`에서 `Failed to set value for joint 'joint4'` 오류가 1회 기록됨(원인 **UNVERIFIED**).
 - 실물 확인(2026-12-07, 이전 제한 1.0 rad/s·3.0 rad/s²): 양팔 40초 동안 6관절·집게 모두 추종, 오류·USB 끊김 0건.

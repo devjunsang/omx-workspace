@@ -118,7 +118,7 @@ def generate_launch_description():
                               DeclareLaunchArgument('mock', default_value='true'),
                               DeclareLaunchArgument('leader', default_value='true'),
                               DeclareLaunchArgument('trigger_ramp_s', default_value='6.0'),
-                              DeclareLaunchArgument('smooth', default_value='true'),
+                              DeclareLaunchArgument('smooth', default_value='false'),
                               DeclareLaunchArgument('smooth_sync_vel', default_value='0.2'),
                               DeclareLaunchArgument('smooth_track_ratio', default_value='1.0'),
                               DeclareLaunchArgument('smooth_filter_tau', default_value='0.0'),
