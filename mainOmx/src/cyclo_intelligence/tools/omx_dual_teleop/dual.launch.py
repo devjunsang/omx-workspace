@@ -1,10 +1,11 @@
 """Isolated OMX teleoperation using the installed xacro and controller plugins.
 
-No initial-pose executor. The Leader trigger gets the same start command as the
-official omx_l_leader_ai.launch.py (data: [-0.7], 50 messages at 50 Hz, after the
-spawner exits), on this set's namespaced trigger_position_controller. Without it
-the trigger rests at its closed end and the Follower gripper is commanded past
-its closed stop. Hardware mode still enables controllers and can move: launch
+No initial-pose executor. After the spawner exits, the Leader trigger is moved
+to the official omx_l_leader_ai.launch.py start target (-0.7) on this set's
+namespaced trigger_position_controller, by trigger_ramp.py: a linear ramp from the
+measured position over trigger_ramp_s seconds (default 3), then 50 messages at the
+target. Without it the trigger rests at its closed end and the Follower gripper is
+commanded past its closed stop. Hardware mode still enables controllers and can move: launch
 only after physical identification and consent.
 
 leader:=false starts the Follower alone for policy inference. Its arm_controller
@@ -64,11 +65,11 @@ def setup(context):
                                   '--controller-manager-timeout', '30'], output='screen')
         actions.append(spawner)
         if role == 'leader':
-            # Official Leader trigger start command (omx_l_leader_ai.launch.py), namespaced.
-            trigger = ExecuteProcess(name='trigger_position_command', output='screen', cmd=[
-                'ros2', 'topic', 'pub', '-r', '50', '-t', '50', '-p', '50',
-                f'{ns}/trigger_position_controller/commands',
-                'std_msgs/msg/Float64MultiArray', 'data: [-0.7]'])
+            # Official Leader trigger start target (-0.7, omx_l_leader_ai.launch.py), namespaced,
+            # reached by a slow ramp from the measured position instead of one jump.
+            trigger = ExecuteProcess(name='trigger_ramp', output='screen', cmd=[
+                'python3', str(ROOT / 'trigger_ramp.py'), '--ns', ns,
+                '--duration', LaunchConfiguration('trigger_ramp_s').perform(context)])
             actions.append(RegisterEventHandler(OnProcessExit(target_action=spawner, on_exit=[trigger])))
     return actions
 
@@ -77,4 +78,5 @@ def generate_launch_description():
     return LaunchDescription([DeclareLaunchArgument('side', default_value='left'),
                               DeclareLaunchArgument('mock', default_value='true'),
                               DeclareLaunchArgument('leader', default_value='true'),
+                              DeclareLaunchArgument('trigger_ramp_s', default_value='3.0'),
                               OpaqueFunction(function=setup)])

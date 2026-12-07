@@ -161,8 +161,12 @@ Follower arm controller의 입력만 같은 세트의 Leader 명령으로 remap�
 이 구성은 양팔 충돌 회피 알고리즘을 제공하지 않는다. collision flag 토픽을 분리했지만
 충돌 검출기를 새로 실행하지는 않는다. 물리적 작업 반경을 분리해야 한다.
 
-Follower 초기 자세 실행기는 넣지 않았다. Leader 방아쇠 시작 명령은 공식 `omx_l_leader_ai.launch.py`와 같게
-spawner 종료 후 `/omx/<side>/leader/trigger_position_controller/commands`에 `data: [-0.7]`을 50 Hz로 50회 보낸다.
+Follower 초기 자세 실행기는 넣지 않았다. Leader 방아쇠 시작 목표는 공식 `omx_l_leader_ai.launch.py`와 같은
+`-0.7`이다. spawner 종료 후 `trigger_ramp.py`가 `/omx/<side>/leader/joint_states`에서 방아쇠 현재 위치를 읽고,
+`/omx/<side>/leader/trigger_position_controller/commands`에 현재 위치에서 `-0.7`까지 직선 램프를 50 Hz로 보낸 뒤
+`-0.7`을 50회 더 보낸다. 공식처럼 한 번에 보내면 집게가 순간적으로 확 벌어지므로 천천히 열리게 했다.
+램프 시간은 launch 인자 `trigger_ramp_s`(기본 3.0초)다. 5초 안에 현재 위치를 읽지 못하면 명령을 보내지 않는다.
+mock 확인(2026-12-07): 0 → -0.7 rad를 3.01초, 표본당 최대 0.0047 rad로 이동. 실물 확인은 **UNVERIFIED**.
 방아쇠 모터(ID 6)는 전류 기반 위치 모드(Current Limit 300)라 이 명령이 방아쇠를 놓았을 때 돌아갈 위치가 된다.
 이 명령이 없으면 방아쇠가 닫힘 쪽 끝(+0.18)에 머물러 Follower 집게가 닫힘 한계 너머(약 -0.18 rad)로
 계속 명령받는다. 2026-12-07 이 상태에서 L Follower 집게(ID 16)가 Hardware Error 16(Electrical Shock)을 반복했다.
