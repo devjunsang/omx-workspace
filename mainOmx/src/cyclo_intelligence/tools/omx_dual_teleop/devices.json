@@ -1,7 +1,7 @@
 {
   "mapping_confirmed": true,
   "pairs": {
-    "left": {"leader": "8476366E50323952582E3120FF061425", "follower": "826540C950323952582E3120FF070C2C"},
+    "left": {"leader": "5BD83DA45157375037202020FF0F1E17", "follower": "25F6857250323952582E3120FF060C26"},
     "right": {"leader": "AF27855250323952582E3120FF05231D", "follower": "1A6E643A50323952582E3120FF07262C"}
   },
   "gripper_limits_rad": {
