@@ -1,7 +1,22 @@
 """Isolated OMX teleoperation using the installed xacro and controller plugins.
 
-No initial-pose executor, no Leader trigger command. Hardware mode still enables
-controllers and can move: launch only after physical identification and consent.
+No initial-pose executor. After the spawner exits, the Leader trigger is moved
+to the official omx_l_leader_ai.launch.py start target (-0.7) on this set's
+namespaced trigger_position_controller, by trigger_ramp.py: a linear ramp from the
+measured position over trigger_ramp_s seconds (default 6), then 50 messages at the
+target. Without it the trigger rests at its closed end and the Follower gripper is
+commanded past its closed stop. Hardware mode still enables controllers and can move: launch
+only after physical identification and consent.
+
+smooth:=true (default) puts smoother.py (copy of scripts/motion_smoothing/smoother.py)
+between the Leader and the Follower: the Follower starts from its measured position and
+moves to the Leader pose (gripper included) at smooth_sync_vel (slow first connection),
+then follows on its own /omx/<side>/smoother/joint_trajectory at smooth_track_ratio
+(default 1.0) of the Follower motors' own position profile, which the motors apply on the
+direct path too (track_limits.py: 1.199 rad/s, 9.363 rad/s^2 with the official profile),
+with smooth_filter_tau (default 0: no added lag). The stale-data and jam stops stay. Cyclo still
+records the raw /omx/<side>/leader/joint_trajectory as action. smooth:=false restores
+the direct Leader -> Follower remap (no speed limit).
 
 leader:=false starts the Follower alone for policy inference. Its arm_controller
 then listens on its own /omx/<side>/follower/arm_controller/joint_trajectory and
@@ -9,16 +24,20 @@ no Leader topic can drive it.
 """
 import json
 from pathlib import Path
+import sys
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, RegisterEventHandler
+from launch.event_handlers import OnProcessExit
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 import xacro
 
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from track_limits import track_limits  # noqa: E402  (staged next to this file)
 
 
 def setup(context):
@@ -27,6 +46,7 @@ def setup(context):
         raise ValueError('side must be left or right')
     mock = LaunchConfiguration('mock').perform(context).lower() == 'true'
     with_leader = LaunchConfiguration('leader').perform(context).lower() == 'true'
+    smooth = with_leader and LaunchConfiguration('smooth').perform(context).lower() == 'true'
     cfg = json.loads((ROOT / 'devices.json').read_text())
     if not mock and not cfg['mapping_confirmed']:
         raise ValueError('Physical L/R mapping has not been confirmed')
@@ -43,7 +63,8 @@ def setup(context):
         remaps = [('/tf', f'{ns}/tf'), ('/tf_static', f'{ns}/tf_static'),
                   ('/collision_flag', f'/omx/{side}/collision_flag')]
         if role == 'follower' and with_leader:
-            remaps += [('arm_controller/joint_trajectory', f'/omx/{side}/leader/joint_trajectory')]
+            source = f'/omx/{side}/smoother/joint_trajectory' if smooth else f'/omx/{side}/leader/joint_trajectory'
+            remaps += [('arm_controller/joint_trajectory', source)]
         actions += [Node(package='controller_manager', executable='ros2_control_node',
                          namespace=ns, parameters=[{'robot_description': urdf},
                          str(bringup / 'config' / config / 'hardware_controller_manager.yaml')],
@@ -54,14 +75,51 @@ def setup(context):
         controllers = (['joint_state_broadcaster', 'trigger_position_controller',
                         'joint_trajectory_command_broadcaster'] if role == 'leader' else
                        ['joint_state_broadcaster', 'arm_controller'])
-        actions.append(Node(package='controller_manager', executable='spawner', namespace=ns,
-                            arguments=[*controllers, '-c', f'{ns}/controller_manager',
-                                       '--controller-manager-timeout', '30'], output='screen'))
+        spawner = Node(package='controller_manager', executable='spawner', namespace=ns,
+                       arguments=[*controllers, '-c', f'{ns}/controller_manager',
+                                  '--controller-manager-timeout', '30'], output='screen')
+        actions.append(spawner)
+        if role == 'leader':
+            # Official Leader trigger start target (-0.7, omx_l_leader_ai.launch.py), namespaced,
+            # reached by a slow ramp from the measured position instead of one jump.
+            trigger = ExecuteProcess(name='trigger_ramp', output='screen', cmd=[
+                'python3', str(ROOT / 'trigger_ramp.py'), '--ns', ns,
+                '--duration', LaunchConfiguration('trigger_ramp_s').perform(context)])
+            actions.append(RegisterEventHandler(OnProcessExit(target_action=spawner, on_exit=[trigger])))
+        if role == 'follower':
+            follower_urdf = urdf
+    if smooth:
+        actions.append(smoother_process(side, context, follower_urdf))
     return actions
+
+
+def smoother_process(side, context, follower_urdf):
+    sync = float(LaunchConfiguration('smooth_sync_vel').perform(context))
+    if not sync > 0:
+        raise ValueError('smooth_sync_vel must be > 0')
+    velocity, acceleration = track_limits(
+        follower_urdf, float(LaunchConfiguration('smooth_track_ratio').perform(context)))
+    tau = float(LaunchConfiguration('smooth_filter_tau').perform(context))
+    if tau < 0:
+        raise ValueError('smooth_filter_tau must be >= 0')
+    values = {'sync_vel_rad_s': sync, 'max_vel_rad_s': velocity, 'max_acc_rad_s2': acceleration,
+              'gripper_max_vel_rad_s': velocity, 'gripper_max_acc_rad_s2': acceleration,
+              'filter_tau_s': tau, 'output_tau_s': tau}
+    params = [arg for name, value in values.items() for arg in ('-p', f'{name}:={value:.4f}')]
+    return ExecuteProcess(name='smoother', output='screen', cmd=[
+        'python3', str(ROOT / 'smoother.py'), '--ros-args', '-r', f'__ns:=/omx/{side}',
+        '-r', f'/leader/raw_joint_trajectory:=/omx/{side}/leader/joint_trajectory',
+        '-r', f'/leader/joint_trajectory:=/omx/{side}/smoother/joint_trajectory',
+        '-r', f'/joint_states:=/omx/{side}/follower/joint_states', *params])
 
 
 def generate_launch_description():
     return LaunchDescription([DeclareLaunchArgument('side', default_value='left'),
                               DeclareLaunchArgument('mock', default_value='true'),
                               DeclareLaunchArgument('leader', default_value='true'),
+                              DeclareLaunchArgument('trigger_ramp_s', default_value='6.0'),
+                              DeclareLaunchArgument('smooth', default_value='false'),
+                              DeclareLaunchArgument('smooth_sync_vel', default_value='0.2'),
+                              DeclareLaunchArgument('smooth_track_ratio', default_value='1.0'),
+                              DeclareLaunchArgument('smooth_filter_tau', default_value='0.0'),
                               OpaqueFunction(function=setup)])
