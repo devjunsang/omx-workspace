@@ -78,6 +78,42 @@ def blocked_runs(blocked, min_len):
             yield f - min_len + 1
 
 
+def hold_runs(state, action, k, stop):
+    """(start, end) frames of each run of >= MIN_HOLD where gripper k is held open by an object."""
+    g, c = state[:, 6 * k + 5], action[:, 6 * k + 5]
+    b = ((g - c) > BLOCK_GAP) & (g > stop + ABOVE_STOP)
+    runs, f = [], 0
+    while f < len(b):
+        if b[f]:
+            e = f
+            while e < len(b) and b[e]:
+                e += 1
+            if e - f >= MIN_HOLD * FPS:
+                runs.append((f, e - 1))
+            f = e
+        else:
+            f += 1
+    return runs
+
+
+def start_axis(chain, state, k, run):
+    """Direction (world) the part's +z axis had when grasped, assuming it is +z up when released.
+
+    Both parts end the task +z up (box opening up, top cap up and post down in the box). The part is
+    rigid in the gripper between grasp and release, so its axis at the grasp is R_grasp R_release^T z.
+    Snapped to up, down, or horizontal (lying on its side)."""
+    g, r = run
+    Rg = R_BASE @ fk(chain, state[g, 6 * k: 6 * k + 5])[1]
+    Rr = R_BASE @ fk(chain, state[r, 6 * k: 6 * k + 5])[1]
+    a = Rg @ Rr.T @ np.array([0.0, 0.0, 1.0])
+    if a[2] > 0.7:
+        return 'up', [0.0, 0.0, 1.0], a
+    if a[2] < -0.7:
+        return 'down', [0.0, 0.0, -1.0], a
+    h = a[:2] / np.linalg.norm(a[:2])
+    return 'side', [float(h[0]), float(h[1]), 0.0], a
+
+
 def main():
     data = np.load(sys.argv[1])
     chain = load_chain()
@@ -110,13 +146,24 @@ def main():
         found = sorted((s for s in res if res[s]), key=lambda s: res[s]['frame'])
         for i, s in enumerate(found):
             res[s]['part'] = 't1_bottom' if i == 0 and len(found) == 2 else ('t1_top' if len(found) == 2 else 'unknown')
+            # Main hold of the part: the arm's longest hold from the first grasp on. Its grasp and
+            # release give the part's start orientation and the task segments.
+            k = ('left', 'right').index(s)
+            runs = [r for r in hold_runs(st, ac, k, stop[k]) if r[0] >= res[s]['frame']]
+            main_run = max(runs, key=lambda r: r[1] - r[0])
+            kind, axis, raw = start_axis(chain, st, k, main_run)
+            res[s].update({'main_hold_frames': [int(main_run[0]), int(main_run[1])],
+                           'start_axis_kind': kind, 'start_axis': [round(v, 4) for v in axis],
+                           'start_axis_raw': [round(float(v), 3) for v in raw],
+                           'regrasped': len(runs) > 1})
         out[str(int(ep))] = res
     Path(sys.argv[2]).write_text(json.dumps(out, indent=1))
     for ep, r in out.items():
         if ep.startswith('_'):
             print(ep, r)
             continue
-        print(ep, {s: (v['part'], v['time_s'], v['grip_centre'], v['yaw_rad']) if v else None for s, v in r.items()})
+        print(ep, {s: (v['part'], v['time_s'], v['grip_centre'], v.get('start_axis_kind'), v.get('start_axis')) if v else None
+                   for s, v in r.items()})
 
 
 if __name__ == '__main__':
