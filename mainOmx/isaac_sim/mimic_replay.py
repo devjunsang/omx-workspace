@@ -128,6 +128,12 @@ def main():
     ap.add_argument('--anchor-sim', action='store_true', help='place each part under where the simulated gripper is at that part\'s first grasp, found by a dry run of the recorded commands with the parts parked away (instead of the recorded arm\'s forward kinematics), so tracking and calibration errors do not make the grasp miss')
     ap.add_argument('--roll-frames', type=int, default=0, help='frames (30 Hz) to turn only the wrist roll (joint5) to its final value right after lifting, before the rest of the carry; 0 turns it during the carry')
     ap.add_argument('--move-frames', type=int, default=150, help='frames (30 Hz) of the carry from the lift to above the box')
+    ap.add_argument('--track-state', action='store_true', help='command the recorded Follower joint positions (joints 1-5) instead of the Leader command: near grasps the real Follower sat ~1 cm below the Leader command (contact and load), and the simulated arm, which tracks its command closely, otherwise closes its fingers that much higher on the part. The gripper keeps the Leader command')
+    ap.add_argument('--pregrasp-open', type=float, default=0.0, help='open the gripper to at least this angle (rad) over --pregrasp-s before every recorded grasp, closing again as the demo starts to close. The demo approaches with about 0.25 rad, which leaves the 75 mm fingers a tip gap about as wide as the 30 mm box, so millimetres of error put a finger on the part. 0 (default) keeps the recorded command')
+    ap.add_argument('--pregrasp-s', type=float, default=2.0, help='seconds before each grasp over which --pregrasp-open applies')
+    ap.add_argument('--plan-approach', type=float, default=0.0, help='seconds before each part\'s grasp over which the recorded approach is replaced by a planned one (MimicGen-style): from where the arm is, to 4 cm above the recorded Follower grasp pose shifted by how far the part has moved, then straight down with the gripper at --pregrasp-open (or the recorded opening), then the recorded closing. The demos sometimes push the part along the desk before grasping it, which replayed against the part placed at its grasp pose pushes it away. 0 (default) replays the approach')
+    ap.add_argument('--pregrasp-lift', type=float, default=0.04, help='height (m) of the planned pre-grasp pose above the grasp pose, with --plan-approach')
+    ap.add_argument('--part-friction', type=float, default=0.0, help='friction of the parts themselves (combine average, so part on desk and part on part use it), while the finger links keep --friction with combine max (so finger on part stays --friction). 0 (default) gives the parts --friction too. UNVERIFIED: 3D-printed PLA on the desk mat, about 0.3-0.5, not measured')
     ap.add_argument('--no-plan', action='store_true', help='keep the recorded motion for standing up and inserting the top (default: plan it with IK)')
     ap.add_argument('--frames-every', type=float, default=0.0, help='save a top-view JPEG every N seconds of run 0 (OUT/frames)')
     a = ap.parse_args()
@@ -148,6 +154,29 @@ def main():
     dz = [float(v) for v in a.base_dz.split(',')]
     dz = dict(zip(('left', 'right'), dz * 2 if len(dz) == 1 else dz))
 
+    # Frames where the gripper command is replaced by a wider opening before each recorded grasp.
+    wide = np.zeros((len(st), 2), dtype=bool)
+    if a.pregrasp_open:
+        stop0 = {k: float(np.percentile(data['state'][:, 6 * k + 5], 0.5)) for k in (0, 1)}
+        for k in (0, 1):
+            for g, _ in rp.hold_runs(st, ac, k, stop0[k]):
+                c = g
+                while c > 0 and ac[c - 1, 6 * k + 5] < st[c - 1, 6 * k + 5] - 0.01:
+                    c -= 1  # back to where the demo starts closing
+                wide[max(0, c - int(a.pregrasp_s * FPS)): max(0, c - 3), k] = True
+            for _, r in rp.hold_runs(st, ac, k, stop0[k]):
+                # and at each release: the recorded opening leaves the fingers about as far apart as
+                # the part is wide, so the part stays stuck between them as the arm backs off
+                wide[r + 1: r + 1 + int(1.5 * FPS), k] = True
+    # Planned approach windows (--plan-approach): per part, (arm index, window start, closing start, grasp).
+    appr = {}
+    if a.plan_approach:
+        for part, side_, g in (('t1_bottom', box_arm, seg['box_grasp']), ('t1_top', top_arm, seg['top_grasp'])):
+            k = ('left', 'right').index(side_)
+            c = g
+            while c > 0 and ac[c - 1, 6 * k + 5] < st[c - 1, 6 * k + 5] - 0.01:
+                c -= 1
+            appr[part] = {'k': k, 'side': side_, 'f0': max(1, c - int(a.plan_approach * FPS)), 'c': c, 'g': g}
     from isaacsim import SimulationApp
     app = SimulationApp({'headless': '--gui' not in sys.argv})
     import omni.usd
@@ -195,6 +224,14 @@ def main():
         api.CreateDynamicFrictionAttr(a.friction)
         api.CreateRestitutionAttr(0.0)
         PhysxSchema.PhysxMaterialAPI.Apply(mat.GetPrim()).CreateFrictionCombineModeAttr('max')
+        part_mat = None
+        if a.part_friction:
+            part_mat = UsdShade.Material.Define(stage, '/World/PhysicsMaterials/PartPLA')
+            api2 = UsdPhysics.MaterialAPI.Apply(part_mat.GetPrim())
+            api2.CreateStaticFrictionAttr(a.part_friction)
+            api2.CreateDynamicFrictionAttr(a.part_friction)
+            api2.CreateRestitutionAttr(0.0)
+            PhysxSchema.PhysxMaterialAPI.Apply(part_mat.GetPrim()).CreateFrictionCombineModeAttr('average')
         targets = ['/World/Parts/t1_bottom', '/World/Parts/t1_top'] + [
             f'/World/{p}/{link}' for p in DATA_TO_PRIM.values() for link in ('link6', 'link7')]
         # Torsional friction only on the top: on the box it stops the box from pivoting upright
@@ -205,7 +242,8 @@ def main():
             for prim in Usd.PrimRange(stage.GetPrimAtPath(t)):
                 if prim.HasAPI(UsdPhysics.CollisionAPI):
                     UsdShade.MaterialBindingAPI.Apply(prim).Bind(
-                        mat, UsdShade.Tokens.weakerThanDescendants, 'physics')
+                        part_mat if (part_mat is not None and t.startswith('/World/Parts/')) else mat,
+                        UsdShade.Tokens.weakerThanDescendants, 'physics')
                     if a.pad_radius and t in pad_targets:
                         col = PhysxSchema.PhysxCollisionAPI.Apply(prim)
                         col.CreateTorsionalPatchRadiusAttr(a.pad_radius)
@@ -305,6 +343,7 @@ def main():
     KI = {'left': 0, 'right': 1}
     base_w = {side: rp.BASES[side] + np.array([0.0, 0.0, dz[side]]) for side in KI}
     grip_open = float(ac[:, 6 * KI[top_arm] + 5].max())
+    grip_open = max(grip_open, a.pregrasp_open)  # let go of the top wide enough (see --pregrasp-open)
 
     def qrot(q, v):
         w, x, y, z = q
@@ -452,6 +491,8 @@ def main():
         seen = {n: np.zeros(2) for n in parts}  # part displacement the approach goes to
         box_place = None  # where the box was set down in the simulation
         plan = None  # IK plan for standing up and inserting the top, built once the top is lifted
+        ap_plan = {}  # planned approaches, built at each window start
+        side_of = ('left', 'right')
         n_frames = len(st)
         cmd = np.zeros_like(ac)
         sim_q = np.zeros_like(st)
@@ -460,7 +501,9 @@ def main():
             if not a.no_correction:
                 for side, part, rec, g, r in ((box_arm, 't1_bottom', box_rec, seg['box_grasp'], seg['box_release']),
                                               (top_arm, 't1_top', top_rec, seg['top_grasp'], seg['top_release'])):
-                    if f <= g:  # approach: follow the part where it is now
+                    if part in appr and f <= g + int(0.5 * FPS):
+                        off[side][:] = 0  # approach planned instead (--plan-approach)
+                    elif f <= g:  # approach: follow the part where it is now
                         ap_s = a.approach_s if part == 't1_top' else a.box_approach_s
                         w = np.clip((f - (g - ap_s * FPS)) / (ap_s * FPS), 0, 1)
                         # Follow the part only while the tip is still away from it: once close, the
@@ -503,6 +546,44 @@ def main():
                     break
             for k, (s, art) in enumerate(arms.items()):
                 qs, qa = st[f, 6 * k: 6 * k + 6], ac[f, 6 * k: 6 * k + 6].copy()
+                if a.track_state:
+                    qa[:5] = qs[:5]
+                if wide[f, k]:
+                    qa[5] = max(qa[5], a.pregrasp_open)
+                for part, w_ in appr.items():
+                    if w_['k'] != k or plan is not None or not (w_['f0'] <= f < w_['g'] + int(0.5 * FPS)):
+                        continue
+                    if part not in ap_plan:  # build at the window start from the simulated state
+                        d_xy = xy(part) - ref[part]
+                        q_g = st[w_['g'], 6 * k: 6 * k + 5].astype(float)
+                        q_g = ik_shift(chain, q_g, R_T @ np.array([d_xy[0], d_xy[1], 0.0]))
+                        q_pre = ik_shift(chain, q_g, R_T @ np.array([0.0, 0.0, a.pregrasp_lift]))
+                        q0 = sim_q[f - 1, 6 * k: 6 * k + 5].astype(float)
+                        z0 = tip_z(side_of[k], q0)
+                        z_up = max(z0, tip_z(side_of[k], q_pre)) - z0  # lift to the pre-grasp height first
+                        ap_plan[part] = {'q0': q0, 'q_up': ik_shift(chain, q0, R_T @ np.array([0.0, 0.0, z_up])),
+                                         'q_pre': q_pre, 'q_g': q_g,
+                                         'open': max(a.pregrasp_open, float(ac[w_['f0']: w_['c'], 6 * k + 5].max()))}
+                    pp, n_ = ap_plan[part], w_['c'] - w_['f0']
+                    t_ = f - w_['f0']
+                    ph = (0.2 * n_, 0.6 * n_)  # lift, traverse, descend
+                    if t_ < ph[0]:
+                        u = smooth(t_ + 1, ph[0])
+                        qa[:5] = (1 - u) * pp['q0'] + u * pp['q_up']
+                        qa[5] = max(qa[5], 0.0) if t_ < 0.1 * n_ else pp['open']
+                    elif t_ < ph[1]:
+                        u = smooth(t_ + 1 - ph[0], ph[1] - ph[0])
+                        qa[:5] = (1 - u) * pp['q_up'] + u * pp['q_pre']
+                        qa[5] = pp['open']
+                    elif f < w_['c']:
+                        u = smooth(t_ + 1 - ph[1], n_ - ph[1])
+                        qa[:5] = (1 - u) * pp['q_pre'] + u * pp['q_g']
+                        qa[5] = pp['open']
+                    else:
+                        qa[:5] = pp['q_g']  # gripper follows the recorded closing
+                    if f >= w_['g']:  # blend back to the recorded command after the grasp
+                        u = smooth(f - w_['g'] + 1, int(0.5 * FPS))
+                        qa[:5] = (1 - u) * pp['q_g'] + u * ac[f, 6 * k: 6 * k + 5]
                 if plan is not None:
                     qa = plan['cmd'][s].copy()
                 elif np.any(off[s]):
