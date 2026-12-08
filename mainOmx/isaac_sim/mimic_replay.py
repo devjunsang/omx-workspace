@@ -467,11 +467,14 @@ def main():
                 art.apply_action(ArticulationAction(joint_positions=tgt))
             shoot = cam is not None and run == 0 and f % int(a.frames_every * FPS) == 0
             for i in range(4):
-                sim.step(render=a.gui or (shoot and i == 3))
+                sim.step(render=False)
+            # step(render=True) and app.update() also advance physics by rendering_dt, which would
+            # make --gui and frame saving change the run; render() draws without stepping.
+            if a.gui or shoot:
+                sim.render()
             if shoot:
                 from PIL import Image
-                for _ in range(2):
-                    app.update()
+                sim.render()
                 rgba = cam.get_rgba()
                 if rgba is not None and rgba.size:
                     Image.fromarray(np.asarray(rgba)[:, :, :3]).save(out / 'frames' / f'{f:05d}.jpg')
