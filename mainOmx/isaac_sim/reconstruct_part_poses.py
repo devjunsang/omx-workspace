@@ -1,0 +1,124 @@
+"""Estimate where each part lay at the start of a recorded episode from the first grasp of each arm.
+
+    python3 mainOmx/isaac_sim/reconstruct_part_poses.py JOINTS_NPZ OUT_JSON
+
+The camera clocks and poses are not calibrated, so part positions are not read from the images.
+Instead, the first time a Follower gripper is held open by an object (the command closes further than
+the gripper actually goes, for at least MIN_HOLD seconds) the object is between the fingers. The part
+pose at that moment is taken as its starting pose: x, y from the gripper centre (end_effector_link),
+yaw from the finger closing axis, in the Isaac scene frame (omx_dual_table.usdc). When both arms grasp,
+the lower grasp is taken as the box (t1_bottom) and the higher as the stepped block (t1_top); with one
+grasp the recorded convention is used (left arm: box, right arm: block; seen in episode 0's wrist
+cameras). This assumes the part did not move before the grasp.
+
+Units: m, rad. Needs only numpy.
+"""
+import json
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+FPS = 30
+MIN_HOLD = 0.5      # s the gripper must stay blocked
+BLOCK_GAP = 0.05    # rad, command below measured gripper position
+ABOVE_STOP = 0.035  # rad, measured gripper must stay this far above the arm's empty-closed stop
+# Follower bases in omx_dual_table.usdc (both yawed -90 deg: base x axis -> world -y).
+# The scene's prim names are mirrored against the recordings: seen along the arms' facing direction
+# (world -y) the recorded left arm is on the left, which is world +x, where /World/RightFollower
+# stands. Checked on episode 0 (front camera, joint1 sign while reaching the parts in the middle).
+# So the recorded left arm uses the RightFollower base and vice versa.
+DATA_TO_PRIM = {'left': 'RightFollower', 'right': 'LeftFollower'}
+PRIM_BASE = {'LeftFollower': np.array([-0.200, 0.180, 0.0]), 'RightFollower': np.array([0.207, 0.180, 0.0])}
+BASES = {side: PRIM_BASE[prim] for side, prim in DATA_TO_PRIM.items()}
+MAX_GRIP_Z = 0.07   # m; a blocked gripper higher than this is not picking a part off the desk
+R_BASE = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+BOX_GRIP_Z, TOP_GRIP_Z = 0.015, 0.0325
+
+
+def rot(axis, q):
+    x, y, z = axis
+    c, s, C = np.cos(q), np.sin(q), 1 - np.cos(q)
+    return np.array([[c + x * x * C, x * y * C - z * s, x * z * C + y * s],
+                     [y * x * C + z * s, c + y * y * C, y * z * C - x * s],
+                     [z * x * C - y * s, z * y * C + x * s, c + z * z * C]])
+
+
+def load_chain():
+    root = ET.parse(HERE / 'omx_f.urdf').getroot()
+    joints = {j.get('name'): j for j in root.findall('joint')}
+    chain = []
+    for name in ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'end_effector_joint'):
+        j = joints[name]
+        xyz = np.array([float(v) for v in j.find('origin').get('xyz').split()])
+        ax = j.find('axis')
+        chain.append((xyz, None if ax is None else np.array([float(v) for v in ax.get('xyz').split()])))
+    return chain
+
+
+def fk(chain, q):
+    """Return (position, rotation) of end_effector_link in the arm base frame."""
+    R, p = np.eye(3), np.zeros(3)
+    for k, (xyz, axis) in enumerate(chain):
+        p = p + R @ xyz
+        if axis is not None:
+            R = R @ rot(axis, q[k])
+    return p, R
+
+
+def blocked_runs(blocked, min_len):
+    """Yield the first frame of every run of True at least min_len frames long."""
+    run = 0
+    for f, b in enumerate(blocked):
+        run = run + 1 if b else 0
+        if run == min_len:
+            yield f - min_len + 1
+
+
+def main():
+    data = np.load(sys.argv[1])
+    chain = load_chain()
+    # Empty-closed stop per arm: the lowest gripper position reached anywhere in the data.
+    stop = {k: float(np.percentile(data['state'][:, 6 * k + 5], 0.5)) for k in (0, 1)}
+    out = {'_empty_closed_stop_rad': {'left': round(stop[0], 3), 'right': round(stop[1], 3)},
+           '_frame': 'omx_dual_table.usdc world (m, rad); recorded left arm placed at /World/' + DATA_TO_PRIM['left']}
+    for ep in np.unique(data['episode']):
+        m = data['episode'] == ep
+        st, ac = data['state'][m], data['action'][m]
+        res = {}
+        for k, side in enumerate(('left', 'right')):
+            g_state, g_cmd = st[:, 6 * k + 5], ac[:, 6 * k + 5]
+            blocked = ((g_state - g_cmd) > BLOCK_GAP) & (g_state > stop[k] + ABOVE_STOP)
+            res[side] = None
+            for start in blocked_runs(blocked, int(MIN_HOLD * FPS)):
+                p, R = fk(chain, st[start, 6 * k: 6 * k + 5])
+                pw = BASES[side] + R_BASE @ p
+                if pw[2] > MAX_GRIP_Z:
+                    continue
+                jaw = R_BASE @ R[:, 1]  # finger closing axis (link5 y) in world
+                yaw = float(np.arctan2(jaw[1], jaw[0])) % (np.pi / 2)  # square parts: 90 deg symmetric
+                res[side] = {'frame': int(start), 'time_s': round(start / FPS, 2),
+                             'grip_centre': [round(float(v), 4) for v in pw], 'yaw_rad': round(yaw, 4),
+                             'gripper_state': round(float(g_state[start]), 3),
+                             'gripper_cmd': round(float(g_cmd[start]), 3)}
+                break
+        found = [s for s in res if res[s]]
+        if len(found) == 2:
+            low = min(found, key=lambda s: res[s]['grip_centre'][2])
+            for s in found:
+                res[s]['part'] = 't1_bottom' if s == low else 't1_top'
+        for s in found:
+            res[s].setdefault('part', 't1_bottom' if s == 'left' else 't1_top')
+        out[str(int(ep))] = res
+    Path(sys.argv[2]).write_text(json.dumps(out, indent=1))
+    for ep, r in out.items():
+        if ep.startswith('_'):
+            print(ep, r)
+            continue
+        print(ep, {s: (v['part'], v['time_s'], v['grip_centre'], v['yaw_rad']) if v else None for s, v in r.items()})
+
+
+if __name__ == '__main__':
+    main()
