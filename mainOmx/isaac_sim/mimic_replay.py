@@ -171,12 +171,19 @@ def main():
     # Planned approach windows (--plan-approach): per part, (arm index, window start, closing start, grasp).
     appr = {}
     if a.plan_approach:
-        for part, side_, g in (('t1_bottom', box_arm, seg['box_grasp']), ('t1_top', top_arm, seg['top_grasp'])):
+        stop1 = {k: float(np.percentile(data['state'][:, 6 * k + 5], 0.5)) for k in (0, 1)}
+        for part, side_, rec_ in (('t1_bottom', box_arm, box_rec), ('t1_top', top_arm, top_rec)):
             k = ('left', 'right').index(side_)
-            c = g
-            while c > 0 and ac[c - 1, 6 * k + 5] < st[c - 1, 6 * k + 5] - 0.01:
-                c -= 1
-            appr[part] = {'k': k, 'side': side_, 'f0': max(1, c - int(a.plan_approach * FPS)), 'c': c, 'g': g}
+            prev_end = 0
+            # every hold of this arm from its first grasp of the part on (re-grasps included)
+            for i, (g, r) in enumerate(h for h in rp.hold_runs(st, ac, k, stop1[k]) if h[0] >= rec_['frame']):
+                c = g
+                while c > 0 and ac[c - 1, 6 * k + 5] < st[c - 1, 6 * k + 5] - 0.01:
+                    c -= 1
+                f0 = max(1, prev_end + int(0.3 * FPS), c - int(a.plan_approach * FPS))
+                if c - f0 >= int(0.5 * FPS):
+                    appr[(part, i)] = {'part': part, 'k': k, 'side': side_, 'f0': f0, 'c': c, 'g': g, 'g_first': rec_['frame']}
+                prev_end = r
     from isaacsim import SimulationApp
     app = SimulationApp({'headless': '--gui' not in sys.argv})
     import omni.usd
@@ -501,7 +508,7 @@ def main():
             if not a.no_correction:
                 for side, part, rec, g, r in ((box_arm, 't1_bottom', box_rec, seg['box_grasp'], seg['box_release']),
                                               (top_arm, 't1_top', top_rec, seg['top_grasp'], seg['top_release'])):
-                    if part in appr and f <= g + int(0.5 * FPS):
+                    if appr and any(w_['part'] == part for w_ in appr.values()) and f <= g + int(0.5 * FPS):
                         off[side][:] = 0  # approach planned instead (--plan-approach)
                     elif f <= g:  # approach: follow the part where it is now
                         ap_s = a.approach_s if part == 't1_top' else a.box_approach_s
@@ -550,21 +557,26 @@ def main():
                     qa[:5] = qs[:5]
                 if wide[f, k]:
                     qa[5] = max(qa[5], a.pregrasp_open)
-                for part, w_ in appr.items():
+                for key_, w_ in appr.items():
+                    part = w_['part']
                     if w_['k'] != k or plan is not None or not (w_['f0'] <= f < w_['g'] + int(0.5 * FPS)):
                         continue
-                    if part not in ap_plan:  # build at the window start from the simulated state
-                        d_xy = xy(part) - ref[part]
+                    if key_ not in ap_plan:  # build at the window start from the simulated state
+                        # where the demo had the part at this grasp: its first-grasp place plus how far
+                        # the demo's own earlier holds moved it (zero for the first grasp)
+                        moved = (tip_xyz(side_of[k], st[w_['g'], 6 * k: 6 * k + 5].astype(float))
+                                 - tip_xyz(side_of[k], st[w_['g_first'], 6 * k: 6 * k + 5].astype(float)))[:2]
+                        d_xy = xy(part) - ref[part] - moved
                         q_g = st[w_['g'], 6 * k: 6 * k + 5].astype(float)
                         q_g = ik_shift(chain, q_g, R_T @ np.array([d_xy[0], d_xy[1], 0.0]))
                         q_pre = ik_shift(chain, q_g, R_T @ np.array([0.0, 0.0, a.pregrasp_lift]))
                         q0 = sim_q[f - 1, 6 * k: 6 * k + 5].astype(float)
                         z0 = tip_z(side_of[k], q0)
                         z_up = max(z0, tip_z(side_of[k], q_pre)) - z0  # lift to the pre-grasp height first
-                        ap_plan[part] = {'q0': q0, 'q_up': ik_shift(chain, q0, R_T @ np.array([0.0, 0.0, z_up])),
+                        ap_plan[key_] = {'q0': q0, 'q_up': ik_shift(chain, q0, R_T @ np.array([0.0, 0.0, z_up])),
                                          'q_pre': q_pre, 'q_g': q_g,
                                          'open': max(a.pregrasp_open, float(ac[w_['f0']: w_['c'], 6 * k + 5].max()))}
-                    pp, n_ = ap_plan[part], w_['c'] - w_['f0']
+                    pp, n_ = ap_plan[key_], w_['c'] - w_['f0']
                     t_ = f - w_['f0']
                     ph = (0.2 * n_, 0.6 * n_)  # lift, traverse, descend
                     if t_ < ph[0]:
