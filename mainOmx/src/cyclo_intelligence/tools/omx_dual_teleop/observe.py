@@ -27,6 +27,7 @@ def main():
             rows[f'/omx/{side}/{role}/joint_states'] = {'type': JointState}
         rows[f'/omx/{side}/leader/joint_trajectory'] = {'type': JointTrajectory}
         rows[f'/omx/{side}/follower/guarded_joint_trajectory'] = {'type': JointTrajectory}
+        rows[f'/omx/{side}/smoother/joint_trajectory'] = {'type': JointTrajectory}
     for index in range(1, 5):
         rows[f'/omx/cameras/camera{index}/image_raw'] = {'type': Image}
     for topic, row in rows.items():

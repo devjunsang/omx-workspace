@@ -137,6 +137,26 @@ http://localhost:7080 → **Home → Robot Type Selection에서 `omx_dual` → S
 
 버튼 설명, 문제 해결, 터미널 명령으로 제어하는 방법은 [OMX Dual 가이드](mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/README.md)를 참고하세요.
 
+### SmolVLA 학습 (OMX Dual)
+
+1. Cyclo **Data Tools**에서 MCAP 녹화를 **LeRobot v3.0**으로 변환합니다(결과: `<workspace>/lerobot/<폴더>`).
+   녹화할 때 **Task Instruction**을 꼭 입력합니다. SmolVLA는 지시문이 필요합니다.
+2. `docker start lerobot_server` 후 저장소 루트에서 실행합니다.
+   ```bash
+   scripts/train_smolvla.sh omx_dual_task3_bimanual            # 기본 batch 16, 20000 step, 백그라운드
+   scripts/train_smolvla.sh <폴더> --steps 30000 --batch 16 --name <이름>
+   ```
+   체크포인트는 `<workspace>/model/lerobot/<이름>`, 로그와 `*.provenance.json`(커밋·데이터셋 해시·이미지)은 그 옆에 저장됩니다.
+   중지: `docker exec lerobot_server pkill -INT -f lerobot-train`.
+
+Cyclo 학습 패널에서 정책만 `smolvla`로 고르면 LeRobot 0.6.1 기본값(`load_vlm_weights=false`) 때문에
+고정된 VLM 백본이 사전학습 가중치 없이 학습됩니다. 스크립트는 `--policy.load_vlm_weights=true`로
+SmolVLM2-500M 백본을 쓰고, 행동 헤드는 OMX Dual 12차원 상태·행동과 카메라 4대에 맞춰 새로 학습합니다.
+`lerobot/smolvla_base`는 단일 팔 6차원·카메라 3대 구성이라 그대로 쓰지 않습니다.
+확인(2026-12-07, RTX 5070 Ti Laptop 12 GB, 7 에피소드·8462 프레임): batch 8에서 GPU 4.16 GB, 약 2.3 step/s,
+20 step 동안 loss 3.52 → 1.84. 기본 batch·step과 실제 작업 성공률, Cyclo 추론 연결은 **UNVERIFIED**입니다.
+체크포인트는 컨테이너 root 소유로 저장되므로 지울 때는 `docker exec lerobot_server rm -rf /workspace/model/lerobot/<이름>`을 사용합니다.
+
 ## subOmx 시작 (teleop·카메라)
 
 ```bash

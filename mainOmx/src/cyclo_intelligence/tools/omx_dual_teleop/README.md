@@ -107,24 +107,35 @@ Start/Stop Follower only, Cameras on/off, Start demonstration, Start inference(�
 ## 확인된 장치 매핑
 
 사용자가 2026-12-05 기존 조합을 L로 승인했다. 실제 양쪽 팔·그리퍼의 독립 추종도 확인했다.
-2026-12-07 L 세트(Leader·Follower 보드)를 교체했다. 새 보드는 이전 L 보드와 같은 허브 포트
-(Leader `usb-0:6.3.3`, Follower `usb-0:6.2.3`)에 연결되어 있고 사용자가 교체를 알렸다.
-새 L 세트의 실제 팔 추종 확인은 **UNVERIFIED**다.
+2026-12-07 L 세트를 여러 번 교체했다. 사용자가 현재 L로 Leader `6F866210…`·Follower `4FE67225…` 한 쌍을
+지정했다(Leader `usb-0:8.4`, Follower `usb-0:8.1`, 조사 당시). 이 한 쌍의 실물 추종 확인은 **UNVERIFIED**다.
 아래 ttyACM 번호는 조사 당시 값이며 실행은 **고유 Serial ID**를 사용한다.
 
 | 세트 | 역할 | 조사 당시 장치 | OpenRB Serial ID | PING 모터 ID |
 |---|---|---|---|---|
-| L | Leader | ttyACM1 | 5BD83DA45157375037202020FF0F1E17 | 1–6 |
-| L | Follower | ttyACM3 | 25F6857250323952582E3120FF060C26 | 11–16 |
-| R | Leader | ttyACM2 | AF27855250323952582E3120FF05231D | 1–6 |
-| R | Follower | ttyACM4 | 1A6E643A50323952582E3120FF07262C | 11–16 |
+| L | Leader | ttyACM1 | 6F86621050323952582E3120FF051D3F | 1–6 |
+| L | Follower | ttyACM0 | 4FE6722550323952582E3120FF071E12 | 11–16 |
+| R | Leader | ttyACM3 | AF27855250323952582E3120FF05231D | 1–6 |
+| R | Follower | ttyACM2 | 1A6E643A50323952582E3120FF07262C | 11–16 |
 
 PING 모델 번호: Leader 1–5=1200, 6=1190; Follower 11–13=1060, 14–16=1200.
-전체 24개 모터의 PING 오류는 0이었다. 교체한 L 세트 12개도 2026-12-07 PING 오류 0, 모델 번호 동일.
+전체 24개 모터의 PING 오류는 0이었다. 현재 L 세트 12개도 2026-12-07 PING 오류 0, 모델 번호 동일.
+현재 L 세트 읽기 전용 점검(2026-12-07): Leader 6개 4.2 V, Follower ID 11–13 11.6 V·14–16 6.0 V, Hardware Error 0.
+Leader 방아쇠 ID 6 Current Limit 100(이전 Leader들은 300), Follower 집게 ID 16 Current Limit 600, 둘 다 전류 기반 위치 모드.
 
 이전 L 세트(Leader `8476366E50323952582E3120FF061425`, Follower `826540C950323952582E3120FF070C2C`)는
 2026-12-07 Follower 집게(ID 16)가 명령에 반응하지 않고, Hardware Error 16(Electrical Shock)이 두 번 났으며,
-마지막 실행에서 USB 통신이 끊겨 교체했다. 원인(집게 기어 손상 또는 연결 문제)은 **UNVERIFIED**. PING은 토크·목표·EEPROM 설정을 변경하지 않는다.
+마지막 실행에서 USB 통신이 끊겨 교체했다.
+직전 L 한 쌍(Leader `5BD83DA45157375037202020FF0F1E17`, Follower `25F6857250323952582E3120FF060C26`)은 같은 날 앞선 시험에서 Follower 집게(ID 16)가
+열림·닫힘 명령 모두에 움직이지 않고 Hardware Error 16이 반복되었다(보드·전원선 교체 후에도 같은 증상, R 세트는 정상).
+Leader 방아쇠 시작 명령(PR #20)을 적용해 열림 명령(+0.698)을 보낸 상태에서도 집게는 +0.060에 머물렀다.
+그 사이 단일 팔(mainOmx) 한 쌍(Leader `C42B24BB50323952582E3120FF071C01`, Follower `FDC73ADC50323952582E3120FF061B2A`)을
+L로 임시 사용해 집게까지 정상 추종을 확인했고(Leader -0.693 → Follower +0.695), 이후 사용자가 현재 한 쌍으로 다시 교체했다.
+이 한 쌍을 다시 설치해 시험한 결과(2026-12-07)도 같았다. Leader 방아쇠는 -0.70까지 열리고 당김·놓음에 반응했지만
+Follower 집게는 +0.552에 머물렀다. 그 전 시험에서는 Leader 방아쇠(ID 6)에 Hardware Error 1(Input Voltage)이 났고,
+마지막 시험 약 15초 뒤 두 보드의 USB가 끊겼다. 사용자가 현재 한 쌍으로 교체했다.
+집게 증상의 원인(집게 모터·기구·명령)은 **UNVERIFIED**이며, 이 두 보드는 원인 확인 전 재사용하지 않는다.
+PING은 토크·목표·EEPROM 설정을 변경하지 않는다.
 
 ## 통신 분리 방식
 
@@ -175,8 +186,47 @@ Follower 집게(ID 16)는 전류 기반 위치 모드(Goal Current 600)라서 �
 이 구성은 양팔 충돌 회피 알고리즘을 제공하지 않는다. collision flag 토픽을 분리했지만
 충돌 검출기를 새로 실행하지는 않는다. 물리적 작업 반경을 분리해야 한다.
 
-기존 Leader launch의 자동 `-0.7` 그리퍼 명령과 Follower 초기 자세 실행기를 넣지 않았다.
+Follower 초기 자세 실행기는 넣지 않았다. Leader 방아쇠 시작 목표는 공식 `omx_l_leader_ai.launch.py`와 같은
+`-0.7`이다. spawner 종료 후 `trigger_ramp.py`가 `/omx/<side>/leader/joint_states`에서 방아쇠 현재 위치를 읽고,
+`/omx/<side>/leader/trigger_position_controller/commands`에 현재 위치에서 `-0.7`까지 직선 램프를 50 Hz로 보낸 뒤
+`-0.7`을 50회 더 보낸다. 공식처럼 한 번에 보내면 집게가 순간적으로 확 벌어지므로 천천히 열리게 했다.
+램프 시간은 launch 인자 `trigger_ramp_s`(기본 6.0초)다. 5초 안에 현재 위치를 읽지 못하면 명령을 보내지 않는다.
+mock 확인(2026-12-07): 3초 설정에서 0 → -0.7 rad를 3.01초, 6초 설정에서 7.06초(유지 50회 포함). 실물 확인은 **UNVERIFIED**.
+2026-12-07 실물 L(Leader `5BD83DA4`): 3초 램프로 시작했을 때 방아쇠(ID 6)가 +0.178에서 움직이지 않았고,
+ID 6에 Hardware Error 1(Input Voltage)이 남았다. 모터 전압은 4.2 V(한계 3.5–7.0 V)로 USB 전원 강하가 의심된다
+(**UNVERIFIED**). 전류를 줄이려고 램프를 6초로 늘렸다. 오류는 보드 전원을 다시 넣어야 풀린다.
+
+방아쇠 모터(ID 6)는 전류 기반 위치 모드(Current Limit 300)라 이 명령이 방아쇠를 놓았을 때 돌아갈 위치가 된다.
+이 명령이 없으면 방아쇠가 닫힘 쪽 끝(+0.18)에 머물러 Follower 집게가 닫힘 한계 너머(약 -0.18 rad)로
+계속 명령받는다. 2026-12-07 이 상태에서 L Follower 집게(ID 16)가 Hardware Error 16(Electrical Shock)을 반복했다.
+시작 직후 Leader 방아쇠가 스스로 열림 쪽으로 움직이고 Follower 집게도 열린다. 놓으면 열림, 당기면 닫힘이다.
 그래도 실제 hardware/controller 활성화와 Leader 추종 과정에서 움직일 수 있다.
+
+### Follower 속도 제한 (smooth, 기본 꺼짐)
+
+2026-12-07 사용자 요청으로 기본값을 `smooth:=false`(Leader → Follower 직결)로 바꿨다. 직결에서는 시작 시 저속 동기화가 없고
+Follower가 모터 위치 프로파일 속도(1.199 rad/s)로 Leader 자세로 바로 이동한다. 시작 전 팔을 받친다.
+`smooth:=true`로 launch하면 Leader와 Follower 사이에 `smoother.py`를 넣는다.
+`scripts/motion_smoothing/smoother.py`의 복사본이다. Cyclo 컨테이너에는 `cyclo_intelligence`만 마운트되기 때문이며,
+`test_smoothing.py`가 두 파일이 같은지 검사한다.
+
+- 경로: `/omx/<side>/leader/joint_trajectory` → smoother(`/omx/<side>/omx_motion_smoother_test`)
+  → `/omx/<side>/smoother/joint_trajectory` → `/omx/<side>/follower/arm_controller`.
+  추론용 `/omx/<side>/follower/arm_controller/joint_trajectory`는 텔레옵 중 구독자가 없다.
+- 시작(초기 연결): Follower 실측 위치에서 출발해 `smooth_sync_vel`(0.2 rad/s)로 Leader 자세(집게 포함)에 맞춘다.
+- 추종: 스무더가 추가로 제한하지 않는다. 상한은 직결 경로에도 걸리는 Follower 모터 위치 프로파일
+  (공식 xacro의 Profile Velocity 50, Profile Acceleration 25 → 1.199 rad/s, 9.363 rad/s²)이며
+  `smooth_track_ratio`(기본 1.0)로 낮출 수 있다(예: 0.8 → 0.959 rad/s, 7.49 rad/s²). `track_limits.py`가 launch 때
+  Follower URDF에서 계산한다(단위: ROBOTIS e-manual XL430-W250/XL330-M288 0.229 rev/min, 214.577 rev/min²).
+  저역 필터 `smooth_filter_tau`는 기본 0(지연 없음)이다. 데이터 끊김·걸림 정지는 그대로 동작한다.
+- Leader/Follower 데이터가 끊기거나 Follower가 명령에서 0.6 rad 넘게 0.25초 이상 벗어나면(걸림·과부하) 명령을 멈추고
+  Follower는 마지막 명령을 유지한다. 다시 움직이려면 해당 유닛을 껐다 켠다. 비상정지가 아니다.
+- Cyclo가 녹화하는 action은 그대로 Leader 원본 `leader/joint_trajectory`이다. Follower는 이 값보다 늦게 따라간다.
+- `smooth:=false`(기본)는 직결이다. 스무더 자체 제한은 없고 Follower 모터 위치 프로파일만 적용된다.
+- mock 확인(2026-12-07): SYNC → TRACK 전환, 집게 명령 0.7 일치, 명령 그래프 위와 같음.
+  시작 직후 `arm_controller`에서 `Failed to set value for joint 'joint4'` 오류가 1회 기록됨(원인 **UNVERIFIED**).
+- 실물 확인(2026-12-07, 이전 제한 1.0 rad/s·3.0 rad/s²): 양팔 40초 동안 6관절·집게 모두 추종, 오류·USB 끊김 0건.
+  정지 상태 오차는 R 0.03 rad 이내, L joint2 0.12·집게 0.11 rad가 남음(원인 **UNVERIFIED**). 80% 제한의 실물 확인은 **NOT RUN**.
 
 ## 카메라 연결
 

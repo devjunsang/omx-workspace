@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PushMimic 방법론 정리</title>
+<meta name="claude:search" content="휴머노이드 상자 밀기 논문 PushMimic의 방법론을 한국어로 정리한 연구 노트입니다. 참조 모션 하나를 물리 조건별로 증강하고 정책 하나로 증류하는 파이프라인, 비용·보상 가중치 표, 시뮬레이션과 실물 실험 결과, 그리고 양팔 매니퓰레이터 조립 작업에 적용하는 단계별 방안을 담았습니다. 코발트 제목 띠와 흰 바탕의 엔지니어링 데이터시트 같은 논문 리뷰 페이지입니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a reading-group handout for a robotics team
+   IDEA an engineering datasheet for one method: strip, pipeline, spec tables
+   PICTURE the pipeline drawn large: 1 reference -> 176-cell grid -> split obs/reward -> one policy
+   COLOUR white, black ink, cobalt #1240e0 strip and marks, pale #eef2ff zones; night #0a0d18
+   TYPE Space Grotesk 600 for figures + IBM Plex Sans KR for text
+   LAYOUT strip with title and verdict; pipeline full width; figure row; ruled sections. Phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf7);--mut:light-dark(#4a5168,#9aa3c0);--co:light-dark(#1240e0,#5b7dff);--zone:light-dark(#eef2ff,#131a33);--rule:light-dark(#d5dbef,#252d4d);--strip:#1240e0;--warn:light-dark(#b4232a,#ff7b7b);--grey:light-dark(#9aa1b5,#5d6685)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "IBM Plex Sans KR","Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.num,h1,.fg b{font-family:"Space Grotesk","IBM Plex Sans KR",sans-serif}
+header{background:var(--strip);color:#fff}
+header .band{padding-block:clamp(24px,3vw,40px)}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.08;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance;font-weight:600}
+.lede{font-size:17px;max-width:70ch;margin:0;color:#e4e9ff}
+.meta{margin-top:14px;font-size:14px;color:#c8d2ff}
+.meta a{color:#fff}
+.pipe{display:grid;grid-template-columns:minmax(0,.8fr) 28px minmax(0,1.4fr) 28px minmax(0,1.3fr) 28px minmax(0,.8fr);align-items:stretch;gap:0}
+.st{background:var(--zone);border:1px solid var(--rule);border-radius:6px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.st h3{margin:0;font-size:16px;line-height:1.3}
+.st p{margin:0;font-size:14px;color:var(--mut)}
+.ar{display:flex;align-items:center;justify-content:center;color:var(--co);font-size:22px}
+.grid176{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:2px}
+.grid176 i{aspect-ratio:1;background:var(--co);border-radius:1px}
+.ax{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}
+.one{display:grid;place-items:center;height:96px}
+.one svg{width:100%;height:96px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.split div{border-radius:4px;padding:8px;font-size:13px;line-height:1.45}
+.split .o{border:1.5px solid var(--grey)}
+.split .r{border:1.5px solid var(--co);background:color-mix(in srgb,var(--co) 10%,transparent)}
+.split b{display:block;font-size:14px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));border-top:2px solid var(--ink);margin-top:28px}
+.fg{padding:14px 12px 4px 0;border-bottom:1px solid var(--rule)}
+.fg b{display:block;font-size:clamp(26px,3.4vw,34px);line-height:1.1;font-weight:600;white-space:nowrap}
+.fg span{font-size:14px;color:var(--mut)}
+.fg s{text-decoration:none;color:var(--grey);font-size:15px;white-space:nowrap}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule)}
+nav .scroll{display:flex;gap:4px;max-width:1240px;margin:0 auto;padding:6px max(5vw,16px) 6px}
+nav a{flex:none;padding:10px 12px;color:var(--ink);text-decoration:none;font-size:14px;border-radius:4px}
+nav a:hover,nav a:focus-visible{background:var(--zone);outline:2px solid var(--co);outline-offset:-2px}
+@media(max-width:900px){nav{position:static}}
+section{border-bottom:1px solid var(--rule)}
+h2{font-size:clamp(22px,2.6vw,28px);line-height:1.2;letter-spacing:-.01em;margin:0 0 6px}
+.lead{color:var(--mut);margin:0 0 20px;max-width:72ch}
+h4{font-size:16px;margin:22px 0 6px}
+p,li{max-width:72ch}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px)}
+.eq{background:var(--zone);border-left:3px solid var(--co);padding:12px 16px;font-family:"Space Grotesk",monospace;font-size:16px;overflow-x:auto;white-space:nowrap;margin:10px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;border-bottom:2px solid var(--ink)}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.grp td{background:var(--zone);font-weight:600;font-size:14px}
+.db{display:grid;grid-template-columns:minmax(9em,13em) minmax(0,1fr) 9.5em;gap:6px 14px;align-items:center}
+.db .lb{font-size:14px}
+.db .tr{position:relative;height:28px}
+.db .tr::before{content:"";position:absolute;left:0;right:0;top:13px;border-top:1px dotted var(--rule)}
+.db .ln{position:absolute;top:12px;height:3px;background:var(--co);opacity:.35}
+.db .dt{position:absolute;top:6px;width:16px;height:16px;border-radius:50%;margin-left:-8px}
+.db .v{background:var(--bg);border:3px solid var(--grey)}
+.db .p{background:var(--co)}
+.db .vv{font-size:14px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.key{display:flex;gap:18px;font-size:14px;color:var(--mut);margin:4px 0 14px;flex-wrap:wrap}
+.key i{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:6px}
+.note{font-size:14px;color:var(--mut)}
+.tag{display:inline-block;font-size:13px;padding:1px 8px;border-radius:3px;background:var(--zone);border:1px solid var(--rule)}
+.tag.w{color:var(--warn);border-color:currentColor;background:transparent}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.card{border:1px solid var(--rule);border-radius:6px;padding:16px;background:var(--zone)}
+.card h4{margin:0 0 6px}
+.card p{margin:0;font-size:15px}
+code{overflow-wrap:anywhere;font-size:.92em}
+footer{font-size:14px;color:var(--mut)}
+footer a{color:var(--co)}
+@media(max-width:900px){.pipe{grid-template-columns:minmax(0,1fr)}.ar{height:28px;transform:rotate(90deg)}.two,.cards{grid-template-columns:minmax(0,1fr)}.one{height:auto}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.db{grid-template-columns:minmax(0,1fr) 8em}.db .tr{grid-column:1/-1;order:3}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mut);text-align:left}.stack tr.grp td::before{content:none}}
+</style>
+</head>
+<body>
+<header><div class="band"><div class="in">
+<h1>PushMimic 방법론 정리</h1>
+<p class="lede">평지 참조 모션 하나를 상자 질량·경사 조건별로 다시 최적화해 실행 가능한 모션 176개로 늘리고, 관측과 보상에 서로 다른 참조를 주는 방식으로 정책 하나에 증류합니다. 시뮬레이션 성공률은 57.8%에서 88.8%로 올랐습니다.</p>
+<p class="meta">Zhuang, Zhang, Liu, Ding · University of Michigan · arXiv <a href="https://arxiv.org/abs/2611.30077">2611.30077</a> v1 (2026-11-23) · <a href="https://silvery107.github.io/pushmimic/">프로젝트 페이지</a></p>
+</div></div></header>
+
+<div class="band" style="padding-bottom:20px"><div class="in">
+<div class="pipe" role="img" aria-label="파이프라인: 원본 모션 1개, 동적 모션 증강으로 176개, 관측과 보상 분리 증류, 정책 하나">
+ <div class="st"><h3>원본 모션 1개</h3>
+  <div class="one"><svg viewBox="0 0 120 96" aria-hidden="true"><line x1="4" y1="86" x2="116" y2="86" stroke="currentColor" stroke-width="2"/><rect x="74" y="44" width="38" height="42" fill="var(--co)" opacity=".85"/><circle cx="40" cy="22" r="7" fill="currentColor"/><path d="M42 30 L56 52 M46 38 L72 52 M56 52 L50 86 M56 52 L66 86" stroke="currentColor" stroke-width="5" stroke-linecap="round" fill="none"/></svg></div>
+  <p>Kimodo로 생성한 사람 모션을 GMR로 G1에 리타게팅. 평지, 10kg 상자, 9초 동안 3m</p></div>
+ <div class="ar" aria-hidden="true">→</div>
+ <div class="st"><h3>동적 모션 증강 (SBTO)</h3>
+  <div><div class="grid176" id="g"></div><div class="ax"><span>5kg</span><span>질량 1kg 간격 × 경사 0–15° 1° 간격</span><span>15kg</span></div></div>
+  <p>θ 조건 시뮬레이터에서 관절 knot을 CEM 방식으로 재최적화. 모션당 약 9분(CPU)</p></div>
+ <div class="ar" aria-hidden="true">→</div>
+ <div class="st"><h3>참조 증류 (PPO)</h3>
+  <div class="split"><div class="o"><b>관측 o<sub>k</sub></b>원본 프레임 ξ<sub>0,k</sub> + 고유수용 감각 + 상자 상태. θ는 모름</div><div class="r"><b>보상 r<sub>k</sub></b>증강 프레임 ξ̂<sub>θ,k</sub> 기준 추종. 초기 상태도 증강본</div></div>
+  <p>보이지 않는 모션을 따라가야 보상을 받으므로, 정책이 상자와 몸의 반응에서 θ를 추론</p></div>
+ <div class="ar" aria-hidden="true">→</div>
+ <div class="st"><h3>정책 하나</h3><p>50Hz로 PD 관절 위치 목표를 출력. θ를 관측하지 않고도 몸통 기울기를 조절</p><p>Isaac Lab에서 학습, MuJoCo에서 평가, 실물 G1에서 시험</p></div>
+</div>
+<div class="figs">
+ <div class="fg"><b>88.8%</b><span>시뮬레이션 성공률</span> <s>기존 57.8%</s></div>
+ <div class="fg"><b>91.8 N</b><span>F₅₀ (밀 수 있는 힘)</span> <s>기존 66.2 N</s></div>
+ <div class="fg"><b>0.99</b><span>경사 적응도 k<sub>α</sub></span> <s>기존 0.28</s></div>
+ <div class="fg"><b>0.83</b><span>질량 적응도 k<sub>m</sub></span> <s>기존 −0.20</s></div>
+ <div class="fg"><b>−22%</b><span>팔 cost of push</span> <s>3.62 → 2.81</s></div>
+</div>
+</div></div>
+
+<nav aria-label="섹션"><div class="scroll">
+<a href="#setup">문제 설정</a><a href="#aug">동적 모션 증강</a><a href="#distill">참조 증류</a><a href="#results">실험 결과</a><a href="#limits">한계</a><a href="#omx">OMX 적용 방안</a><a href="#src">출처</a>
+</div></nav>
+
+<section id="setup" class="band"><div class="in">
+<h2>평지 모션 하나로 경사·질량이 다른 상자를 미는 게 목표입니다</h2>
+<p class="lead">작업 파라미터 θ = (m, α)이고, m은 상자 질량, α는 경사각입니다. 정책은 θ를 관측하지 못합니다.</p>
+<div class="two">
+<div>
+<h4>로봇과 환경</h4>
+<ul>
+<li>Unitree G1, 관절 23개. 원래 손을 떼고 <b>수동 감쇠 힌지가 달린 평판</b>을 붙여, 몸통이 기울어도 상자와 면 접촉을 유지합니다.</li>
+<li>학습은 Isaac Lab, 평가는 MuJoCo(sim-to-sim), 실물은 경사 조절 트레드밀에서 했습니다.</li>
+<li>정책은 50Hz로 동작하고 PD 관절 위치 목표값을 출력합니다.</li>
+</ul>
+<h4>원본 참조 모션 (IV-A2)</h4>
+<ul>
+<li>Kimodo(모션 생성 모델)로 만든 사람의 미는 동작을 GMR로 G1에 리타게팅했습니다. 모션캡처 데이터가 아닙니다.</li>
+<li>0.9×0.9×1.0m, 10kg 상자를 평지에서 9초 동안 3m 미는 모션 1개입니다.</li>
+<li>상자 궤적은 앞쪽 손 위치의 누적 최댓값이라서, 상자가 뒤로 가지 않고 손과 계속 접촉합니다.</li>
+</ul>
+</div>
+<div>
+<h4>동기가 된 단순 모델 (II-B, 식 1)</h4>
+<p>평면 준정적 모델에서, 압력중심과 질량중심을 잇는 선의 기울기 ψ는 다음과 같습니다.</p>
+<div class="eq">tan ψ = tan α + (m/M)(h<sub>p</sub>/z<sub>c</sub>)(tan α + μ)</div>
+<div class="eq">F = m·g·(sin α + μ·cos α)</div>
+<p>상자가 무겁고 경사가 가파를수록 더 많이 숙여야 한다는 뜻입니다. 이 관계를 증강 단계의 비용 함수에 사전 지식(prior)으로 넣습니다. 미는 높이 h<sub>p</sub>는 고정이라고 가정합니다.</p>
+</div>
+</div>
+</div></section>
+
+<section id="aug" class="band"><div class="in">
+<h2>동적 모션 증강은 시뮬레이터 안에서 궤적을 다시 최적화합니다</h2>
+<p class="lead">노이즈나 시간 왜곡을 넣는 방식이 아닙니다. θ 조건에서 물리적으로 실행 가능한 모션을 새로 풀어 냅니다. (II-C, II-D, IV-A3)</p>
+<div class="two">
+<div>
+<h4>샘플링 기반 궤적 최적화 (SBTO, 참고문헌 [21] DynaRetarget)</h4>
+<ul>
+<li>결정 변수는 <b>관절 위치 목표의 희소한 knot</b>이고, knot 사이는 PD 제어기가 추종합니다.</li>
+<li>가우시안에서 knot 시퀀스를 샘플링해 θ 조건 시뮬레이터에서 병렬로 굴리고, 비용이 낮은 샘플로 가우시안을 다시 맞춥니다(CEM 방식).</li>
+<li>시간 구간(horizon)을 조금씩 늘리며 풉니다. 반복마다 <b>1024개</b>를 샘플링하고, 구간을 늘릴 때마다 최대 <b>50회</b> 반복합니다.</li>
+<li>실행 가능성은 시뮬레이터 rollout으로 보장되고, 별도 검증 단계는 없습니다.</li>
+<li>격자: 질량 5–15kg(1kg 간격) × 경사 0–15°(1° 간격) = <b>176개</b>. 마찰계수는 0.5 고정. 모션당 약 9분(i7-14700K)</li>
+</ul>
+<h4>비용 함수 J = J<sub>motion</sub> + J<sub>object</sub> + J<sub>reg</sub></h4>
+<p><b>몸통 기울기 prior (식 4–5)</b>: 원본 몸통 축을 φ만큼 앞으로 기울인 방향을 추종합니다.</p>
+<div class="eq">c<sub>torso</sub> = w<sub>t</sub>‖n<sub>k</sub> − R(φ)n<sub>0,k</sub>‖²,  φ(m, α) = α[λ(m − m₀) + 1]</div>
+<p>prior에는 경사 항만 들어 있고, 평지에서 질량에 따른 효과는 시뮬레이션 동역학에 맡깁니다.</p>
+<p><b>발 위치 dead zone (식 6)</b>: 일정 범위 안의 발 위치 오차에는 비용을 매기지 않습니다.</p>
+<div class="eq">c<sub>foot</sub> = w<sub>f</sub>‖max(|e<sub>f</sub>| − δ<sub>f</sub>, 0)‖²</div>
+<p>범위는 경사 방향으로 넓고 좌우·수직으로 좁습니다. 발을 원본 위치에 고정하면 충분히 숙이지 못해 상자가 멈추고, 발 비용을 없애면 사전 지식이 사라집니다.</p>
+</div>
+<div>
+<h4>비용 가중치 (Table II)</h4>
+<div class="scroll"><table class="stack">
+<thead><tr><th>비용 항목</th><th class="n">가중치</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="2">모션 추종</td></tr>
+<tr><td>관절 위치</td><td class="n">0.04 – 0.24</td></tr>
+<tr><td>베이스 위치 / 자세</td><td class="n">5.0 / 0.02</td></tr>
+<tr><td>상자 기준 손 위치</td><td class="n">15</td></tr>
+<tr class="grp"><td colspan="2">자세 적응</td></tr>
+<tr><td>몸통 기울기 prior</td><td class="n">w<sub>t</sub> = 20, λ = 0.1</td></tr>
+<tr><td>발 위치 dead zone</td><td class="n">15</td></tr>
+<tr class="grp"><td colspan="2">물체 추종</td></tr>
+<tr><td>상자 위치 / 자세</td><td class="n">40 / 20</td></tr>
+<tr class="grp"><td colspan="2">정규화</td></tr>
+<tr><td>몸통 roll</td><td class="n">5.0</td></tr>
+<tr><td>발 자세 범위</td><td class="n">15 / 5</td></tr>
+<tr><td>상자-바닥 접촉 스케줄</td><td class="n">1.0</td></tr>
+</tbody></table></div>
+<h4>증강 데이터가 단순 모델의 경향과 맞는지 (IV-B)</h4>
+<div class="scroll"><table>
+<thead><tr><th>조건</th><th class="n">평균 몸통 기울기</th></tr></thead>
+<tbody>
+<tr><td>15° 경사, 5kg → 15kg</td><td class="n">43.6° → 59.3°</td></tr>
+<tr><td>10kg, 평지 → 15°</td><td class="n">34.7° → 51.3°</td></tr>
+</tbody></table></div>
+<p class="note">같은 범위에서 발이 뒤로 물러나 발과 상자 사이 거리가 0.19m 늘어납니다.</p>
+</div>
+</div>
+</div></section>
+
+<section id="distill" class="band"><div class="in">
+<h2>관측은 원본, 보상은 증강본으로 나눠 정책 하나에 증류합니다</h2>
+<p class="lead">176개 모션이 모두 같은 원본의 같은 위상을 변형한 것이라서, 모션별 정책 없이 한 번의 학습으로 끝납니다. (III, 식 8)</p>
+<div class="eq">o<sub>k</sub> = h(s<sub>k</sub>, ξ<sub>0,k</sub>)   r<sub>k</sub> = r(s<sub>k</sub>, a<sub>k</sub> | ξ̂<sub>θ,k</sub>)   s<sub>k₀</sub> ~ ξ̂<sub>θ,k₀</sub></div>
+<div class="two">
+<div>
+<h4>MDP 구성</h4>
+<ul>
+<li><b>Actor 관측</b>
+ <ul>
+ <li>고유수용 감각: 관절 위치·속도, 베이스 선속도·각속도, 베이스 기준 중력 방향, 이전 행동</li>
+ <li>상자 상태: 몸통 좌표계 기준 상자의 자세와 속도</li>
+ <li>원본 프레임: 관절 위치·속도, 몸통의 상대 자세</li>
+ <li>θ는 관측하지 않습니다. 무거운 상자는 천천히 움직이고, 가파른 경사에서는 중력 방향이 기울어지므로 θ가 응답을 통해 간접적으로 드러납니다.</li>
+ </ul></li>
+<li><b>Critic</b>: θ와 증강 프레임까지 privileged 정보로 봅니다(비대칭 actor-critic). 보상이 둘 다에 의존하므로 가치 추정의 분산이 줄어듭니다.</li>
+<li><b>행동</b>: PD 관절 위치 목표값</li>
+<li><b>종료</b>: 몸통 높이·기울기나 상자 위치·자세가 임계값을 넘을 때(높이는 경사면 법선 기준). <b>손이 아닌 링크가 상자에 닿을 때도 종료</b>해 무릎이나 어깨로 미는 걸 막습니다. 임계값 수치는 논문에 없습니다.</li>
+<li><b>리셋</b>: 증강 프레임에서 시작하고, 베이스 자세·속도와 관절에 작은 섭동을 줍니다.</li>
+<li><b>학습</b>: PPO, Isaac Lab, RTX 4090, 병렬 환경 4096개, 10,000 iteration(1회 약 4시간), seed 3개. Domain randomization은 BeyondMimic[9] 설정을 따르되 외란 push는 껐습니다.</li>
+<li>커리큘럼이나 참조 샘플링 전략은 논문에 없습니다. 환경 하나가 θ 하나를 맡습니다.</li>
+</ul>
+</div>
+<div>
+<h4>보상 (식 7, Table III)</h4>
+<div class="eq">r<sub>k</sub> = Σ w<sub>i</sub>·exp(−‖e<sub>i,k</sub>‖²/σ<sub>i</sub>²) − Σ w<sub>j</sub>·c<sub>j,k</sub></div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>보상 항목</th><th class="n">커널 폭 σ</th><th class="n">가중치</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="3">모션 추종</td></tr>
+<tr><td>몸통 위치 / 자세</td><td class="n">0.20 / 0.22</td><td class="n">1.5</td></tr>
+<tr><td>링크 위치 / 자세</td><td class="n">0.18 / 0.22</td><td class="n">2.0</td></tr>
+<tr><td>링크 선속도 / 각속도</td><td class="n">0.70 / 1.80</td><td class="n">1.0</td></tr>
+<tr class="grp"><td colspan="3">물체 추종</td></tr>
+<tr><td>상자 위치 / 자세</td><td class="n">0.12 / 0.12</td><td class="n">2.0 / 1.0</td></tr>
+<tr><td>상자 선속도 / 각속도</td><td class="n">0.35 / 0.90</td><td class="n">0.5</td></tr>
+<tr class="grp"><td colspan="3">정규화 (패널티)</td></tr>
+<tr><td>action rate</td><td class="n"></td><td class="n">0.3</td></tr>
+<tr><td>action 2차 차분</td><td class="n"></td><td class="n">0.1</td></tr>
+<tr><td>관절 한계</td><td class="n"></td><td class="n">10</td></tr>
+<tr><td>발목 목표 한계(토크 포화)</td><td class="n"></td><td class="n">10</td></tr>
+<tr><td>발목 roll 목표</td><td class="n"></td><td class="n">5</td></tr>
+<tr><td>원치 않는 접촉</td><td class="n"></td><td class="n">0.1</td></tr>
+</tbody></table></div>
+</div>
+</div>
+</div></section>
+
+<section id="results" class="band"><div class="in">
+<h2>증강·증류 정책이 모든 지표에서 베이스라인을 앞섭니다</h2>
+<p class="lead">베이스라인은 BeyondMimic 방식으로, 증강 없이 원본 모션을 경사각만큼 회전시킨 R(α)ξ₀를 추종합니다. 나머지 조건은 같습니다. 값은 seed 3개의 평균입니다(Table I).</p>
+<div class="key"><span><i style="background:var(--bg);border:3px solid var(--grey)"></i>Vanilla</span><span><i style="background:var(--co)"></i>PushMimic</span><span>각 지표는 자기 축으로 그렸습니다</span></div>
+<div class="db" id="db"></div>
+<p class="note">성공: 상자 최종 오차 ≤ 0.1m. F₅₀: 성공률을 미는 힘 F에 대해 로지스틱 피팅했을 때 50%가 되는 힘. k<sub>m</sub>, k<sub>α</sub>: 정책 몸통 기울기의 회귀 계수를 증강 모션의 같은 계수로 나눈 값으로, 1이면 증강 데이터의 자세 변화를 그대로 재현한다는 뜻. C<sub>arm</sub> = E/(F·d)이고 팔 관절 10개만 셉니다.</p>
+<div class="two" style="margin-top:20px">
+<div>
+<h4>실물 G1 (IV-D)</h4>
+<ul>
+<li>원본 모션을 시작 / 1.52초 보폭 / 정지 구간으로 나누고 보폭을 반복해 연속으로 밉니다. 벨트 속도는 0.6m/s이고, 상자 상태는 <b>모션캡처</b>로 측정합니다.</li>
+<li>10° 경사에서 추를 올려 10 → 15 → 19kg으로 바꾸자 몸통 기울기가 46.8° → 48.4° → 52.8°로 커졌습니다(시뮬레이션은 44.6° → 54.7°).</li>
+<li>10kg 상자로 46초 동안 경사를 0°에서 12.6°까지 올리자 39.1°에서 48.3°로 커졌습니다. 경사 1°당 0.71°로, 시뮬레이션의 0.83°와 비슷합니다.</li>
+<li>연속 9회, 총 8.5분, 벨트 307m 동안 한 번도 넘어지지 않았습니다.</li>
+</ul>
+</div>
+<div>
+<h4>해석</h4>
+<ul>
+<li>베이스라인은 상자가 무거워질수록 자주 실패합니다. PushMimic은 11kg까지는 거의 모든 시도에서 성공합니다.</li>
+<li>베이스라인은 경사에 따른 자세 변화를 약 1/4만 따라가고, 무거워지면 오히려 덜 숙입니다(k<sub>m</sub> 음수).</li>
+<li>팔 비용이 줄어든 이유는 추가로 필요한 힘을 팔이 아니라 숙인 몸통이 대기 때문입니다.</li>
+<li><span class="tag w">없음</span> 몸통 prior나 dead zone을 각각 빼는 ablation은 논문에 없습니다.</li>
+</ul>
+</div>
+</div>
+</div></section>
+
+<section id="limits" class="band"><div class="in">
+<h2>저자가 밝힌 한계는 격자 확장성과 모션캡처 의존입니다</h2>
+<div class="two">
+<div class="card"><h4>격자 크기가 지수적으로 늘어남</h4><p>증강 데이터를 모든 격자점에서 풀기 때문에, 상자 크기나 미는 거리처럼 파라미터가 늘면 데이터 양이 지수적으로 늘어납니다. 저자들은 파라미터를 샘플링하는 방식을 향후 과제로 들었습니다.</p></div>
+<div class="card"><h4>상자 상태를 모션캡처로 측정</h4><p>측정 장비가 갖춰진 공간에서만 쓸 수 있습니다. 온보드 센서로 상자 상태를 추정하는 것이 향후 과제입니다.</p></div>
+</div>
+</div></section>
+
+<section id="omx" class="band"><div class="in">
+<h2>OMX 적용 방안: 실물 시연을 Isaac Sim에서 재구성해 원본으로 삼습니다</h2>
+<p class="lead">PushMimic의 증강은 θ 조건의 물리 시뮬레이터 rollout이 전제입니다. 실물 sobin 녹화에는 부품 위치가 없고 영상을 다시 렌더링할 수 없으므로, 실물 시연의 관절 궤적을 Isaac Sim 장면에서 다시 재생해 원본 시연으로 만들고, 그 위에서 증강합니다. 렌더링 품질이 영상 기반 정책(SmolVLA)에 중요해서 시뮬레이터는 Isaac Sim 5.1로 정했습니다.</p>
+
+<h4>PushMimic 구성요소와 OMX Dual의 대응</h4>
+<div class="scroll"><table class="stack">
+<thead><tr><th>구성요소</th><th>PushMimic</th><th>OMX Dual (제안)</th></tr></thead>
+<tbody>
+<tr><td>작업</td><td>휴머노이드 상자 밀기</td><td>양팔 공중 조립 Task 3 (부품을 집어 공중에서 끼움)</td></tr>
+<tr><td>원본 모션</td><td>Kimodo 생성 모션 1개</td><td>실물 sobin 시연을 Isaac 장면에서 재생해 재구성한 시연</td></tr>
+<tr><td>작업 파라미터 θ</td><td>상자 질량, 경사각</td><td>부품 초기 위치·yaw, 부품 질량, 마찰, 파지 오프셋, 팔 베이스 캘리브레이션 오차</td></tr>
+<tr><td>증강</td><td>SBTO, 관절 knot을 CEM으로 최적화</td><td>같은 방식. Isaac Sim에서 원본 궤적에 더할 관절 잔차 knot을 최적화</td></tr>
+<tr><td>정책 관측</td><td>고유수용 감각 + 모캡 상자 상태 + 원본 프레임</td><td>카메라 4대 + 관절 상태 (SmolVLA 입력 구조 유지)</td></tr>
+<tr><td>증류</td><td>PPO 모션 추적, 관측과 보상 분리 (Isaac Lab)</td><td>1차: SmolVLA 공동학습. 선택: 관측과 보상을 분리한 RL 잔차 정책 (Isaac Lab)</td></tr>
+<tr><td>숨은 파라미터 추론 단서</td><td>상자 속도, 중력 방향</td><td>팔로워와 리더 명령의 추종 오차(부하), 영상 속 부품 미끄러짐</td></tr>
+</tbody></table></div>
+
+<h4>PC 역할 분담</h4>
+<div class="scroll"><table class="stack">
+<thead><tr><th>PC</th><th>사양</th><th>역할</th></tr></thead>
+<tbody>
+<tr><td>2번 데스크탑</td><td>Windows, RTX 3060 Ti (VRAM 8GB), 램 32GB, 디스크 여유 211GB</td><td><b>Isaac Sim 5.1 전담.</b> 장면 제작, 시연 재구성, 증강 생성, 렌더링, 시뮬 평가</td></tr>
+<tr><td>1번 노트북</td><td>Ubuntu 24.04, RTX 5070 Ti Laptop (VRAM 12GB), 램 16GB</td><td>SmolVLA 학습, 실물 녹화·로봇 연결, 데이터 정리(MCAP→CSV, URDF·메시 묶기)</td></tr>
+<tr><td>3번 노트북</td><td>Windows, RTX 4060 (VRAM 8GB), 램 24GB</td><td>예비. 증강 생성이나 평가 보조</td></tr>
+</tbody></table></div>
+<p class="note">듀얼부팅용 SSD가 없어 Isaac Sim은 Windows에 바로 설치합니다(Isaac Sim 5.1 공식 요구사항에 Windows 10/11 포함). VRAM 최소 사양은 자료마다 8–16GB로 엇갈려서 Compatibility Checker로 직접 확인합니다.</p>
+
+<h4>실물 sobin 녹화 점검 결과 (2026-12-08, 영상 68개 전수)</h4>
+<div class="two">
+<div>
+<ul>
+<li><b>파일 상태 정상</b>: 빠진 프레임·기록 오류 0건. 수신·저장·mp4·타임스탬프 프레임 수가 모두 일치하고, H.264 640×480, 영상 길이가 녹화 길이와 0.5초 안으로 맞습니다.</li>
+<li><b>Task 3 ep 7 제외</b>: 0.5초짜리 녹화(프레임 10–15장)입니다.</li>
+<li><b>카메라 1·2는 손목 카메라</b>로 그리퍼가 화면에 보이고, <b>카메라 3·4는 작업대 시점</b>입니다.</li>
+<li><b>카메라 1 프레임 속도 저하</b>: ep 6·10에서 약 21fps, ep 12에서 27.7fps(카메라 2는 ep 6에서 26fps). 빠진 프레임은 없어서 카메라가 프레임을 덜 보낸 것으로 보입니다. 어두운 화면에서 자동 노출이 원인일 수 있지만 추정입니다.</li>
+<li><b>시간 차이</b>: 영상의 header 시각이 수신 시각보다 약 443ms 이릅니다(ep 13·14는 688ms). 영상과 관절을 어느 시각으로 맞추느냐에 따라 0.4–0.7초가 어긋날 수 있어, 변환기가 쓰는 시각을 확인해야 합니다.</li>
+</ul>
+</div>
+<div>
+<p><b>카메라 3·4 시점이 중간에 바뀌었습니다.</b> 에피소드 수가 많은 쪽(B)을 기준 시점으로 정했습니다.</p>
+<div class="scroll"><table>
+<thead><tr><th>시점 그룹</th><th>에피소드</th><th class="n">개수</th></tr></thead>
+<tbody>
+<tr><td>A: 작업대에 가깝게 내려다봄</td><td>Task 3 ep 0–4 (Task 1·2도 같은 시점)</td><td class="n">5</td></tr>
+<tr><td><b>B: 멀리서 팔 베이스까지 보임 (기준)</b></td><td>Task 3 ep 5, 6, 8–14</td><td class="n"><b>9</b></td></tr>
+</tbody></table></div>
+<ul>
+<li>기준 학습 데이터는 <b>B 그룹 9개</b>로 정합니다. A 그룹 5개는 추가 데이터 실험용으로만 씁니다.</li>
+<li>Isaac 장면의 카메라 3·4도 <b>B 시점에 맞춥니다.</b> 이후 실물 녹화와 운용도 B 위치를 유지합니다.</li>
+</ul>
+</div>
+</div>
+
+<h4>단계별 계획</h4>
+<div class="scroll"><table class="stack">
+<thead><tr><th>단계</th><th>PC</th><th>내용</th><th>완료 기준</th></tr></thead>
+<tbody>
+<tr><td>0. 데이터 정리</td><td>1번</td><td>B 그룹 9개 선택(ep 7 제외). MCAP에서 관절 이름·순서와 effort 기록 여부 확인. 좌우 리더 명령과 팔로워 관절을 약 100Hz CSV로 추출. 영상·관절 시간 정렬 기준(header 시각과 수신 시각) 확인</td><td>CSV 9세트와 시간 정렬 기준 확정</td></tr>
+<tr><td>1. Isaac 장면</td><td>1번→2번</td><td>1번에서 <code>robot.urdf</code>와 메시를 묶어 USD로 변환(rc 버전 USD가 정식판에서 안 열리면 2번에서 다시 변환). 좌우 팔 간격 260mm, Task 3 부품 치수·질량은 <code>sim_mujoco/.../tasks.py</code> 값 사용. 손목 카메라 2대는 link5에, 카메라 3·4는 B 그룹 첫 프레임과 겹쳐 보며 위치·화각을 맞춤. 640×480, 30fps</td><td>시뮬 카메라 3·4 화면이 B 그룹 실물 화면과 겹침</td></tr>
+<tr><td>2. 실물 시연 재구성</td><td>2번</td><td>B 그룹 각 에피소드의 카메라 3 첫 프레임에서 부품 초기 위치·yaw를 표시(9개라 수작업으로 충분). 그 위치에 부품을 두고 팔로워 궤적을 헤드리스로 재생해 조립 성공 여부 확인. 메모리·속도 측정</td><td>재생 성공한 시연을 원본 세트로 확보</td></tr>
+<tr><td>3. 기하학적 증강</td><td>2번</td><td>MimicGen 방식: 그리퍼 궤적을 부품 기준 좌표로 바꿔 새 부품 위치·yaw로 옮기고 IK로 관절값 재계산. 재생해서 성공한 것만 남김</td><td>재생 성공률과 버린 비율 기록</td></tr>
+<tr><td>4. 동적 재최적화</td><td>2번 (+3번)</td><td>PushMimic 방식: 질량·마찰·파지 오프셋·베이스 오차 격자마다 관절 잔차 knot을 CEM으로 최적화. 카메라를 끄고 물리만 돌림. θ 범위를 나눠 3번에서 병렬 생성 가능</td><td>격자 전체 조립 성공, 관절·속도 한계 위반 0건</td></tr>
+<tr><td>5. 렌더링</td><td>2번</td><td>성공 궤적만 다시 재생하며 카메라 4대 렌더링. 조명·재질·카메라 자세 랜덤화. LeRobot v3 형식으로 저장 후 1번으로 전달</td><td>실물과 같은 해상도·fps의 시뮬 데이터셋</td></tr>
+<tr><td>6. 학습과 평가</td><td>1번 / 2번</td><td>1번에서 실물 B 9개만으로 기준선 학습, 실물 + 시뮬 증강으로 공동학습(<code>scripts/train_smolvla.sh</code>). 2번에서 θ 격자 성공률 지도(논문 Fig. 8 형식)로 비교</td><td>증강 모델의 격자 성공률 향상. 이후 실물 저속 시험</td></tr>
+<tr><td>7. (선택) RL 잔차</td><td>2번</td><td>Isaac Lab에서 SmolVLA 행동 위에 잔차 정책. 관측은 원본 시연, 보상은 θ별 증강 궤적</td><td>θ를 모르는 상태에서 격자 성공률 향상</td></tr>
+</tbody></table></div>
+
+<h4>4단계 비용 함수 설계안 (PushMimic 항목을 옮겨 온 것)</h4>
+<div class="two">
+<div class="scroll"><table class="stack">
+<thead><tr><th>PushMimic 항목</th><th>OMX 대응 항목</th></tr></thead>
+<tbody>
+<tr><td>관절 위치 추종 (작은 가중치)</td><td>원본 시연 관절값 추종 (작은 가중치)</td></tr>
+<tr><td>상자 기준 손 위치</td><td>부품 기준 그리퍼 끝 위치·자세</td></tr>
+<tr><td>상자 위치·자세 추종 (가장 큰 가중치)</td><td>두 부품의 상대 위치·자세, 즉 조립 정렬 (가장 큰 가중치)</td></tr>
+<tr><td>몸통 기울기 prior</td><td>물리 직관 prior 후보: 부품이 무겁거나 미끄러울수록 파지를 깊게, 삽입 직전 접근을 느리게 <span class="tag w">가설</span></td></tr>
+<tr><td>발 위치 dead zone</td><td>삽입 축 방향 그리퍼 오차는 넓게 허용하고, 측면 정렬 오차는 좁게</td></tr>
+<tr><td>손 외 링크 접촉 시 종료</td><td>그리퍼 외 링크와 부품의 접촉, 양팔 간 충돌에 패널티</td></tr>
+<tr><td>관절 한계, action rate</td><td>관절 한계, 속도·가속도 제한, 그리퍼 명령 변화량</td></tr>
+</tbody></table></div>
+<div>
+<p><b>가중치는 정하지 않았습니다.</b> 논문 값은 휴머노이드와 상자 규모(m, kg 단위) 기준이라 OMX 부품(수십 g, cm 단위)에 그대로 쓸 수 없습니다. 3단계 결과를 보고 조정합니다.</p>
+<p><b>최소 실험(MVP) 제안</b>: Task 3의 한 하위 단계(예: 삼각형 부품 삽입)만 대상으로 합니다. θ는 부품 위치·yaw와 마찰 3단계로 제한하고, 재구성한 B 그룹 시연에서 증강한 데이터로 SmolVLA를 학습해 증강 유무에 따른 시뮬 성공률을 비교합니다.</p>
+<p><b>증류 아이디어의 OMX 해석</b>: 질량과 마찰은 카메라에 보이지 않습니다. 정책이 이를 추론하려면 고유수용 감각에 부하 정보가 있어야 하므로, 0단계에서 effort 기록 여부를 먼저 확인합니다.</p>
+</div>
+</div>
+
+<h4>위험과 대응</h4>
+<div class="scroll"><table class="stack">
+<thead><tr><th>위험</th><th>영향</th><th>대응</th></tr></thead>
+<tbody>
+<tr><td>시뮬 렌더 영상과 실물 카메라의 차이</td><td>시뮬 데이터로 학습한 시각 정책이 실물에서 성능 저하</td><td>실물 데이터와 공동학습, 렌더 랜덤화, 실물 검증 세트는 따로 유지</td></tr>
+<tr><td>카메라 3·4 시점 불일치</td><td>A·B 그룹이 섞이면 관측 분포가 흩어짐</td><td>B 시점을 기준으로 고정. 시뮬 카메라도 B에 맞추고, 이후 실물 카메라 위치를 바꾸지 않음</td></tr>
+<tr><td>영상·관절 시간 차이 (0.44–0.69초)</td><td>행동 라벨이 영상과 어긋남</td><td>0단계에서 변환기의 시각 기준 확인. 필요하면 시간 보정 후 재변환</td></tr>
+<tr><td>카메라 1 프레임 속도 저하</td><td>30fps 변환 시 반복 프레임 구간 발생</td><td>해당 구간 표시. 시뮬 렌더링은 30fps 고정</td></tr>
+<tr><td>작은 부품 접촉 물리 (PhysX)</td><td>시뮬에서는 성공해도 실물에서 실패</td><td>접촉 offset·solver 반복·마찰 튜닝. 마찰을 θ에 포함해 범위로 다룸</td></tr>
+<tr><td>2번 VRAM 8GB</td><td>카메라 4대 렌더링과 병렬 환경 수 제한</td><td>물리 최적화와 렌더링을 분리. 부족하면 렌더링만 1번(12GB)으로 옮김</td></tr>
+<tr><td>Isaac Sim 버전 차이 (1번 rc.19, 2번 정식 5.1.0)</td><td>1번에서 만든 USD가 2번에서 안 열릴 수 있음</td><td>URDF·메시 묶음을 같이 넘기고, 안 되면 2번에서 다시 변환</td></tr>
+<tr><td>Windows 환경</td><td>경로·줄바꿈 차이로 스크립트 오류</td><td>Python과 <code>pathlib</code>로 작성, 셸 스크립트 사용 안 함. 짧은 설치 경로(<code>C:\isaacsim</code>)</td></tr>
+<tr><td>격자 크기 폭증 (논문의 한계와 같음)</td><td>θ가 늘면 생성 시간 급증</td><td>격자 대신 θ 샘플링, MVP는 파라미터 2개로 제한, 3번에서 병렬 생성</td></tr>
+</tbody></table></div>
+
+<h4>지킬 것</h4>
+<ul>
+<li>실물 원본 데이터(<code>rosbag2/</code>)는 수정하지 않습니다. 선택·증강 데이터는 별도 위치에 두고 생성 설정과 원본 에피소드 목록을 함께 기록합니다.</li>
+<li>증강으로 학습한 정책을 실물에서 처음 시험할 때는 저속·제한된 범위에서 정지 수단을 준비하고 진행합니다.</li>
+</ul>
+</div></section>
+<footer id="src" class="band"><div class="in">
+<p>출처: Y. Zhuang, H. Zhang, J. Liu, Y. Ding, “PushMimic: Learning Adaptive Humanoid Box Pushing via Dynamic Motion Augmentation and Reference Distillation,” <a href="https://arxiv.org/abs/2611.30077">arXiv:2611.30077</a>, 2026. 9쪽, 그림 10개, 표 3개.</p>
+<p>확인 범위: 1–3쪽은 arXiv HTML 본문으로, 4–9쪽(III 후반–V, Table I–III)은 PDF 원문으로 직접 확인했습니다. 학회 게재 여부와 코드 공개 여부는 논문에 나와 있지 않습니다. 프로젝트 페이지는 열어 보지 않았습니다.</p>
+</div></footer>
+
+<script>
+{
+for(const c of document.querySelectorAll('.stack td')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;const h=c.closest('table').rows[0].cells[i];if(h)c.dataset.l=h.textContent;}
+const g=document.getElementById('g');
+g.innerHTML=Array.from({length:176},()=>'<i></i>').join('');
+const rows=[
+ {l:'성공률 (%)',v:57.8,p:88.8,lo:0,hi:100,f:x=>x.toFixed(1),hb:1},
+ {l:'F₅₀ (N)',v:66.2,p:91.8,lo:0,hi:110,f:x=>x.toFixed(1),hb:1},
+ {l:'경사 적응도 kα',v:0.28,p:0.99,lo:-0.4,hi:1.1,f:x=>x.toFixed(2),hb:1},
+ {l:'질량 적응도 km',v:-0.20,p:0.83,lo:-0.4,hi:1.1,f:x=>x.toFixed(2).replace('-','−'),hb:1},
+ {l:'팔 비용 C_arm (N·m·s)',v:3.62,p:2.81,lo:0,hi:4,f:x=>x.toFixed(2),hb:0},
+ {l:'상자 최종 오차 (m)',v:0.061,p:0.051,lo:0,hi:0.08,f:x=>x.toFixed(3),hb:0}
+];
+const pc=(r,x)=>((x-r.lo)/(r.hi-r.lo)*100).toFixed(1);
+document.getElementById('db').innerHTML=rows.map(r=>{
+ const a=pc(r,r.v),b=pc(r,r.p),L=Math.min(a,b),W=Math.abs(a-b);
+ return `<div class="lb">${r.l} <span class="note">${r.hb?'↑ 높을수록 좋음':'↓ 낮을수록 좋음'}</span></div>
+ <div class="tr"><div class="ln" style="left:${L}%;width:${W}%"></div><div class="dt v" style="left:${a}%"></div><div class="dt p" style="left:${b}%"></div></div>
+ <div class="vv"><span style="color:var(--mut)">${r.f(r.v)}</span> → <b>${r.f(r.p)}</b></div>`;
+}).join('');
+}
+</script>
+</body>
+</html>

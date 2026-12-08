@@ -2123,7 +2123,7 @@ class RosbagToLerobotV30Converter(RosbagToLerobotConverterBase):
             )
             * 1_000_000_000
         ).astype(np.int64)
-        indices = ft.map_to_grid(grid_ns, time_source="header")
+        indices = ft.map_to_grid(grid_ns, time_source=self.config.camera_time_source)
         self._record_frame_reuse_report(
             episode=episode,
             camera_name=camera_name,

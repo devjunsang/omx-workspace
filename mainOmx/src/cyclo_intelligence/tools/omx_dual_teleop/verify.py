@@ -4,6 +4,13 @@ import json
 import sys
 
 
+SMOOTHER = 'omx_motion_smoother_test'
+
+
+def subscribers(topics, topic):
+    return [p for p in topics.get(topic, {}).get('subscribers', []) if p['name'] != 'omx_dual_passive_observer']
+
+
 def validate(report):
     topics = report['topics']
     errors = []
@@ -15,21 +22,34 @@ def validate(report):
                 errors.append(f'{topic}: below 80 Hz')
             if len(row.get('publishers', [])) != 1:
                 errors.append(f'{topic}: expected exactly one publisher')
-        # Leader -> gripper_guard -> arm_controller, and nothing else on either hop.
+        # Direct: Leader -> gripper_guard -> arm_controller. Smoothed (dual.launch.py
+        # smooth:=true): Leader -> smoother -> /omx/<side>/smoother/joint_trajectory
+        # -> gripper_guard -> arm_controller. Nothing else on any hop.
         follower = f'/omx/{side}/follower'
+        arm = {'name': 'arm_controller', 'namespace': follower}
         guard = {'name': 'gripper_guard', 'namespace': follower}
-        hops = ((f'/omx/{side}/leader/joint_trajectory', guard),
-                (f'{follower}/guarded_joint_trajectory', {'name': 'arm_controller', 'namespace': follower}))
-        for topic, expected in hops:
-            endpoints = topics.get(topic, {}).get('subscribers', [])
-            controllers = [p for p in endpoints if p['name'] != 'omx_dual_passive_observer']
-            if controllers != [expected]:
-                errors.append(f'{topic}: unexpected command subscribers {controllers}')
-        guarded = topics.get(f'{follower}/guarded_joint_trajectory', {})
+        smoother = {'name': SMOOTHER, 'namespace': f'/omx/{side}'}
+        topic = f'/omx/{side}/leader/joint_trajectory'
+        leader_subs = subscribers(topics, topic)
+        if leader_subs == [smoother]:
+            smoothed = f'/omx/{side}/smoother/joint_trajectory'
+            row = topics.get(smoothed, {})
+            if row.get('fps', 0) < 80:
+                errors.append(f'{smoothed}: below 80 Hz')
+            if row.get('publishers') != [smoother]:
+                errors.append(f'{smoothed}: expected only the {side} smoother as publisher')
+            if subscribers(topics, smoothed) != [guard]:
+                errors.append(f'{smoothed}: unexpected command subscribers {subscribers(topics, smoothed)}')
+        elif leader_subs != [guard]:
+            errors.append(f'{topic}: unexpected command subscribers {leader_subs}')
+        guarded_topic = f'{follower}/guarded_joint_trajectory'
+        guarded = topics.get(guarded_topic, {})
         if guarded.get('publishers') != [guard]:
-            errors.append(f'{follower}/guarded_joint_trajectory: expected gripper_guard as the only publisher')
+            errors.append(f'{guarded_topic}: expected gripper_guard as the only publisher')
+        if subscribers(topics, guarded_topic) != [arm]:
+            errors.append(f'{guarded_topic}: unexpected command subscribers {subscribers(topics, guarded_topic)}')
         if guarded.get('fps', 0) < 80:
-            errors.append(f'{follower}/guarded_joint_trajectory: below 80 Hz')
+            errors.append(f'{guarded_topic}: below 80 Hz')
     for index in range(1, 5):
         topic = f'/omx/cameras/camera{index}/image_raw'
         row = topics.get(topic, {})
