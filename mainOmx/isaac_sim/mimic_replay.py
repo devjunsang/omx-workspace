@@ -40,8 +40,10 @@ SERVO_GAIN = 0.15    # fraction of the remaining top-to-box error added per fram
 MAX_SERVO = 0.04     # m, cap on the servo offset
 RAISE_Z = 0.08     # m, first lift the held top straight up from where it was grasped
 PRE_Z = 0.12       # m, top origin above the box origin before going down
-PLAN_FRAMES = {'raise': 30, 'move': 150, 'down': 105, 'open': 30, 'up': 30}
+PLAN_FRAMES = {'raise': 30, 'roll': 0, 'move': 150, 'down': 105, 'open': 30, 'up': 30}
 HELD_MAX = 0.05    # m, the top counts as dropped when its origin is further than this from the tip
+LATCH_D = 0.06      # m, see --latch-approach
+TOP_CAP_Y = 0.0325  # m, cap mid-thickness along the top's axis: where the fingers pinch it (episode 0 grasp)
 SEAT_Z = 0.005       # m, top origin height above the box origin when seated (cap on the 30 mm rim)
 SUCCESS_XY = 0.004   # m
 SUCCESS_DZ = 0.008   # m
@@ -113,10 +115,20 @@ def main():
     ap.add_argument('--post-lead', type=float, default=0.004, help='height (m) of a 45 degree lead-in at the bottom of the post, standing in for its rounded edges (approximated by a narrower box); 0 disables. Not measured')
     ap.add_argument('--gui', action='store_true', help='open the Isaac Sim window and draw every step, to watch the run')
     ap.add_argument('--pad-radius', type=float, default=0.0, help='PhysX torsional patch radius (m) on the finger and part colliders, standing in for the rubber pads resisting twist; 0 (default) disables. With 0.006 the box no longer turns upright in episode 0. UNVERIFIED')
+    ap.add_argument('--pad-where', choices=('top', 'all', 'top-fingers'), default='top', help='colliders that get --pad-radius: the top only (default), the parts and all fingers, or only the fingers of the arm that carries the top')
     ap.add_argument('--grip-effort', type=float, default=0.0, help='max effort (N*m) of gripper_joint_1/2; 0 keeps the scene value (0.3). UNVERIFIED: the real gripper limit is not measured')
+    ap.add_argument('--top-grip-axial', type=float, default=0.0125, help='where along its axis (m from the post bottom) the top lying on its side is under the gripper centre at the grasp: 0.0125 = middle of the post, 0.0325 = middle of the cap. UNVERIFIED')
+    ap.add_argument('--top-grasp-dz', type=float, default=0.0, help='height offset (m) added to the top arm over the approach to the top (negative = grasp lower). UNVERIFIED: corrects the per-arm height calibration at this spot')
+    ap.add_argument('--top-center', action='store_true', help='while approaching the top with the gripper open, servo the gripper sideways (simulator ground truth) so the cap is centred between and across the fingers')
+    ap.add_argument('--approach-s', type=float, default=APPROACH_S, help='seconds before grasping the top over which the arm is moved over to where the top is now')
+    ap.add_argument('--box-approach-s', type=float, default=APPROACH_S, help='the same for the box')
+    ap.add_argument('--latch-approach', choices=('none', 'top', 'both'), default='none', help='stop following the top (or both parts) once the gripper tip is within LATCH_D of it')
+    ap.add_argument('--roll-frames', type=int, default=0, help='frames (30 Hz) to turn only the wrist roll (joint5) to its final value right after lifting, before the rest of the carry; 0 turns it during the carry')
+    ap.add_argument('--move-frames', type=int, default=150, help='frames (30 Hz) of the carry from the lift to above the box')
     ap.add_argument('--no-plan', action='store_true', help='keep the recorded motion for standing up and inserting the top (default: plan it with IK)')
     ap.add_argument('--frames-every', type=float, default=0.0, help='save a top-view JPEG every N seconds of run 0 (OUT/frames)')
     a = ap.parse_args()
+    PLAN_FRAMES['roll'], PLAN_FRAMES['move'] = a.roll_frames, a.move_frames
 
     data = np.load(a.npz)
     m = data['episode'] == a.episode
@@ -182,12 +194,16 @@ def main():
         PhysxSchema.PhysxMaterialAPI.Apply(mat.GetPrim()).CreateFrictionCombineModeAttr('max')
         targets = ['/World/Parts/t1_bottom', '/World/Parts/t1_top'] + [
             f'/World/{p}/{link}' for p in DATA_TO_PRIM.values() for link in ('link6', 'link7')]
+        # Torsional friction only on the top: on the box it stops the box from pivoting upright
+        # in the grip, which the box hand-over relies on (episode 0).
+        pad_targets = {'top': {'/World/Parts/t1_top'}, 'all': set(targets),
+                       'top-fingers': {f'/World/{DATA_TO_PRIM[top_arm]}/{l}' for l in ('link6', 'link7')}}[a.pad_where]
         for t in targets:
             for prim in Usd.PrimRange(stage.GetPrimAtPath(t)):
                 if prim.HasAPI(UsdPhysics.CollisionAPI):
                     UsdShade.MaterialBindingAPI.Apply(prim).Bind(
                         mat, UsdShade.Tokens.weakerThanDescendants, 'physics')
-                    if a.pad_radius:
+                    if a.pad_radius and t in pad_targets:
                         col = PhysxSchema.PhysxCollisionAPI.Apply(prim)
                         col.CreateTorsionalPatchRadiusAttr(a.pad_radius)
                         col.CreateMinTorsionalPatchRadiusAttr(a.pad_radius)
@@ -230,7 +246,7 @@ def main():
     # The top is held by its 21 mm post when it lies on its side (camera2 in episode 0) and by its cap
     # when it stands cap up (assumed).
     GRIP_Z = {'t1_bottom': 0.015, 't1_top': 0.0325}
-    GRIP_Z_SIDE = {'t1_bottom': 0.015, 't1_top': 0.0125}
+    GRIP_Z_SIDE = {'t1_bottom': 0.015, 't1_top': a.top_grip_axial}
     HALF_W = {'t1_bottom': 0.015, 't1_top': 0.020}
     HEIGHT = {'t1_bottom': 0.030, 't1_top': 0.040}
 
@@ -262,6 +278,12 @@ def main():
     def xy(n):
         return np.array(parts[n].get_world_pose()[0][:2])
 
+    def pos(n):
+        return np.array(parts[n].get_world_pose()[0], dtype=float)
+
+    def tip_xyz(side, q):
+        return fk_world(chain, base_w[side], np.asarray(q, dtype=float))[0]
+
     KI = {'left': 0, 'right': 1}
     base_w = {side: rp.BASES[side] + np.array([0.0, 0.0, dz[side]]) for side in KI}
     grip_open = float(ac[:, 6 * KI[top_arm] + 5].max())
@@ -289,7 +311,10 @@ def main():
         o_g, a_g = grip_frame(qt)
         pb = np.array(parts['t1_bottom'].get_world_pose()[0], dtype=float)
         q_pre, err = ik_part(chain, base_w[top_arm], q_raise, o_g, a_g, np.r_[pb[:2], pb[2] + PRE_Z])
-        return {'f0': f0, 'q0': qt, 'q_raise': q_raise, 'q_pre': q_pre, 'q_now': q_pre.copy(),
+        q_roll = q_raise.copy()
+        if PLAN_FRAMES['roll']:
+            q_roll[4] = q_pre[4]
+        return {'f0': f0, 'q0': qt, 'q_raise': q_raise, 'q_roll': q_roll, 'q_pre': q_pre, 'q_now': q_pre.copy(),
                 'grip': float(cmd_prev[6 * k + 5]), 'ik_res': round(err, 5), 'err_xy': np.zeros(2),
                 'box_q0': cmd_prev[6 * kb: 6 * kb + 6].copy(), 'box_home': st[0, 6 * kb: 6 * kb + 6].copy(),
                 'cmd': {top_arm: cmd_prev[6 * k: 6 * k + 6].copy(), box_arm: cmd_prev[6 * kb: 6 * kb + 6].copy()},
@@ -300,13 +325,14 @@ def main():
 
     def step_plan(pl, f, q_sim):
         t = f - pl['f0']
-        if t < sum(PLAN_FRAMES[k] for k in ('raise', 'move', 'down')):
+        if t < sum(PLAN_FRAMES[k] for k in ('raise', 'roll', 'move', 'down')):
             o_g, _ = grip_frame(q_sim[6 * KI[top_arm]: 6 * KI[top_arm] + 5].astype(float))
-            if np.linalg.norm(o_g) > HELD_MAX:  # dropped: stop here rather than chase a loose part
+            near = pos('t1_top')[2] - pos('t1_bottom')[2] < 0.06  # post at the opening: contact may shift it in the grip
+            if np.linalg.norm(o_g) > HELD_MAX and not near:  # dropped: stop here rather than chase a loose part
                 pl['done'], pl['dropped_s'] = True, round(f / FPS, 2)
                 return
         n = PLAN_FRAMES
-        w = smooth(t, n['raise'] + n['move'])
+        w = smooth(t, n['raise'] + n['roll'] + n['move'])
         pl['cmd'][box_arm] = (1 - w) * pl['box_q0'] + w * pl['box_home']
         top = pl['cmd'][top_arm]
         top[5] = pl['grip']
@@ -315,9 +341,14 @@ def main():
             top[:5] = (1 - w) * pl['q0'] + w * pl['q_raise']
             return
         t -= n['raise']
+        if t < n['roll']:
+            w = smooth(t + 1, n['roll'])
+            top[:5] = (1 - w) * pl['q_raise'] + w * pl['q_roll']
+            return
+        t -= n['roll']
         if t < n['move']:
             w = smooth(t + 1, n['move'])
-            top[:5] = (1 - w) * pl['q_raise'] + w * pl['q_pre']
+            top[:5] = (1 - w) * pl['q_roll'] + w * pl['q_pre']
             return
         t -= n['move']
         pb = np.array(parts['t1_bottom'].get_world_pose()[0], dtype=float)
@@ -346,7 +377,7 @@ def main():
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     report = {'episode': a.episode, 'segments_s': {k: round(v / FPS, 2) for k, v in seg.items()},
-              'box_arm': box_arm, 'top_arm': top_arm, 'base_dz_m': dz, 'friction': a.friction or 'scene default', 'grip_effort': a.grip_effort or 'scene default', 'pad_radius_m': a.pad_radius, 'fit_clearance_m': a.fit_clearance, 'post_lead_m': a.post_lead, 'correction': not a.no_correction,
+              'box_arm': box_arm, 'top_arm': top_arm, 'base_dz_m': dz, 'friction': a.friction or 'scene default', 'grip_effort': a.grip_effort or 'scene default', 'pad_radius_m': a.pad_radius, 'pad_where': a.pad_where, 'fit_clearance_m': a.fit_clearance, 'post_lead_m': a.post_lead, 'correction': not a.no_correction,
               'runs': []}
     box0, top0 = np.array(box_rec['grip_centre'][:2]), np.array(top_rec['grip_centre'][:2])
     for run in range(a.variants + 1):
@@ -369,6 +400,8 @@ def main():
         ref = {'t1_bottom': xy('t1_bottom') - db, 't1_top': xy('t1_top') - dt}
         off = {'left': np.zeros(3), 'right': np.zeros(3)}
         servo = np.zeros(2)
+        lat = np.zeros(2)  # top approach centring offset (world xy)
+        seen = {n: np.zeros(2) for n in parts}  # part displacement the approach goes to
         box_place = None  # where the box was set down in the simulation
         plan = None  # IK plan for standing up and inserting the top, built once the top is lifted
         n_frames = len(st)
@@ -380,8 +413,22 @@ def main():
                 for side, part, rec, g, r in ((box_arm, 't1_bottom', box_rec, seg['box_grasp'], seg['box_release']),
                                               (top_arm, 't1_top', top_rec, seg['top_grasp'], seg['top_release'])):
                     if f <= g:  # approach: follow the part where it is now
-                        w = np.clip((f - (g - APPROACH_S * FPS)) / (APPROACH_S * FPS), 0, 1)
-                        off[side][:2] = w * (xy(part) - ref[part])
+                        ap_s = a.approach_s if part == 't1_top' else a.box_approach_s
+                        w = np.clip((f - (g - ap_s * FPS)) / (ap_s * FPS), 0, 1)
+                        # Follow the part only while the tip is still away from it: once close, the
+                        # fingers may nudge it, and chasing that pushes it further.
+                        if f == 0 or a.latch_approach == 'none' or (a.latch_approach == 'top' and part != 't1_top') or np.linalg.norm(
+                                tip_xyz(side, sim_q[f - 1, 6 * KI[side]: 6 * KI[side] + 5]) - pos(part)) > LATCH_D:
+                            seen[part] = xy(part) - ref[part]
+                        off[side][:2] = w * seen[part]
+                        if part == 't1_top':
+                            off[side][2] = w * a.top_grasp_dz
+                            if a.top_center and f > 0 and w > 0 and ac[f, 6 * KI[side] + 5] > 0.3:
+                                o_g, _ = grip_frame(sim_q[f - 1, 6 * KI[side]: 6 * KI[side] + 5].astype(float))
+                                _, R_tip = fk_world(chain, base_w[side], sim_q[f - 1, 6 * KI[side]: 6 * KI[side] + 5].astype(float))
+                                e = R_tip @ np.array([0.0, o_g[1] - TOP_CAP_Y, o_g[2]])
+                                lat = np.clip(lat + 0.2 * e[:2], -0.02, 0.02)
+                            off[side][:2] += lat
                     elif part == 't1_top' and f >= r - INSERT_S * FPS:
                         if box_place is None:
                             box_place = xy('t1_bottom')
