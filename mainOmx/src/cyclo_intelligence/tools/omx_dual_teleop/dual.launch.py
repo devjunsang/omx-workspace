@@ -18,9 +18,10 @@ with smooth_filter_tau (default 0: no added lag). The stale-data and jam stops s
 records the raw /omx/<side>/leader/joint_trajectory as action. smooth:=false restores
 the direct Leader -> Follower remap (no speed limit).
 
-leader:=false starts the Follower alone for policy inference. Its arm_controller
-then listens on its own /omx/<side>/follower/arm_controller/joint_trajectory and
-no Leader topic can drive it.
+leader:=false starts the Follower alone for policy inference. Commands are then
+taken from its own /omx/<side>/follower/arm_controller/joint_trajectory and no
+Leader topic can drive it. In both modes the arm_controller itself listens on
+/omx/<side>/follower/guarded_joint_trajectory, fed only by gripper_guard.py.
 """
 import json
 from pathlib import Path
@@ -37,6 +38,7 @@ import xacro
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+from gripper_guard import side_limits  # noqa: E402
 from track_limits import track_limits  # noqa: E402  (staged next to this file)
 
 
@@ -62,9 +64,25 @@ def setup(context):
                                             'use_sim': 'false', 'prefix': ''}).toxml()
         remaps = [('/tf', f'{ns}/tf'), ('/tf_static', f'{ns}/tf_static'),
                   ('/collision_flag', f'/omx/{side}/collision_flag')]
-        if role == 'follower' and with_leader:
-            source = f'/omx/{side}/smoother/joint_trajectory' if smooth else f'/omx/{side}/leader/joint_trajectory'
-            remaps += [('arm_controller/joint_trajectory', source)]
+        if role == 'follower':
+            # Every Follower command goes through gripper_guard.py, which clamps
+            # only gripper_joint_1. Teleop: the Leader topic, or the smoother output
+            # with smooth:=true. Follower-only: the policy keeps publishing on
+            # arm_controller/joint_trajectory.
+            low, high = side_limits(cfg, side)
+            guarded = f'{ns}/guarded_joint_trajectory'
+            if with_leader:
+                source = (f'/omx/{side}/smoother/joint_trajectory' if smooth else
+                          f'/omx/{side}/leader/joint_trajectory')
+            else:
+                source = f'{ns}/arm_controller/joint_trajectory'
+            remaps += [('arm_controller/joint_trajectory', guarded)]
+            # Staged files are not executable, so run the script through python3.
+            actions.append(Node(executable='python3', arguments=['-B', str(ROOT / 'gripper_guard.py')],
+                                namespace=ns,
+                                name='gripper_guard', output='screen',
+                                parameters=[{'input_topic': source, 'output_topic': guarded,
+                                             'min_rad': low, 'max_rad': high}]))
         actions += [Node(package='controller_manager', executable='ros2_control_node',
                          namespace=ns, parameters=[{'robot_description': urdf},
                          str(bringup / 'config' / config / 'hardware_controller_manager.yaml')],

@@ -26,12 +26,19 @@ def smoothed_report():
         report['topics'][f'/omx/{side}/leader/joint_trajectory']['subscribers'] = [smoother]
         report['topics'][f'/omx/{side}/smoother/joint_trajectory'] = {
             'fps': 100, 'publishers': [smoother],
-            'subscribers': [{'name': 'arm_controller', 'namespace': f'/omx/{side}/follower'}]}
+            'subscribers': [{'name': 'gripper_guard', 'namespace': f'/omx/{side}/follower'}]}
     return report
 
 
 def test_smoothed_graph_valid():
     assert validate(smoothed_report()) == []
+
+
+def test_smoother_bypassing_gripper_guard_rejected():
+    report = smoothed_report()
+    report['topics']['/omx/left/smoother/joint_trajectory']['subscribers'] = [
+        {'name': 'arm_controller', 'namespace': '/omx/left/follower'}]
+    assert validate(report)
 
 
 def test_follower_on_leader_and_smoother_rejected():

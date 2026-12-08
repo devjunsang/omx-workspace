@@ -22,9 +22,12 @@ def validate(report):
                 errors.append(f'{topic}: below 80 Hz')
             if len(row.get('publishers', [])) != 1:
                 errors.append(f'{topic}: expected exactly one publisher')
-        # Direct: Leader -> arm_controller. Smoothed (dual.launch.py smooth:=true):
-        # Leader -> smoother -> /omx/<side>/smoother/joint_trajectory -> arm_controller.
-        arm = {'name': 'arm_controller', 'namespace': f'/omx/{side}/follower'}
+        # Direct: Leader -> gripper_guard -> arm_controller. Smoothed (dual.launch.py
+        # smooth:=true): Leader -> smoother -> /omx/<side>/smoother/joint_trajectory
+        # -> gripper_guard -> arm_controller. Nothing else on any hop.
+        follower = f'/omx/{side}/follower'
+        arm = {'name': 'arm_controller', 'namespace': follower}
+        guard = {'name': 'gripper_guard', 'namespace': follower}
         smoother = {'name': SMOOTHER, 'namespace': f'/omx/{side}'}
         topic = f'/omx/{side}/leader/joint_trajectory'
         leader_subs = subscribers(topics, topic)
@@ -35,10 +38,18 @@ def validate(report):
                 errors.append(f'{smoothed}: below 80 Hz')
             if row.get('publishers') != [smoother]:
                 errors.append(f'{smoothed}: expected only the {side} smoother as publisher')
-            if subscribers(topics, smoothed) != [arm]:
+            if subscribers(topics, smoothed) != [guard]:
                 errors.append(f'{smoothed}: unexpected command subscribers {subscribers(topics, smoothed)}')
-        elif leader_subs != [arm]:
+        elif leader_subs != [guard]:
             errors.append(f'{topic}: unexpected command subscribers {leader_subs}')
+        guarded_topic = f'{follower}/guarded_joint_trajectory'
+        guarded = topics.get(guarded_topic, {})
+        if guarded.get('publishers') != [guard]:
+            errors.append(f'{guarded_topic}: expected gripper_guard as the only publisher')
+        if subscribers(topics, guarded_topic) != [arm]:
+            errors.append(f'{guarded_topic}: unexpected command subscribers {subscribers(topics, guarded_topic)}')
+        if guarded.get('fps', 0) < 80:
+            errors.append(f'{guarded_topic}: below 80 Hz')
     for index in range(1, 5):
         topic = f'/omx/cameras/camera{index}/image_raw'
         row = topics.get(topic, {})
