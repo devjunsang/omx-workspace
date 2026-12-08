@@ -2,8 +2,10 @@
 
     ~/isaacsim/python.sh mainOmx/isaac_sim/set_base_spacing.py [SPACING_M]
 
-Default 0.26 m: measured on the real setup (centre to centre of the two bases, 2026-12-08). The zip
-scene had 0.407 m. Only the x of /World/LeftFollower and /World/RightFollower changes; y, height and
+Default 0.407 m (the zip scene). The recordings give 0.414 +- 0.02 m centre to centre: where one arm
+set the box down and where the other arm released the top on it must coincide (6 episodes, arms
+assumed parallel). A tape measure gave 0.26 m, which matches the gap between the bases (each base is
+0.15 m wide across, official follower_01_base.stl), not the centre distance. Only the x of /World/LeftFollower and /World/RightFollower changes; y, height and
 yaw are not measured and stay as they were. reconstruct_part_poses.py keeps the same values in BASES.
 """
 import sys
@@ -14,7 +16,7 @@ from isaacsim import SimulationApp
 app = SimulationApp({'headless': True})
 from pxr import Gf, Usd, UsdGeom  # noqa: E402
 
-spacing = float(sys.argv[1]) if len(sys.argv) > 1 else 0.26
+spacing = float(sys.argv[1]) if len(sys.argv) > 1 else 0.407
 path = Path(__file__).resolve().with_name('omx_dual_table.usdc')
 stage = Usd.Stage.Open(str(path))
 ops = {}
