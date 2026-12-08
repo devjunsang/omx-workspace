@@ -1,7 +1,7 @@
 """Set OMX Follower joint limits in the Isaac scene and URDF from real-robot sources.
 
 Run with Isaac Sim's Python (it rewrites omx_dual_table.usdc and omx_f.urdf in place):
-    ~/isaacsim/python.sh subOmx/src/isaac/omx_dual_scene/apply_real_limits.py
+    ~/isaacsim/python.sh mainOmx/isaac_sim/apply_real_limits.py
 
 Sources (2026-12-08):
 - Dynamixel Min/Max Position Limit in the official

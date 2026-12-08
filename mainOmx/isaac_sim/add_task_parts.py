@@ -1,7 +1,7 @@
 """Add the two white assembly parts seen in the sobin videos to the Isaac scene.
 
 Run with Isaac Sim's Python (rewrites omx_dual_table.usdc in place; running it again replaces /World/Parts):
-    ~/isaacsim/python.sh subOmx/src/isaac/omx_dual_scene/add_task_parts.py
+    ~/isaacsim/python.sh mainOmx/isaac_sim/add_task_parts.py
 
 The videos show an open square box and a stepped block (a square post under a wider cap) that goes
 into it. Their sizes come from sim_mujoco/omx_assembly_sim/tools/gen_assets.py (parts t1_bottom and
