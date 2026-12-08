@@ -123,6 +123,9 @@ def main():
     ap.add_argument('--approach-s', type=float, default=APPROACH_S, help='seconds before grasping the top over which the arm is moved over to where the top is now')
     ap.add_argument('--box-approach-s', type=float, default=APPROACH_S, help='the same for the box')
     ap.add_argument('--latch-approach', choices=('none', 'top', 'both'), default='none', help='stop following the top (or both parts) once the gripper tip is within LATCH_D of it')
+    ap.add_argument('--pad-stiffness', type=float, default=0.0, help='compliant contact stiffness (N/m) of the finger links of the arm that carries the top, standing in for the rubber pads squeezing to a patch; 0 (default) keeps rigid contact. UNVERIFIED')
+    ap.add_argument('--pad-damping', type=float, default=5.0, help='compliant contact damping (N s/m) with --pad-stiffness. UNVERIFIED')
+    ap.add_argument('--anchor-sim', action='store_true', help='place each part under where the simulated gripper is at that part\'s first grasp, found by a dry run of the recorded commands with the parts parked away (instead of the recorded arm\'s forward kinematics), so tracking and calibration errors do not make the grasp miss')
     ap.add_argument('--roll-frames', type=int, default=0, help='frames (30 Hz) to turn only the wrist roll (joint5) to its final value right after lifting, before the rest of the carry; 0 turns it during the carry')
     ap.add_argument('--move-frames', type=int, default=150, help='frames (30 Hz) of the carry from the lift to above the box')
     ap.add_argument('--no-plan', action='store_true', help='keep the recorded motion for standing up and inserting the top (default: plan it with IK)')
@@ -207,6 +210,21 @@ def main():
                         col = PhysxSchema.PhysxCollisionAPI.Apply(prim)
                         col.CreateTorsionalPatchRadiusAttr(a.pad_radius)
                         col.CreateMinTorsionalPatchRadiusAttr(a.pad_radius)
+    if a.pad_stiffness:
+        from pxr import UsdPhysics as _UP3, UsdShade as _US, PhysxSchema as _PX3
+        fmat = _US.Material.Define(stage, '/World/PhysicsMaterials/FingerPad')
+        fapi = _UP3.MaterialAPI.Apply(fmat.GetPrim())
+        fapi.CreateStaticFrictionAttr(a.friction or 1.0)
+        fapi.CreateDynamicFrictionAttr(a.friction or 1.0)
+        fapi.CreateRestitutionAttr(0.0)
+        px = _PX3.PhysxMaterialAPI.Apply(fmat.GetPrim())
+        px.CreateFrictionCombineModeAttr('max')
+        px.CreateCompliantContactStiffnessAttr(a.pad_stiffness)
+        px.CreateCompliantContactDampingAttr(a.pad_damping)
+        for link in ('link6', 'link7'):
+            for prim in Usd.PrimRange(stage.GetPrimAtPath(f'/World/{DATA_TO_PRIM[top_arm]}/{link}')):
+                if prim.HasAPI(_UP3.CollisionAPI):
+                    _US.MaterialBindingAPI.Apply(prim).Bind(fmat, _US.Tokens.strongerThanDescendants, 'physics')
     if a.grip_effort:
         from pxr import UsdPhysics as _UP
         for prim_name in DATA_TO_PRIM.values():
@@ -380,6 +398,36 @@ def main():
               'box_arm': box_arm, 'top_arm': top_arm, 'base_dz_m': dz, 'friction': a.friction or 'scene default', 'grip_effort': a.grip_effort or 'scene default', 'pad_radius_m': a.pad_radius, 'pad_where': a.pad_where, 'fit_clearance_m': a.fit_clearance, 'post_lead_m': a.post_lead, 'correction': not a.no_correction,
               'runs': []}
     box0, top0 = np.array(box_rec['grip_centre'][:2]), np.array(top_rec['grip_centre'][:2])
+    if a.anchor_sim:
+        # Dry run: recorded commands only, parts parked off the desk; read the simulated tip at each
+        # part's first grasp.
+        want = {box_rec['frame']: box_arm, top_rec['frame']: top_arm}
+        for i, n in enumerate(parts):
+            parts[n].set_world_pose(position=np.array([1.5 + 0.3 * i, 1.5, 0.05]), orientation=np.array([1.0, 0, 0, 0]))
+        for k, (s_, art) in enumerate(arms.items()):
+            q = np.zeros(art.num_dof)
+            q[idx[s_]] = st[0, 6 * k: 6 * k + 6]
+            q[mimic[s_]] = -q[idx[s_][5]]
+            art.set_joint_positions(q)
+            art.set_joint_velocities(np.zeros(art.num_dof))
+        tips = {}
+        for f in range(max(want) + 1):
+            for k, (s_, art) in enumerate(arms.items()):
+                tgt = np.array(art.get_joint_positions(), dtype=float)
+                tgt[idx[s_]] = ac[f, 6 * k: 6 * k + 6]
+                tgt[mimic[s_]] = -ac[f, 6 * k + 5]
+                art.apply_action(ArticulationAction(joint_positions=tgt))
+            for _ in range(4):
+                sim.step(render=False)
+            if f in want:
+                s_ = want[f]
+                q = np.array(arms[s_].get_joint_positions())[idx[s_]][:5].astype(float)
+                tips[f] = fk_world(chain, base_w[s_], q)[0]
+        box0, top0 = tips[box_rec['frame']][:2], tips[top_rec['frame']][:2]
+        report['anchor_sim'] = {'box_xy': box0.round(4).tolist(), 'top_xy': top0.round(4).tolist(),
+                                'box_moved_m': round(float(np.linalg.norm(box0 - np.array(box_rec['grip_centre'][:2]))), 4),
+                                'top_moved_m': round(float(np.linalg.norm(top0 - np.array(top_rec['grip_centre'][:2]))), 4)}
+        print(json.dumps({'anchor_sim': report['anchor_sim']}), flush=True)
     for run in range(a.variants + 1):
         db = np.zeros(2) if run == 0 else rng.uniform(-a.shift, a.shift, 2)
         dt = np.zeros(2) if run == 0 else rng.uniform(-a.shift, a.shift, 2)
