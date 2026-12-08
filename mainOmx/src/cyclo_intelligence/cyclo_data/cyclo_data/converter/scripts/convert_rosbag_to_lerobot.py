@@ -249,6 +249,16 @@ Examples:
 
     # Output options
     parser.add_argument(
+        "--camera-time-source",
+        choices=["header", "recv"],
+        default=None,
+        help=(
+            "Clock used to align camera frames to the data grid: 'header' "
+            "(msg.header.stamp, default) or 'recv' (recorder receive time). "
+            "Defaults to $CYCLO_CAMERA_TIME_SOURCE or 'header'."
+        ),
+    )
+    parser.add_argument(
         "--output",
         "-o",
         type=Path,
@@ -431,6 +441,8 @@ Examples:
             data_file_size_in_mb=args.data_file_size,
             video_file_size_in_mb=args.video_file_size,
         )
+        if args.camera_time_source:
+            config.camera_time_source = args.camera_time_source
         converter = RosbagToLerobotV30Converter(config, logger)
     else:
         from cyclo_data.converter.to_lerobot_v21 import (
@@ -448,6 +460,8 @@ Examples:
             apply_trim=not args.no_trim,
             apply_exclude_regions=not args.no_exclude,
         )
+        if args.camera_time_source:
+            config.camera_time_source = args.camera_time_source
         converter = RosbagToLerobotConverter(config, logger)
 
     success = converter.convert_multiple_rosbags(bag_paths)

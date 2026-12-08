@@ -384,6 +384,13 @@ class ConversionConfig:
     selected_joints: List[str] = field(default_factory=list)
     # Audit metadata for the root info.json conversion_config snapshot.
     source_rosbags: List[str] = field(default_factory=list)
+    # Camera frame <-> grid alignment clock: "header" (msg.header.stamp, legacy
+    # default) or "recv" (recorder receive time). Use "recv" when the camera
+    # node's header clock is offset from the robot clock. The environment
+    # variable CYCLO_CAMERA_TIME_SOURCE overrides the default.
+    camera_time_source: str = field(
+        default_factory=lambda: os.environ.get("CYCLO_CAMERA_TIME_SOURCE", "header")
+    )
 
 
 @dataclass
@@ -588,7 +595,7 @@ class RosbagToLerobotConverterBase:
             episode_index=int(episode.episode_index),
             camera=camera_name,
             fps=int(self.config.fps),
-            time_source="header",
+            time_source=self.config.camera_time_source,
         )
         self._remember_episode_frame_reuse_report(episode, report)
         self._remember_frame_reuse_report(report)
@@ -707,7 +714,7 @@ class RosbagToLerobotConverterBase:
                 )
                 * 1_000_000_000
             ).astype(np.int64)
-            indices = frame_timestamps.map_to_grid(grid_ns, time_source="header")
+            indices = frame_timestamps.map_to_grid(grid_ns, time_source=self.config.camera_time_source)
             self._record_frame_reuse_report(
                 episode=episode,
                 camera_name=camera_name,
@@ -4060,7 +4067,7 @@ class RosbagToLerobotConverterBase:
                 self._log_warning(f"{cam_name}: empty sidecar; skipping sync")
                 synced[cam_name] = src_path
                 continue
-            indices = ft.map_to_grid(grid_ns, time_source="header")
+            indices = ft.map_to_grid(grid_ns, time_source=self.config.camera_time_source)
             self._record_frame_reuse_report(
                 episode=episode,
                 camera_name=cam_name,
@@ -5182,6 +5189,7 @@ class RosbagToLerobotConverterBase:
                 'selected_joint_state_topics': state_topics,
                 'primitive_instructions': [],
                 'selected_action_topics': action_topics,
+                'camera_time_source': self.config.camera_time_source,
             },
         }
         info_path = output_dir / 'info.json'
