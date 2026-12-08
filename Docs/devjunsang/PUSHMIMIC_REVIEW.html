@@ -294,47 +294,73 @@ footer a{color:var(--co)}
 </div></section>
 
 <section id="omx" class="band"><div class="in">
-<h2>OMX 적용 방안: MuJoCo 시뮬 시연을 원본으로 삼아 단계적으로 접근합니다</h2>
-<p class="lead">PushMimic의 증강은 θ 조건의 물리 시뮬레이터 rollout을 전제로 합니다. 실물 sobin 녹화에는 부품 위치가 없고 영상을 다시 렌더링할 수도 없어서, 증강의 원본은 시뮬 시연으로 삼고 실물 데이터는 공동학습과 검증에 씁니다.</p>
+<h2>OMX 적용 방안: 실물 시연을 Isaac Sim에서 재구성해 원본으로 삼습니다</h2>
+<p class="lead">PushMimic의 증강은 θ 조건의 물리 시뮬레이터 rollout이 전제입니다. 실물 sobin 녹화에는 부품 위치가 없고 영상을 다시 렌더링할 수 없으므로, 실물 시연의 관절 궤적을 Isaac Sim 장면에서 다시 재생해 원본 시연으로 만들고, 그 위에서 증강합니다. 렌더링 품질이 영상 기반 정책(SmolVLA)에 중요해서 시뮬레이터는 Isaac Sim 5.1로 정했습니다.</p>
 
 <h4>PushMimic 구성요소와 OMX Dual의 대응</h4>
 <div class="scroll"><table class="stack">
 <thead><tr><th>구성요소</th><th>PushMimic</th><th>OMX Dual (제안)</th></tr></thead>
 <tbody>
-<tr><td>작업</td><td>휴머노이드 상자 밀기</td><td>양팔 공중 조립 Task 1–3 (부품을 집어 공중에서 끼움)</td></tr>
-<tr><td>원본 모션</td><td>Kimodo 생성 모션 1개</td><td>리더 텔레옵 시연. MuJoCo 시뮬에서 실제 리더 2대로 녹화</td></tr>
+<tr><td>작업</td><td>휴머노이드 상자 밀기</td><td>양팔 공중 조립 Task 3 (부품을 집어 공중에서 끼움)</td></tr>
+<tr><td>원본 모션</td><td>Kimodo 생성 모션 1개</td><td>실물 sobin 시연을 Isaac 장면에서 재생해 재구성한 시연</td></tr>
 <tr><td>작업 파라미터 θ</td><td>상자 질량, 경사각</td><td>부품 초기 위치·yaw, 부품 질량, 마찰, 파지 오프셋, 팔 베이스 캘리브레이션 오차</td></tr>
-<tr><td>증강</td><td>SBTO, 관절 knot을 CEM으로 최적화</td><td>같은 방식. MuJoCo에서 원본 궤적에 더할 관절 잔차 knot을 최적화</td></tr>
+<tr><td>증강</td><td>SBTO, 관절 knot을 CEM으로 최적화</td><td>같은 방식. Isaac Sim에서 원본 궤적에 더할 관절 잔차 knot을 최적화</td></tr>
 <tr><td>정책 관측</td><td>고유수용 감각 + 모캡 상자 상태 + 원본 프레임</td><td>카메라 4대 + 관절 상태 (SmolVLA 입력 구조 유지)</td></tr>
-<tr><td>증류</td><td>PPO 모션 추적, 관측과 보상 분리</td><td>1차: SmolVLA 모방학습 공동학습. 선택: 관측과 보상을 분리한 RL 잔차 정책</td></tr>
+<tr><td>증류</td><td>PPO 모션 추적, 관측과 보상 분리 (Isaac Lab)</td><td>1차: SmolVLA 공동학습. 선택: 관측과 보상을 분리한 RL 잔차 정책 (Isaac Lab)</td></tr>
 <tr><td>숨은 파라미터 추론 단서</td><td>상자 속도, 중력 방향</td><td>팔로워와 리더 명령의 추종 오차(부하), 영상 속 부품 미끄러짐</td></tr>
 </tbody></table></div>
 
-<h4>출발점으로 확인한 현재 상태 (2026-12-08)</h4>
+<h4>PC 역할 분담</h4>
+<div class="scroll"><table class="stack">
+<thead><tr><th>PC</th><th>사양</th><th>역할</th></tr></thead>
+<tbody>
+<tr><td>2번 데스크탑</td><td>Windows, RTX 3060 Ti (VRAM 8GB), 램 32GB, 디스크 여유 211GB</td><td><b>Isaac Sim 5.1 전담.</b> 장면 제작, 시연 재구성, 증강 생성, 렌더링, 시뮬 평가</td></tr>
+<tr><td>1번 노트북</td><td>Ubuntu 24.04, RTX 5070 Ti Laptop (VRAM 12GB), 램 16GB</td><td>SmolVLA 학습, 실물 녹화·로봇 연결, 데이터 정리(MCAP→CSV, URDF·메시 묶기)</td></tr>
+<tr><td>3번 노트북</td><td>Windows, RTX 4060 (VRAM 8GB), 램 24GB</td><td>예비. 증강 생성이나 평가 보조</td></tr>
+</tbody></table></div>
+<p class="note">듀얼부팅용 SSD가 없어 Isaac Sim은 Windows에 바로 설치합니다(Isaac Sim 5.1 공식 요구사항에 Windows 10/11 포함). VRAM 최소 사양은 자료마다 8–16GB로 엇갈려서 Compatibility Checker로 직접 확인합니다.</p>
+
+<h4>실물 sobin 녹화 점검 결과 (2026-12-08, 영상 68개 전수)</h4>
 <div class="two">
+<div>
 <ul>
-<li><b>실물 녹화</b>: Task_3 sobin 에피소드 0 기준으로 관절 토픽이 약 100Hz(31.5초 동안 3147개), 카메라가 약 30fps(935프레임)입니다. 녹화 토픽은 좌우 리더 <code>joint_states</code>·<code>joint_trajectory</code>와 팔로워 <code>joint_states</code>이고, <b>부품 위치는 기록되지 않습니다.</b></li>
-<li><code>joint_states</code>에 effort(전류) 값이 들어 있는지는 확인하지 못했습니다 <span class="tag w">UNVERIFIED</span>. 이 PC에 MCAP을 읽을 Python 패키지가 없습니다.</li>
+<li><b>파일 상태 정상</b>: 빠진 프레임·기록 오류 0건. 수신·저장·mp4·타임스탬프 프레임 수가 모두 일치하고, H.264 640×480, 영상 길이가 녹화 길이와 0.5초 안으로 맞습니다.</li>
+<li><b>Task 3 ep 7 제외</b>: 0.5초짜리 녹화(프레임 10–15장)입니다.</li>
+<li><b>카메라 1·2는 손목 카메라</b>로 그리퍼가 화면에 보이고, <b>카메라 3·4는 작업대 시점</b>입니다.</li>
+<li><b>카메라 1 프레임 속도 저하</b>: ep 6·10에서 약 21fps, ep 12에서 27.7fps(카메라 2는 ep 6에서 26fps). 빠진 프레임은 없어서 카메라가 프레임을 덜 보낸 것으로 보입니다. 어두운 화면에서 자동 노출이 원인일 수 있지만 추정입니다.</li>
+<li><b>시간 차이</b>: 영상의 header 시각이 수신 시각보다 약 443ms 이릅니다(ep 13·14는 688ms). 영상과 관절을 어느 시각으로 맞추느냐에 따라 0.4–0.7초가 어긋날 수 있어, 변환기가 쓰는 시각을 확인해야 합니다.</li>
 </ul>
+</div>
+<div>
+<p><b>카메라 3·4 시점이 중간에 바뀌었습니다.</b> 에피소드 수가 많은 쪽(B)을 기준 시점으로 정했습니다.</p>
+<div class="scroll"><table>
+<thead><tr><th>시점 그룹</th><th>에피소드</th><th class="n">개수</th></tr></thead>
+<tbody>
+<tr><td>A: 작업대에 가깝게 내려다봄</td><td>Task 3 ep 0–4 (Task 1·2도 같은 시점)</td><td class="n">5</td></tr>
+<tr><td><b>B: 멀리서 팔 베이스까지 보임 (기준)</b></td><td>Task 3 ep 5, 6, 8–14</td><td class="n"><b>9</b></td></tr>
+</tbody></table></div>
 <ul>
-<li><b>MuJoCo 시뮬</b> (<code>sim_mujoco/</code>): Task 1–3 부품, 카메라 4대, IK, 관절 한계·속도 제한이 이미 있고 timestep은 0.002초입니다. 다만 <b>시연을 녹화하는 기능이 없고</b>(스크린샷만 저장), 마찰·카메라 화각 같은 값이 추정치입니다.</li>
-<li>팀 표준 시뮬레이터는 Isaac Sim이고, 현재 Isaac 장면은 물리를 끈 미러입니다. MuJoCo 사용은 표준 예외 <b>승인 대기</b> 상태입니다(<code>Docs/sungyong/sim/STANDARD_EXCEPTION.md</code>).</li>
+<li>기준 학습 데이터는 <b>B 그룹 9개</b>로 정합니다. A 그룹 5개는 추가 데이터 실험용으로만 씁니다.</li>
+<li>Isaac 장면의 카메라 3·4도 <b>B 시점에 맞춥니다.</b> 이후 실물 녹화와 운용도 B 위치를 유지합니다.</li>
 </ul>
+</div>
 </div>
 
 <h4>단계별 계획</h4>
 <div class="scroll"><table class="stack">
-<thead><tr><th>단계</th><th>내용</th><th>산출물</th><th>완료 기준</th></tr></thead>
+<thead><tr><th>단계</th><th>PC</th><th>내용</th><th>완료 기준</th></tr></thead>
 <tbody>
-<tr><td>0. 데이터 점검</td><td>MCAP에서 effort 필드, 관절 이름과 순서, 리더·팔로워 시간 정렬을 확인. 시뮬 관절 이름과 순서가 실물 URDF(<code>robot.urdf</code>)와 같은지 대조</td><td>데이터 점검 보고서</td><td>θ 후보와 관측 항목 확정, 미확정 항목은 UNVERIFIED로 표시</td></tr>
-<tr><td>1. 시뮬 시연 녹화기</td><td>MuJoCo 텔레옵 중 관절, 리더 명령, 부품 위치·자세, 카메라 4대 렌더를 같은 시간축으로 저장하고 LeRobot v3 형식으로 변환</td><td>시뮬 데이터셋. SIM 출처와 생성 설정, 해시 기록</td><td>시뮬 시연 5개 이상을 재생했을 때 부품 궤적이 재현됨</td></tr>
-<tr><td>2. 물체 기준 변환 (기하학적 증강)</td><td>MimicGen 방식으로, 그리퍼 궤적을 부품 기준 좌표로 바꾼 뒤 새 부품 위치·yaw에 맞춰 옮기고 IK로 관절값 재계산. 시뮬에서 재생해 성공한 것만 남김</td><td>부품 배치를 다양화한 시연</td><td>재생 성공률과 버린 비율을 기록</td></tr>
-<tr><td>3. 동적 재최적화 (PushMimic 방식)</td><td>질량·마찰·파지 오프셋·베이스 오차 격자마다, 원본 궤적에 더할 관절 잔차 knot을 CEM으로 최적화</td><td>θ 격자별 실행 가능 시연</td><td>격자 전체에서 조립 성공, 관절·속도 한계 위반 0건</td></tr>
-<tr><td>4. 공동학습과 평가</td><td>실물 sobin 15개 + 시뮬 증강 데이터로 SmolVLA 학습(<code>scripts/train_smolvla.sh</code>). 증강 없는 모델과 비교</td><td>체크포인트와 평가표</td><td>시뮬 θ 격자 성공률 지도(논문 Fig. 8 형식)에서 개선. 이후 실물 저속 시험</td></tr>
-<tr><td>5. (선택) 관측·보상 분리 RL 잔차</td><td>SmolVLA 행동 위에 작은 잔차 정책을 둠. 관측은 원본 시연 프레임과 고유수용 감각, 보상은 θ별 증강 궤적 기준. 추종 오차에서 질량·마찰을 추론</td><td>잔차 정책</td><td>θ를 모르는 상태에서 격자 성공률 향상</td></tr>
+<tr><td>0. 데이터 정리</td><td>1번</td><td>B 그룹 9개 선택(ep 7 제외). MCAP에서 관절 이름·순서와 effort 기록 여부 확인. 좌우 리더 명령과 팔로워 관절을 약 100Hz CSV로 추출. 영상·관절 시간 정렬 기준(header 시각과 수신 시각) 확인</td><td>CSV 9세트와 시간 정렬 기준 확정</td></tr>
+<tr><td>1. Isaac 장면</td><td>1번→2번</td><td>1번에서 <code>robot.urdf</code>와 메시를 묶어 USD로 변환(rc 버전 USD가 정식판에서 안 열리면 2번에서 다시 변환). 좌우 팔 간격 260mm, Task 3 부품 치수·질량은 <code>sim_mujoco/.../tasks.py</code> 값 사용. 손목 카메라 2대는 link5에, 카메라 3·4는 B 그룹 첫 프레임과 겹쳐 보며 위치·화각을 맞춤. 640×480, 30fps</td><td>시뮬 카메라 3·4 화면이 B 그룹 실물 화면과 겹침</td></tr>
+<tr><td>2. 실물 시연 재구성</td><td>2번</td><td>B 그룹 각 에피소드의 카메라 3 첫 프레임에서 부품 초기 위치·yaw를 표시(9개라 수작업으로 충분). 그 위치에 부품을 두고 팔로워 궤적을 헤드리스로 재생해 조립 성공 여부 확인. 메모리·속도 측정</td><td>재생 성공한 시연을 원본 세트로 확보</td></tr>
+<tr><td>3. 기하학적 증강</td><td>2번</td><td>MimicGen 방식: 그리퍼 궤적을 부품 기준 좌표로 바꿔 새 부품 위치·yaw로 옮기고 IK로 관절값 재계산. 재생해서 성공한 것만 남김</td><td>재생 성공률과 버린 비율 기록</td></tr>
+<tr><td>4. 동적 재최적화</td><td>2번 (+3번)</td><td>PushMimic 방식: 질량·마찰·파지 오프셋·베이스 오차 격자마다 관절 잔차 knot을 CEM으로 최적화. 카메라를 끄고 물리만 돌림. θ 범위를 나눠 3번에서 병렬 생성 가능</td><td>격자 전체 조립 성공, 관절·속도 한계 위반 0건</td></tr>
+<tr><td>5. 렌더링</td><td>2번</td><td>성공 궤적만 다시 재생하며 카메라 4대 렌더링. 조명·재질·카메라 자세 랜덤화. LeRobot v3 형식으로 저장 후 1번으로 전달</td><td>실물과 같은 해상도·fps의 시뮬 데이터셋</td></tr>
+<tr><td>6. 학습과 평가</td><td>1번 / 2번</td><td>1번에서 실물 B 9개만으로 기준선 학습, 실물 + 시뮬 증강으로 공동학습(<code>scripts/train_smolvla.sh</code>). 2번에서 θ 격자 성공률 지도(논문 Fig. 8 형식)로 비교</td><td>증강 모델의 격자 성공률 향상. 이후 실물 저속 시험</td></tr>
+<tr><td>7. (선택) RL 잔차</td><td>2번</td><td>Isaac Lab에서 SmolVLA 행동 위에 잔차 정책. 관측은 원본 시연, 보상은 θ별 증강 궤적</td><td>θ를 모르는 상태에서 격자 성공률 향상</td></tr>
 </tbody></table></div>
 
-<h4>3단계 비용 함수 설계안 (PushMimic 항목을 옮겨 온 것)</h4>
+<h4>4단계 비용 함수 설계안 (PushMimic 항목을 옮겨 온 것)</h4>
 <div class="two">
 <div class="scroll"><table class="stack">
 <thead><tr><th>PushMimic 항목</th><th>OMX 대응 항목</th></tr></thead>
@@ -345,11 +371,11 @@ footer a{color:var(--co)}
 <tr><td>몸통 기울기 prior</td><td>물리 직관 prior 후보: 부품이 무겁거나 미끄러울수록 파지를 깊게, 삽입 직전 접근을 느리게 <span class="tag w">가설</span></td></tr>
 <tr><td>발 위치 dead zone</td><td>삽입 축 방향 그리퍼 오차는 넓게 허용하고, 측면 정렬 오차는 좁게</td></tr>
 <tr><td>손 외 링크 접촉 시 종료</td><td>그리퍼 외 링크와 부품의 접촉, 양팔 간 충돌에 패널티</td></tr>
-<tr><td>관절 한계, action rate</td><td>관절 한계(<code>limits.py</code>), 속도·가속도 제한, 그리퍼 명령 변화량</td></tr>
+<tr><td>관절 한계, action rate</td><td>관절 한계, 속도·가속도 제한, 그리퍼 명령 변화량</td></tr>
 </tbody></table></div>
 <div>
-<p><b>가중치는 정하지 않았습니다.</b> 논문 값은 휴머노이드와 상자 규모(m, kg 단위) 기준이라 OMX 부품(수십 g, cm 단위)에 그대로 쓸 수 없습니다. 2단계 결과를 보고 조정합니다.</p>
-<p><b>최소 실험(MVP) 제안</b>: Task 3의 한 하위 단계(예: 삼각형 부품 삽입)만 대상으로 합니다. θ는 부품 위치·yaw와 마찰 3단계로 제한하고, 시뮬 시연 5개에서 증강한 데이터로 SmolVLA를 학습해 증강 유무에 따른 시뮬 성공률을 비교합니다.</p>
+<p><b>가중치는 정하지 않았습니다.</b> 논문 값은 휴머노이드와 상자 규모(m, kg 단위) 기준이라 OMX 부품(수십 g, cm 단위)에 그대로 쓸 수 없습니다. 3단계 결과를 보고 조정합니다.</p>
+<p><b>최소 실험(MVP) 제안</b>: Task 3의 한 하위 단계(예: 삼각형 부품 삽입)만 대상으로 합니다. θ는 부품 위치·yaw와 마찰 3단계로 제한하고, 재구성한 B 그룹 시연에서 증강한 데이터로 SmolVLA를 학습해 증강 유무에 따른 시뮬 성공률을 비교합니다.</p>
 <p><b>증류 아이디어의 OMX 해석</b>: 질량과 마찰은 카메라에 보이지 않습니다. 정책이 이를 추론하려면 고유수용 감각에 부하 정보가 있어야 하므로, 0단계에서 effort 기록 여부를 먼저 확인합니다.</p>
 </div>
 </div>
@@ -358,19 +384,21 @@ footer a{color:var(--co)}
 <div class="scroll"><table class="stack">
 <thead><tr><th>위험</th><th>영향</th><th>대응</th></tr></thead>
 <tbody>
-<tr><td>시뮬 렌더 영상과 실물 카메라의 차이</td><td>시뮬 데이터로 학습한 시각 정책이 실물에서 성능 저하</td><td>실물 데이터와 공동학습, 렌더 랜덤화(조명·색·카메라 자세), 실물 검증 세트는 따로 유지</td></tr>
-<tr><td>작은 부품 접촉 물리의 부정확성</td><td>시뮬에서는 성공해도 실물에서 실패</td><td>마찰·solref 값 실측 보정 전까지 UNVERIFIED로 표시, 마찰을 θ에 포함해 범위로 다룸</td></tr>
-<tr><td>카메라 위치·화각 추정치</td><td>관측 분포 불일치</td><td>실측해서 보정할 때까지 θ에 카메라 자세 섭동 포함</td></tr>
-<tr><td>MuJoCo 표준 예외 미승인</td><td>Gate 4 검증으로 인정받지 못함</td><td>증강 데이터 생성용으로만 쓰고, 공식 시뮬 검증은 Isaac Sim으로 진행. 예외 승인을 먼저 처리</td></tr>
-<tr><td>격자 크기 폭증 (논문의 한계와 같음)</td><td>θ가 늘면 생성 시간 급증</td><td>격자 대신 θ 샘플링, MVP는 파라미터 2개로 제한</td></tr>
-<tr><td>관절·속도 한계 미확정</td><td>증강 궤적 검증 기준이 없음</td><td>시뮬 전용 제한값(<code>limits.py</code>)으로 우선 검사하고, 실물 한계는 UNVERIFIED로 유지</td></tr>
+<tr><td>시뮬 렌더 영상과 실물 카메라의 차이</td><td>시뮬 데이터로 학습한 시각 정책이 실물에서 성능 저하</td><td>실물 데이터와 공동학습, 렌더 랜덤화, 실물 검증 세트는 따로 유지</td></tr>
+<tr><td>카메라 3·4 시점 불일치</td><td>A·B 그룹이 섞이면 관측 분포가 흩어짐</td><td>B 시점을 기준으로 고정. 시뮬 카메라도 B에 맞추고, 이후 실물 카메라 위치를 바꾸지 않음</td></tr>
+<tr><td>영상·관절 시간 차이 (0.44–0.69초)</td><td>행동 라벨이 영상과 어긋남</td><td>0단계에서 변환기의 시각 기준 확인. 필요하면 시간 보정 후 재변환</td></tr>
+<tr><td>카메라 1 프레임 속도 저하</td><td>30fps 변환 시 반복 프레임 구간 발생</td><td>해당 구간 표시. 시뮬 렌더링은 30fps 고정</td></tr>
+<tr><td>작은 부품 접촉 물리 (PhysX)</td><td>시뮬에서는 성공해도 실물에서 실패</td><td>접촉 offset·solver 반복·마찰 튜닝. 마찰을 θ에 포함해 범위로 다룸</td></tr>
+<tr><td>2번 VRAM 8GB</td><td>카메라 4대 렌더링과 병렬 환경 수 제한</td><td>물리 최적화와 렌더링을 분리. 부족하면 렌더링만 1번(12GB)으로 옮김</td></tr>
+<tr><td>Isaac Sim 버전 차이 (1번 rc.19, 2번 정식 5.1.0)</td><td>1번에서 만든 USD가 2번에서 안 열릴 수 있음</td><td>URDF·메시 묶음을 같이 넘기고, 안 되면 2번에서 다시 변환</td></tr>
+<tr><td>Windows 환경</td><td>경로·줄바꿈 차이로 스크립트 오류</td><td>Python과 <code>pathlib</code>로 작성, 셸 스크립트 사용 안 함. 짧은 설치 경로(<code>C:\isaacsim</code>)</td></tr>
+<tr><td>격자 크기 폭증 (논문의 한계와 같음)</td><td>θ가 늘면 생성 시간 급증</td><td>격자 대신 θ 샘플링, MVP는 파라미터 2개로 제한, 3번에서 병렬 생성</td></tr>
 </tbody></table></div>
 
-<h4>지켜야 할 규칙 (AGENTS.md)</h4>
+<h4>지킬 것</h4>
 <ul>
-<li>실물 raw 데이터(<code>rosbag2/</code>)는 수정하지 않습니다. 증강 데이터는 별도 위치에 두고 생성 코드, 설정, 원본 해시, 시뮬레이터 버전을 함께 기록합니다(§9).</li>
-<li>증강으로 학습한 정책도 실물에 직접 명령하지 않고 Control Manager와 안전 계층을 거칩니다. 첫 실물 시험은 저속·제한된 범위에서 정지 수단을 준비하고 진행합니다(§8).</li>
-<li>시뮬 추정값(마찰, 카메라, 속도 제한)은 확정값처럼 쓰지 않고 UNVERIFIED로 표시합니다(§3).</li>
+<li>실물 원본 데이터(<code>rosbag2/</code>)는 수정하지 않습니다. 선택·증강 데이터는 별도 위치에 두고 생성 설정과 원본 에피소드 목록을 함께 기록합니다.</li>
+<li>증강으로 학습한 정책을 실물에서 처음 시험할 때는 저속·제한된 범위에서 정지 수단을 준비하고 진행합니다.</li>
 </ul>
 </div></section>
 <footer id="src" class="band"><div class="in">

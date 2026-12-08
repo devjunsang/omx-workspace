@@ -10,7 +10,7 @@ Isaac Sim에서 리더 시연을 물리 조건(부품 위치·yaw, 질량, 마�
 
 - 논문: Zhuang et al., "PushMimic: Learning Adaptive Humanoid Box Pushing via Dynamic Motion Augmentation and Reference Distillation", arXiv:2611.30077 (https://arxiv.org/abs/2611.30077)
 - 방법론 정리와 OMX 적용 방안 페이지(같은 claude.ai 계정으로 열림): https://claude.ai/artifact/RjuFXnBdt3tVpfZJgrQJF6
-  - 페이지의 적용 방안은 MuJoCo 기준으로 작성돼 있습니다. 아래 결정에 따라 시뮬레이터는 Isaac Sim으로 바뀌었고, 페이지는 아직 고치지 않았습니다.
+  - 저장소 사본: `Docs/devjunsang/PUSHMIMIC_REVIEW.html`. OMX 적용 방안은 Isaac Sim과 아래 데이터 점검 결과 기준으로 고쳐져 있습니다.
 
 ## 결정 사항
 
@@ -41,6 +41,18 @@ Isaac Sim에서 리더 시연을 물리 조건(부품 위치·yaw, 질량, 마�
 - **Isaac Sim 5.1 공식 요구사항**에 Windows 10/11이 지원 OS로 올라 있습니다. Isaac Lab 2.3 문서는 Windows 11 기준 램 32GB 이상을 요구합니다. VRAM 최소 사양은 자료마다 8GB~16GB로 엇갈려서, Compatibility Checker로 직접 확인해야 합니다.
 - **SmolVLA 학습 스크립트** `scripts/train_smolvla.sh`는 아직 main에 없고 `fix/omx-dual-leader-trigger-init` 브랜치에 있습니다.
 
+## 영상 점검 결과와 카메라 기준 (2026-12-08)
+
+sobin 영상 68개(에피소드 17개 × 카메라 4대)를 전수 점검했습니다. 점검은 읽기만 했습니다.
+
+- 파일 상태 정상: 빠진 프레임·기록 오류 0건, 수신·저장·mp4·타임스탬프 프레임 수 일치, H.264 640×480.
+- **Task 3 ep 7은 0.5초짜리라 제외합니다.**
+- 카메라 1·2는 손목 카메라(그리퍼가 보임), 카메라 3·4는 작업대 시점입니다.
+- **카메라 3·4 시점이 중간에 바뀌었습니다.** A(가깝게 내려다봄): Task 3 ep 0–4와 Task 1·2. B(멀리서 팔 베이스까지 보임): Task 3 ep 5, 6, 8–14.
+  - **에피소드가 많은 B를 기준으로 정했습니다.** 기준 학습 데이터는 B 그룹 9개이고, Isaac 장면의 카메라 3·4도 B 시점에 맞춥니다. A 그룹 5개는 추가 데이터 실험용입니다.
+- 카메라 1이 ep 6·10에서 약 21fps, ep 12에서 27.7fps로 떨어집니다(카메라 2는 ep 6에서 26fps). 빠진 프레임은 없어서 카메라가 프레임을 덜 보낸 것으로 보입니다.
+- 영상 header 시각이 수신 시각보다 약 443ms 이릅니다(ep 13·14는 688ms). 영상과 관절을 맞출 때 어느 시각을 쓰는지 변환기에서 확인해야 합니다.
+
 ## 다음 할 일
 
 ### 2번 데스크탑 (Windows)
@@ -55,7 +67,7 @@ Isaac Sim에서 리더 시연을 물리 조건(부품 위치·yaw, 질량, 마�
 ### 1번 노트북 (Ubuntu)
 1. `robot.urdf`와 메시를 한 폴더로 모으고 `package://` 경로를 상대 경로로 변환
 2. URDF→USD 변환, 좌·우 팔 배치 장면 만들기(좌우 베이스 간격은 `sim_mujoco` 기준 260mm. 실측값이라고 적혀 있음)
-3. sobin 시연의 관절 궤적을 MCAP에서 CSV로 추출
+3. B 그룹 9개 에피소드의 관절 궤적을 MCAP에서 CSV로 추출(effort 기록 여부, 영상·관절 시간 정렬 기준도 함께 확인)
 4. 결과물을 2번으로 복사(데이터 폴더는 git에 없으므로 USB·공유 폴더·네트워크로 전달)
 
 ### 이후 단계 (적용 방안 요약)
