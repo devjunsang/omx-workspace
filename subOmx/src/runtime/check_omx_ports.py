@@ -1,5 +1,6 @@
 """Check DYNAMIXEL IDs and read XL330-M288 diagnostics on hardware alerts."""
 
+import argparse
 import os
 
 from dynamixel_sdk import COMM_SUCCESS, PacketHandler, PortHandler
@@ -74,6 +75,9 @@ def check_arm(name, device, motor_ids):
 
 
 if __name__ == "__main__":
-    leader_ok = check_arm("OMX-L", os.getenv("OMX_LEADER_PORT"), range(1, 7))
-    follower_ok = check_arm("OMX-F", os.getenv("OMX_FOLLOWER_PORT"), range(11, 17))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--role", choices=("leader", "follower"))
+    role = parser.parse_args().role
+    leader_ok = role == "follower" or check_arm("OMX-L", os.getenv("OMX_LEADER_PORT"), range(1, 7))
+    follower_ok = role == "leader" or check_arm("OMX-F", os.getenv("OMX_FOLLOWER_PORT"), range(11, 17))
     raise SystemExit(0 if leader_ok and follower_ok else 1)

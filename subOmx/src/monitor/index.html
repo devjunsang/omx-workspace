@@ -102,6 +102,7 @@ const isaacLabels = {
   slow: "시작 응답 대기 중", stopped: "종료됨", failed: "시작 실패 또는 비정상 종료",
 };
 let isaacPending = false;
+let singleRole = null;
 function showSessionRecording(record, unavailable) {
   recordPanel.hidden = false;
   if (!record) {
@@ -111,7 +112,7 @@ function showSessionRecording(record, unavailable) {
     return;
   }
   const statuses = {
-    idle: "레코딩을 누르면 첫 조작을 기다립니다.",
+    idle: singleRole ? "레코딩을 누르면 연결된 장치의 기록을 시작합니다." : "레코딩을 누르면 첫 조작을 기다립니다.",
     armed: "조작 대기 중 · 관절 목표가 바뀌면 기록합니다.",
     recording: "기록 중 · 관절, 부하, 핸드·탑뷰",
     saving: "영상과 Excel 보고서 저장 중",
@@ -183,6 +184,7 @@ async function refreshIsaac() {
     const reply = await fetch("/api/status", {cache:"no-store", signal:AbortSignal.timeout(1800)});
     if (!reply.ok) throw new Error("Status unavailable");
     const payload = await reply.json();
+    singleRole = payload.single_role;
     if (!recordingActionPending) showSessionRecording(payload.session_recording, payload.recording_unavailable);
     shutdownButton.hidden = !payload.shutdown;
     shutdownButton.disabled = shutdownPending || !payload.shutdown || shutdownRequested;
@@ -191,7 +193,7 @@ async function refreshIsaac() {
       return;
     }
     if (!payload.isaac) {
-      isaacStatus.textContent = "Isaac Sim 실행 설정 없음 · 바탕화면 OMX로 실행하세요";
+      isaacStatus.textContent = singleRole ? "한 대 연결 중 · 양쪽 장치가 연결되면 Isaac 미러링을 사용할 수 있습니다." : "Isaac Sim 실행 설정 없음 · 바탕화면 OMX로 실행하세요";
       isaacButton.disabled = true;
       return;
     }
@@ -353,7 +355,9 @@ fieldSelect.addEventListener("change", draw);
 new ResizeObserver(draw).observe(plot);
 function render(data) {
   mockMode = data.mode === "mock";
-  mode.textContent = mockMode ? "MOCK · 실물 미연결" : "실물 상태 모니터";
+  const device = {leader:"리더", follower:"팔로워"}[data.single_role];
+  mode.textContent = mockMode ? "MOCK · 실물 미연결"
+    : device ? `실물 ${device} 한 대 · 추종 없음` : "실물 상태 모니터";
   mode.className = mockMode ? "warning" : "muted";
   cameraMode.textContent = mockMode ? "모의 영상 · 카메라 경로 테스트" : "핸드와 탑뷰";
   const ready = data.moveit.state === "ready";

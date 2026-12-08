@@ -86,6 +86,7 @@ class Monitor:
         self.latest_follower_load = {}
         self.topics = TOPICS if topics is None else topics
         self.mode = mode
+        self.single_role = os.environ.get("OMX_SINGLE_ROLE") if mode == "live" else None
         self.moveit_response = None
         self.recording = recording
         self.session_recorder = session_recorder
@@ -152,6 +153,7 @@ class Monitor:
             snapshot = {
                 "schema_version": 1, "sources": sources, "mode": self.mode, "moveit": moveit,
                 "recording": self.writer is not None, "recording_error": self.recording_error,
+                "single_role": self.single_role,
             }
             if include_load:
                 loads = {}
@@ -227,7 +229,7 @@ def create_app(monitor, cameras, isaac=None, shutdown_file=None, recording_unava
             if request.headers.get("origin") != f"http://{request.headers.get('host')}":
                 return Response(status_code=403)
             if action == "arm" and (shutdown_file is None or not shutdown_file.exists()):
-                state = monitor.session_recorder.arm()
+                state = monitor.session_recorder.arm(immediate=bool(monitor.single_role))
             elif action == "stop":
                 state = monitor.session_recorder.stop()
             else:

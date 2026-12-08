@@ -52,8 +52,8 @@ finish() {
     if [[ -n "${dashboard_pid:-}" ]]; then
         while kill -0 "$dashboard_pid" 2>/dev/null; do
             if [[ -f "$run_log/monitor-stopped" && -f "$run_log/moveit-stopped" ]] &&
-               ! kill -0 -- "-$leader_pid" 2>/dev/null &&
-               ! kill -0 -- "-$follower_pid" 2>/dev/null; then
+               { [[ -z "${leader_pid:-}" ]] || ! kill -0 -- "-$leader_pid" 2>/dev/null; } &&
+               { [[ -z "${follower_pid:-}" ]] || ! kill -0 -- "-$follower_pid" 2>/dev/null; }; then
                 exec 9>&-
                 printf '%s\n' '장치 연결이 정리됐습니다. 보고서 저장 중에도 OMX를 다시 실행할 수 있습니다.'
                 break
@@ -113,19 +113,44 @@ if ! flock -n 9; then
 fi
 : > "$lock_file" || exit 1
 
-if [[ "$mock" == false ]] && ! [[ -c "$OMX_LEADER_PORT" && -c "$OMX_FOLLOWER_PORT" ]]; then
-    if [[ "$desktop" == true ]]; then
-        printf '%s\n' 'OMX 두 포트가 확인되지 않아 격리된 Mock으로 실행합니다.'
-        mock=true
+leader=true
+follower=true
+single_role=
+unset OMX_SINGLE_ROLE
+ports=()
+if [[ "$mock" == false ]]; then
+    [[ -c "${OMX_LEADER_PORT:-}" ]] || leader=false
+    [[ -c "${OMX_FOLLOWER_PORT:-}" ]] || follower=false
+    if [[ "$leader" == false && "$follower" == false ]]; then
+        if [[ "$desktop" == true ]]; then
+            printf '%s\n' '설정된 실물 OMX 포트가 없어 격리된 Mock으로 실행합니다.'
+            mock=true
+            leader=true
+            follower=true
+        else
+            printf '%s\n' '설정된 OMX USB 장치가 없습니다.' >&2
+            exit 1
+        fi
     else
-        printf '%s\n' 'OMX USB 포트 두 개가 필요합니다. USB 연결을 확인하세요.' >&2
-        exit 1
+        if "$leader"; then ports+=("$OMX_LEADER_PORT"); fi
+        if "$follower"; then ports+=("$OMX_FOLLOWER_PORT"); fi
+        if [[ "$leader" == false ]]; then single_role=follower; fi
+        if [[ "$follower" == false ]]; then single_role=leader; fi
     fi
 fi
 
+export ROS_DOMAIN_ID=173 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+if [[ -n "$single_role" ]]; then
+    export ROS_DOMAIN_ID=177
+    export OMX_SINGLE_ROLE="$single_role"
+fi
+
 if [[ "$mock" == false ]]; then
-    if ! [[ -r "$OMX_LEADER_PORT" && -w "$OMX_LEADER_PORT" &&
-            -r "$OMX_FOLLOWER_PORT" && -w "$OMX_FOLLOWER_PORT" ]]; then
+    port_access=true
+    for port in "${ports[@]}"; do
+        [[ -r "$port" && -w "$port" ]] || port_access=false
+    done
+    if [[ "$port_access" == false ]]; then
         # A graphical session may predate the user's existing dialout membership.
         if [[ "${OMX_DIALOUT_RETRY:-}" != 1 ]] &&
             id -nG "$(id -un)" | tr ' ' '\n' | grep -qx dialout; then
@@ -142,13 +167,27 @@ if [[ "$mock" == false ]]; then
 fi
 
 if [[ "$mock" == false ]]; then
-    if fuser -s "$OMX_LEADER_PORT" "$OMX_FOLLOWER_PORT"; then
+    if fuser -s "${ports[@]}"; then
         printf '%s\n' 'OMX 포트가 사용 중입니다. 기존 리더·팔로워 터미널을 Ctrl+C로 종료하세요.' >&2
         exit 1
     fi
-    if /usr/bin/python3 "$workspace/check_omx_ports.py"; then
-        printf '%s\n' '작업 반경을 비우고 두 팔의 자세를 가깝게 맞춘 뒤 Enter를 누르세요.'
-        printf '%s\n' '시작하면 팔로워 토크가 켜지고, 리더가 연결된 뒤 팔로워가 움직일 수 있습니다.'
+    check_args=()
+    if [[ -n "$single_role" ]]; then
+        existing_nodes="$(timeout 8s ros2 node list --no-daemon --spin-time 2)" || exit 1
+        if [[ -n "$existing_nodes" ]]; then
+            printf '%s\n' '단일 실물 전용 ROS 도메인 177이 이미 사용 중입니다.' >&2
+            exit 1
+        fi
+        check_args=(--role "$single_role")
+    fi
+    if /usr/bin/python3 "$workspace/check_omx_ports.py" "${check_args[@]}"; then
+        if [[ -n "$single_role" ]]; then
+            printf '%s\n' "실물 $single_role 한 대만 사용합니다. Leader–Follower 추종은 시작하지 않습니다."
+            printf '%s\n' '작업 반경을 비우세요. 시작하면 연결된 장치의 토크가 켜질 수 있습니다. Enter를 눌러 시작합니다.'
+        else
+            printf '%s\n' '작업 반경을 비우고 두 팔의 자세를 가깝게 맞춘 뒤 Enter를 누르세요.'
+            printf '%s\n' '시작하면 팔로워 토크가 켜지고, 리더가 연결된 뒤 팔로워가 움직일 수 있습니다.'
+        fi
         read -r || exit 1
     else
         printf '%s\n' 'OMX 시작 전 점검 실패로 실물 구동을 차단했습니다.' >&2
@@ -156,11 +195,13 @@ if [[ "$mock" == false ]]; then
         read -r -p '격리된 Mock 웹 UI를 열려면 mock을 입력하세요. Enter만 누르면 종료합니다. ' choice || exit 1
         if [[ "$choice" != mock ]]; then exit 0; fi
         mock=true
+        leader=true
+        follower=true
+        unset OMX_SINGLE_ROLE
         printf '%s\n' '격리된 Mock을 시작합니다. 웹 화면에는 모의 관절과 카메라가 표시됩니다.'
     fi
 fi
 
-export ROS_DOMAIN_ID=173 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 if [[ "$mock" == true ]]; then
     export ROS_DOMAIN_ID=176
     OMX_LEADER_PORT=/dev/null
@@ -177,61 +218,70 @@ run_log="$(mktemp -d "$workspace/log/omx-run.XXXXXXXX")" || exit 1
 printf '%s\n' "$run_log" > "$lock_file" || exit 1
 printf '로그  %s\n' "$run_log"
 
-PYTHONUNBUFFERED=1 setsid ros2 launch open_manipulator_bringup omx_f_follower_ai.launch.py \
-    port_name:="$OMX_FOLLOWER_PORT" init_position:=false use_mock_hardware:="$mock" \
-    >"$run_log/follower.log" 2>&1 9>&- &
-follower_pid=$!
+robot_pids=()
+if "$follower"; then
+    PYTHONUNBUFFERED=1 setsid ros2 launch open_manipulator_bringup omx_f_follower_ai.launch.py \
+        port_name:="$OMX_FOLLOWER_PORT" init_position:=false use_mock_hardware:="$mock" \
+        >"$run_log/follower.log" 2>&1 9>&- &
+    follower_pid=$!
 
-follower_ready=false
-for (( attempt=0; attempt<120; attempt++ )); do
-    kill -0 "$follower_pid" 2>/dev/null || break
-    if grep -q 'Configured and activated arm_controller' "$run_log/follower.log" &&
-       grep -q 'Configured and activated joint_state_broadcaster' "$run_log/follower.log"; then
-        follower_ready=true
-        break
+    follower_ready=false
+    for (( attempt=0; attempt<120; attempt++ )); do
+        kill -0 "$follower_pid" 2>/dev/null || break
+        if grep -q 'Configured and activated arm_controller' "$run_log/follower.log" &&
+           grep -q 'Configured and activated joint_state_broadcaster' "$run_log/follower.log"; then
+            follower_ready=true
+            break
+        fi
+        if grep -Eq 'Failed to initialize hardware|process has died' "$run_log/follower.log"; then
+            break
+        fi
+        sleep 0.25
+    done
+    if [[ "$follower_ready" == false ]]; then
+        printf '%s\n' '팔로워가 준비되지 않아 실행을 종료합니다.' >&2
+        tail -n 30 "$run_log/follower.log" >&2
+        exit 1
     fi
-    if grep -Eq 'Failed to initialize hardware|process has died' "$run_log/follower.log"; then
-        break
+
+    robot_pids+=("$follower_pid")
+fi
+if "$leader"; then
+    printf '%s\n' '리더를 시작합니다.'
+    PYTHONUNBUFFERED=1 setsid ros2 launch open_manipulator_bringup omx_l_leader_ai.launch.py \
+        port_name:="$OMX_LEADER_PORT" use_mock_hardware:="$mock" \
+        >"$run_log/leader.log" 2>&1 9>&- &
+    leader_pid=$!
+
+    leader_ready=false
+    for (( attempt=0; attempt<120; attempt++ )); do
+        kill -0 "$leader_pid" 2>/dev/null || break
+        if [[ -n "${follower_pid:-}" ]]; then kill -0 "$follower_pid" 2>/dev/null || break; fi
+        if grep -q 'Configured and activated joint_trajectory_command_broadcaster' "$run_log/leader.log"; then
+            leader_ready=true
+            break
+        fi
+        if grep -Eq 'Failed to initialize hardware|process has died' "$run_log/leader.log"; then
+            break
+        fi
+        sleep 0.25
+    done
+    if [[ "$leader_ready" == false ]]; then
+        printf '%s\n' '리더가 준비되지 않았습니다. 양쪽을 종료합니다.' >&2
+        tail -n 30 "$run_log/leader.log" >&2
+        exit 1
     fi
-    sleep 0.25
-done
-if [[ "$follower_ready" == false ]]; then
-    printf '%s\n' '팔로워가 준비되지 않았습니다. 리더 시작을 취소합니다.' >&2
-    tail -n 30 "$run_log/follower.log" >&2
-    exit 1
+
+    robot_pids+=("$leader_pid")
 fi
 
-printf '%s\n' '팔로워 준비 완료. 리더를 시작합니다.'
-PYTHONUNBUFFERED=1 setsid ros2 launch open_manipulator_bringup omx_l_leader_ai.launch.py \
-    port_name:="$OMX_LEADER_PORT" use_mock_hardware:="$mock" \
-    >"$run_log/leader.log" 2>&1 9>&- &
-leader_pid=$!
-
-leader_ready=false
-for (( attempt=0; attempt<120; attempt++ )); do
-    kill -0 "$follower_pid" 2>/dev/null && kill -0 "$leader_pid" 2>/dev/null || break
-    if grep -q 'Configured and activated joint_trajectory_command_broadcaster' "$run_log/leader.log"; then
-        leader_ready=true
-        break
-    fi
-    if grep -Eq 'Failed to initialize hardware|process has died' "$run_log/leader.log"; then
-        break
-    fi
-    sleep 0.25
-done
-if [[ "$leader_ready" == false ]]; then
-    printf '%s\n' '리더가 준비되지 않았습니다. 양쪽을 종료합니다.' >&2
-    tail -n 30 "$run_log/leader.log" >&2
-    exit 1
-fi
-
-printf '%s\n' 'OMX 리더와 팔로워가 준비됐습니다. Ctrl+C로 종료할 수 있습니다.'
+printf '%s\n' '연결된 OMX 장치가 준비됐습니다. Ctrl+C로 종료할 수 있습니다.'
 if [[ "$desktop" == true ]]; then
     setsid /bin/bash "$OMX_DASHBOARD_RUNNER" "$run_log" >"$run_log/dashboard.log" 2>&1 9>&- &
     dashboard_pid=$!
     printf '%s\n' '웹 UI를 시작합니다. Isaac Sim은 화면의 시작 버튼으로 여세요.'
     for (( attempt=0; attempt<160; attempt++ )); do
-        kill -0 "$leader_pid" "$follower_pid" "$dashboard_pid" 2>/dev/null || break
+        kill -0 "${robot_pids[@]}" "$dashboard_pid" 2>/dev/null || break
         if [[ -r "$run_log/dashboard-url" ]] && read -r dashboard_url < "$run_log/dashboard-url"; then
             printf 'OMX UI 주소: %s\n' "$dashboard_url"
             break
@@ -242,13 +292,13 @@ if [[ "$desktop" == true ]]; then
         while [[ ! -f "$run_log/shutdown.requested" ]]; do sleep 0.25; done
     ) 9>&- &
     stop_watcher_pid=$!
-    wait -n "$leader_pid" "$follower_pid" "$dashboard_pid" "$stop_watcher_pid"
+    wait -n "${robot_pids[@]}" "$dashboard_pid" "$stop_watcher_pid"
     status=$?
     if (( status != 0 )); then
         tail -n 20 "$run_log/dashboard.log" >&2
     fi
 else
-    wait -n "$leader_pid" "$follower_pid"
+    wait -n "${robot_pids[@]}"
     status=$?
 fi
 exit "$status"
