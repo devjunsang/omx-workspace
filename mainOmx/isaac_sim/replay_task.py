@@ -28,8 +28,9 @@ def main():
     ap.add_argument('out')
     ap.add_argument('--episodes', default='')
     ap.add_argument('--save-traj', default='')
-    ap.add_argument('--base-dz', type=float, default=0.0,
-                    help='move both Follower bases up/down (m) before simulating; calibration trial, not saved')
+    ap.add_argument('--start-states', default='', help='JSON: per episode, box_inverted (bool) and top_lying_dir_deg (world yaw of the post when the top lies on its side, or null when it stands cap up)')
+    ap.add_argument('--base-dz', default='0',
+                    help='move the Follower bases up/down (m) before simulating, one value for both or LEFT,RIGHT for the recorded arms; calibration trial, not saved')
     a = ap.parse_args()
 
     from isaacsim import SimulationApp
@@ -41,16 +42,25 @@ def main():
     from isaacsim.core.utils.types import ArticulationAction
 
     data = np.load(a.npz)
+    states = json.loads(Path(a.start_states).read_text()) if a.start_states else {}
+
+    def qmul(p, q):
+        w1, x1, y1, z1 = p
+        w2, x2, y2, z2 = q
+        return np.array([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                         w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2])
     poses = json.loads(Path(a.poses).read_text())
     omni.usd.get_context().open_stage(str(HERE / 'omx_dual_table.usdc'))
     for _ in range(10):
         app.update()
-    if a.base_dz:
+    dz = [float(v) for v in a.base_dz.split(',')]
+    dz = dict(zip(('left', 'right'), dz * 2 if len(dz) == 1 else dz))
+    if any(dz.values()):
         from pxr import Gf, UsdGeom
         stage = omni.usd.get_context().get_stage()
-        for prim in DATA_TO_PRIM.values():
+        for side, prim in DATA_TO_PRIM.items():
             UsdGeom.Xformable(stage.GetPrimAtPath(f'/World/{prim}')).AddTranslateOp(
-                opSuffix='calib').Set(Gf.Vec3d(0, 0, a.base_dz))
+                opSuffix='calib').Set(Gf.Vec3d(0, 0, dz[side]))
     sim = SimulationContext(physics_dt=1 / 120, rendering_dt=1 / 30, stage_units_in_meters=1.0)
     arms = {s: SingleArticulation(f'/World/{DATA_TO_PRIM[s]}', name=s) for s in ('left', 'right')}
     parts = {n: SingleRigidPrim(f'/World/Parts/{n}', name=n) for n in ('t1_bottom', 't1_top')}
@@ -65,7 +75,7 @@ def main():
     if a.episodes:
         eps = [e for e in eps if e in a.episodes.split(',')]
     report = {'note': 'm, rad; world = omx_dual_table.usdc; open-loop replay of recorded leader commands',
-              'base_dz_m': a.base_dz,
+              'base_dz_m': dz,
               'episodes': {}}
     for ep in eps:
         start = {r['part']: r for r in poses[ep].values() if r}
@@ -81,11 +91,24 @@ def main():
             art.set_joint_positions(q)
             art.set_joint_velocities(np.zeros(art.num_dof))
             art.apply_action(ArticulationAction(joint_positions=q))
+        ss = states.get(ep, {})
         for n, prim in parts.items():
             x, y, _ = start[n]['grip_centre']
             yaw = start[n]['yaw_rad']
-            prim.set_world_pose(position=np.array([x, y, PART_Z]),
-                                orientation=np.array([np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]))
+            qz = np.array([np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)])
+            pos = np.array([x, y, PART_Z])
+            if n == 't1_bottom' and ss.get('box_inverted'):
+                qz = qmul(qz, np.array([0.0, 1.0, 0.0, 0.0]))  # 180 deg about x: opening down
+                pos[2] = 0.030 + PART_Z
+            if n == 't1_top' and ss.get('top_lying_dir_deg') is not None:
+                psi = np.radians(ss['top_lying_dir_deg'])  # direction the post points, world yaw
+                u = np.array([np.cos(psi), np.sin(psi), 0.0])
+                # local +z (post -> cap) along -u: Rz(psi + pi) * Ry(90 deg)
+                ang = psi + np.pi
+                qz = qmul(np.array([np.cos(ang / 2), 0, 0, np.sin(ang / 2)]),
+                          np.array([np.cos(np.pi / 4), 0, np.sin(np.pi / 4), 0]))
+                pos = np.array([x, y, 0.020 + 0.002]) + 0.0325 * u  # cap centre at the grasp point
+            prim.set_world_pose(position=pos, orientation=qz)
             prim.set_linear_velocity(np.zeros(3))
             prim.set_angular_velocity(np.zeros(3))
         traj = {n: np.zeros((len(st), 7)) for n in parts}

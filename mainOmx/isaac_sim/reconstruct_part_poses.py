@@ -6,10 +6,10 @@ The camera clocks and poses are not calibrated, so part positions are not read f
 Instead, the first time a Follower gripper is held open by an object (the command closes further than
 the gripper actually goes, for at least MIN_HOLD seconds) the object is between the fingers. The part
 pose at that moment is taken as its starting pose: x, y from the gripper centre (end_effector_link),
-yaw from the finger closing axis, in the Isaac scene frame (omx_dual_table.usdc). When both arms grasp,
-the lower grasp is taken as the box (t1_bottom) and the higher as the stepped block (t1_top); with one
-grasp the recorded convention is used (left arm: box, right arm: block; seen in episode 0's wrist
-cameras). This assumes the part did not move before the grasp.
+yaw from the finger closing axis, in the Isaac scene frame (omx_dual_table.usdc). The arm that
+grasps first is taken to hold the box (t1_bottom), the other the stepped block (t1_top): in the
+videos one arm sets the box down (flipping it if it lay opening down) and the other then inserts the
+top from above (standing it up first if it lay on its side). With a single grasp the part is unknown. This assumes the part did not move before the grasp.
 
 Units: m, rad. Needs only numpy.
 """
@@ -105,13 +105,11 @@ def main():
                              'gripper_state': round(float(g_state[start]), 3),
                              'gripper_cmd': round(float(g_cmd[start]), 3)}
                 break
-        found = [s for s in res if res[s]]
-        if len(found) == 2:
-            low = min(found, key=lambda s: res[s]['grip_centre'][2])
-            for s in found:
-                res[s]['part'] = 't1_bottom' if s == low else 't1_top'
-        for s in found:
-            res[s].setdefault('part', 't1_bottom' if s == 'left' else 't1_top')
+        # The arm that grasps first takes the box (t1_bottom) and sets it down; the other arm then
+        # brings the top (t1_top) and inserts it from above. Which arm does which varies per episode.
+        found = sorted((s for s in res if res[s]), key=lambda s: res[s]['frame'])
+        for i, s in enumerate(found):
+            res[s]['part'] = 't1_bottom' if i == 0 and len(found) == 2 else ('t1_top' if len(found) == 2 else 'unknown')
         out[str(int(ep))] = res
     Path(sys.argv[2]).write_text(json.dumps(out, indent=1))
     for ep, r in out.items():
