@@ -474,7 +474,7 @@ def main():
                     app.update()
                 rgba = cam.get_rgba()
                 if rgba is not None and rgba.size:
-                    Image.fromarray(np.asarray(rgba)[:, :, :3]).save(out / 'frames' / f'{f // FPS:03d}s.jpg')
+                    Image.fromarray(np.asarray(rgba)[:, :, :3]).save(out / 'frames' / f'{f:05d}.jpg')
             for k, (s, art) in enumerate(arms.items()):
                 sim_q[f, 6 * k: 6 * k + 6] = np.array(art.get_joint_positions())[idx[s]]
             for n, prim in parts.items():
