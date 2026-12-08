@@ -9,7 +9,12 @@ pose at that moment is taken as its starting pose: x, y from the gripper centre 
 yaw from the finger closing axis, in the Isaac scene frame (omx_dual_table.usdc). The arm that
 grasps first is taken to hold the box (t1_bottom), the other the stepped block (t1_top): in the
 videos one arm sets the box down (flipping it if it lay opening down) and the other then inserts the
-top from above (standing it up first if it lay on its side). With a single grasp the part is unknown. This assumes the part did not move before the grasp.
+top from above (standing it up first if it lay on its side). This assumes the part did not move before the grasp.
+
+When fewer than two arms grasp (episodes 4, 6, 7: the right arm does the whole task), one_arm_parts()
+tells the parts apart by chaining each arm's holds through matching release and grasp positions, and
+writes per-part records to OUT_JSON['_parts'][episode] (an arm can hold both parts there). The
+per-arm record of such an episode then holds the top. All of this is UNVERIFIED against the videos.
 
 Units: m, rad. Needs only numpy.
 """
@@ -114,6 +119,97 @@ def start_axis(chain, state, k, run):
     return 'side', [float(h[0]), float(h[1]), 0.0], a
 
 
+LINK_XY = 0.025    # m; a grasp this close to an earlier release of the same arm picks up the same part
+BOX_MATCH_XY = 0.025  # m; the box's last release must be this close to where the top is released
+
+
+def one_arm_parts(chain, st, ac, stop):
+    """Both parts of an episode in which fewer than two arms grasp (one arm may do the whole task).
+
+    Every hold of each arm (grasped no higher than MAX_GRIP_Z) is chained to a later hold of the same
+    arm that grasps within LINK_XY of where it released: a part set down and picked up again. The
+    chain ending in the longest hold is the top (it is stood up and inserted, the longest hold in all
+    episodes where both arms grasp). The box is the other chain whose last release is within
+    BOX_MATCH_XY of the top's last release (the top goes onto the box). If no chain qualifies the
+    box was not moved: it is taken to stand +z up under the top's release (UNVERIFIED). The start
+    axis is chained over the holds, assuming the part does not turn between them. Holds in no
+    part's chain are listed as unexplained."""
+    def tip(side, q):
+        p, R = fk(chain, q)
+        return BASES[side] + R_BASE @ p, R_BASE @ R
+
+    holds = []
+    for k, side in enumerate(('left', 'right')):
+        for g, r in hold_runs(st, ac, k, stop[k]):
+            pg, Rg = tip(side, st[g, 6 * k: 6 * k + 5])
+            if pg[2] > MAX_GRIP_Z:
+                continue
+            pr, Rr = tip(side, st[r, 6 * k: 6 * k + 5])
+            holds.append({'side': side, 'k': k, 'g': g, 'r': r, 'pg': pg, 'pr': pr, 'Rg': Rg, 'Rr': Rr})
+    if not holds:
+        moving = [s for k, s in enumerate(('left', 'right')) if np.ptp(st[:, 6 * k: 6 * k + 5], axis=0).max() > 0.2]
+        return {'t1_bottom': None, 't1_top': None,
+                'note': 'no grasp found; arms with joint motion over 0.2 rad: ' + (', '.join(moving) or 'none')}
+    holds.sort(key=lambda h: h['g'])
+    chains = []
+    for h in holds:
+        prev = [c for c in chains if c[-1]['side'] == h['side'] and c[-1]['r'] < h['g']
+                and np.linalg.norm(c[-1]['pr'][:2] - h['pg'][:2]) < LINK_XY]
+        if prev:
+            min(prev, key=lambda c: np.linalg.norm(c[-1]['pr'][:2] - h['pg'][:2])).append(h)
+        else:
+            chains.append([h])
+
+    def record(c, conf, note):
+        first, k = c[0], c[0]['k']
+        a = np.array([0.0, 0.0, 1.0])
+        for h in reversed(c):  # axis at each grasp from the axis at its release, back to the first
+            a = h['Rg'] @ h['Rr'].T @ a
+        if a[2] > 0.7:
+            kind, axis = 'up', [0.0, 0.0, 1.0]
+        elif a[2] < -0.7:
+            kind, axis = 'down', [0.0, 0.0, -1.0]
+        else:
+            hz = a[:2] / np.linalg.norm(a[:2])
+            kind, axis = 'side', [float(hz[0]), float(hz[1]), 0.0]
+        jaw = first['Rg'][:, 1]
+        main = max(c, key=lambda h: h['r'] - h['g'])
+        return {'arm': first['side'], 'frame': int(first['g']), 'time_s': round(first['g'] / FPS, 2),
+                'grip_centre': [round(float(v), 4) for v in first['pg']],
+                'yaw_rad': round(float(np.arctan2(jaw[1], jaw[0])) % (np.pi / 2), 4),
+                'gripper_state': round(float(st[first['g'], 6 * k + 5]), 3),
+                'gripper_cmd': round(float(ac[first['g'], 6 * k + 5]), 3),
+                'main_hold_frames': [int(main['g']), int(main['r'])],
+                'holds': [[int(h['g']), int(h['r'])] for h in c],
+                'start_axis_kind': kind, 'start_axis': [round(v, 4) for v in axis],
+                'start_axis_raw': [round(float(v), 3) for v in a], 'regrasped': len(c) > 1,
+                'confidence': conf, 'note': note}
+
+    top = max(chains, key=lambda c: max(h['r'] - h['g'] for h in c))
+    end = top[-1]['pr']
+    cands = [c for c in chains if c is not top and c[-1]['r'] < top[-1]['g']
+             and np.linalg.norm(c[-1]['pr'][:2] - end[:2]) < BOX_MATCH_XY]
+    box = min(cands, key=lambda c: np.linalg.norm(c[-1]['pr'][:2] - end[:2])) if cands else None
+    used = top + (box or [])
+    extra = [[h['side'], int(h['g']), int(h['r'])] for h in holds if not any(h is u for u in used)]
+    out = {'t1_top': record(top, 'medium', 'longest hold chain; UNVERIFIED against video'),
+           'unexplained_holds': extra}
+    if box:
+        out['t1_bottom'] = record(box, 'medium', 'last release {:.1f} mm from the top release; UNVERIFIED against video'.format(
+            1000 * np.linalg.norm(box[-1]['pr'][:2] - end[:2])))
+    else:
+        jaw = top[-1]['Rr'][:, 1]
+        out['t1_bottom'] = {'arm': None, 'frame': None, 'time_s': None,
+                            'grip_centre': [round(float(end[0]), 4), round(float(end[1]), 4), BOX_GRIP_Z],
+                            'yaw_rad': round(float(np.arctan2(jaw[1], jaw[0])) % (np.pi / 2), 4),
+                            'main_hold_frames': None, 'holds': [],
+                            'start_axis_kind': 'up', 'start_axis': [0.0, 0.0, 1.0], 'regrasped': False,
+                            'confidence': 'low',
+                            'note': 'UNVERIFIED: no arm grasps the box; assumed standing +z up where the top is '
+                                    'released, yaw from the top-holding gripper at release'}
+    return out
+
+
 def main():
     data = np.load(sys.argv[1])
     chain = load_chain()
@@ -156,6 +252,16 @@ def main():
                            'start_axis_kind': kind, 'start_axis': [round(v, 4) for v in axis],
                            'start_axis_raw': [round(float(v), 3) for v in raw],
                            'regrasped': len(runs) > 1})
+        if len(found) < 2:
+            # Fewer than two arms grasp: one arm may handle both parts. Per-part results go to
+            # out['_parts'][ep] (an arm can hold both, which the per-arm records below cannot express).
+            parts = one_arm_parts(chain, st, ac, stop)
+            out.setdefault('_parts', {})[str(int(ep))] = parts
+            res = {'left': None, 'right': None}
+            for name in ('t1_top', 't1_bottom'):  # the top first: it decides the arm's record
+                p = parts.get(name)
+                if isinstance(p, dict) and p.get('arm') and res[p['arm']] is None:
+                    res[p['arm']] = {k: v for k, v in p.items() if k != 'arm'} | {'part': name}
         out[str(int(ep))] = res
     Path(sys.argv[2]).write_text(json.dumps(out, indent=1))
     for ep, r in out.items():
