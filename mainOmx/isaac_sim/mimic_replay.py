@@ -467,11 +467,15 @@ def main():
                 art.apply_action(ArticulationAction(joint_positions=tgt))
             shoot = cam is not None and run == 0 and f % int(a.frames_every * FPS) == 0
             for i in range(4):
-                sim.step(render=a.gui or (shoot and i == 3))
+                sim.step(render=False)
+            # Render without stepping: sim.step(render=True) and app.update() advance physics by the
+            # rendering dt (1/30 s), which made the GUI run (and photographed frames) faster than headless.
+            if a.gui or shoot:
+                sim.render()
             if shoot:
                 from PIL import Image
                 for _ in range(2):
-                    app.update()
+                    sim.render()
                 rgba = cam.get_rgba()
                 if rgba is not None and rgba.size:
                     Image.fromarray(np.asarray(rgba)[:, :, :3]).save(out / 'frames' / f'{f // FPS:03d}s.jpg')
