@@ -28,13 +28,13 @@ PushMimic 방식 증강 계획(`Docs/devjunsang/ISAAC_HANDOFF.md`)의 Isaac 장�
 Linux:
 
 ```bash
-subOmx/src/isaac/omx_dual_scene/launch.sh
+mainOmx/isaac_sim/launch.sh
 ```
 
 Windows(설치 경로가 `C:\isaacsim`일 때, 저장소 루트에서):
 
 ```bat
-C:\isaacsim\isaac-sim.bat --/isaac/startup/create_new_stage=false --exec "%CD%\subOmx\src\isaac\omx_dual_scene\open_scene.py"
+C:\isaacsim\isaac-sim.bat --/isaac/startup/create_new_stage=false --exec "%CD%\mainOmx\isaac_sim\open_scene.py"
 ```
 
 Windows 명령은 아직 실행해 보지 않았습니다.
@@ -56,7 +56,7 @@ Windows 명령은 아직 실행해 보지 않았습니다.
 ## 실물 관절 한계 반영 (`apply_real_limits.py`)
 
 `omx_dual_table.usdc`(좌·우 Follower)와 `omx_f.urdf`의 관절 한계를 실물 기준으로 바꿨습니다. 처음 받은 파일은 모든 관절이 ±2π rad였습니다.
-다시 적용하려면 `~/isaacsim/python.sh subOmx/src/isaac/omx_dual_scene/apply_real_limits.py`를 실행합니다(두 파일을 덮어씀).
+다시 적용하려면 `~/isaacsim/python.sh mainOmx/isaac_sim/apply_real_limits.py`를 실행합니다(두 파일을 덮어씀).
 
 | 관절 | 공식 설정 (rad) | 실물 녹화 범위 (rad) | 적용 값 (rad) |
 |---|---|---|---|
@@ -83,7 +83,7 @@ Windows 명령은 아직 실행해 보지 않았습니다.
 
 ## 조립 부품 (`add_task_parts.py`)
 
-sobin 영상에 나오는 흰색 부품 두 개를 `/World/Parts` 아래에 넣었습니다. 다시 만들려면 `~/isaacsim/python.sh subOmx/src/isaac/omx_dual_scene/add_task_parts.py`를 실행합니다(`/World/Parts`를 지우고 새로 만듦).
+sobin 영상에 나오는 흰색 부품 두 개를 `/World/Parts` 아래에 넣었습니다. 다시 만들려면 `~/isaacsim/python.sh mainOmx/isaac_sim/add_task_parts.py`를 실행합니다(`/World/Parts`를 지우고 새로 만듦).
 
 | 부품 | 모양 | 크기 | 질량 | 놓은 위치 (m) |
 |---|---|---|---|---|

@@ -36,7 +36,7 @@ Isaac Sim에서 리더 시연을 물리 조건(부품 위치·yaw, 질량, 마�
   - **부품 위치는 기록되지 않습니다.** 그래서 실물 데이터 자체는 증강할 수 없고, 시연 궤적의 원본과 공동학습용으로 씁니다.
   - `joint_states`의 effort 필드는 있지만 값이 모두 NaN입니다(2026-12-08 확인). 관절 부하 정보가 없으므로 질량·마찰 증강의 효과는 제한적일 수 있습니다.
 - **URDF**: 각 에피소드 폴더의 `robot.urdf`. 로봇 이름 `omx_f`(팔 하나), 메시는 `package://open_manipulator_description/meshes/omx_f/...` → 실제 파일은 `mainOmx/src/open_manipulator` 아래에 있습니다.
-- **Isaac 자산**: 물리가 켜진 좌·우 Follower 장면과 URDF가 `subOmx/src/isaac/omx_dual_scene/`에 있습니다. 관절 한계는 실물 기준으로 맞췄고, 카메라 4대·조립 부품·좌우 간격은 아직 실물과 다릅니다(그 폴더 README 참고).
+- **Isaac 자산**: 물리가 켜진 좌·우 Follower 장면과 URDF가 `mainOmx/isaac_sim/`에 있습니다. 관절 한계는 실물 기준으로 맞췄고, 영상 속 흰색 조립 부품 두 개(t1_bottom, t1_top)를 넣었습니다. 카메라 4대는 아직 실물과 다릅니다(그 폴더 README 참고).
 - **1번 노트북의 Isaac Sim은 5.1.0-rc.19**(출시 후보)입니다. 2번에는 정식 5.1.0을 설치합니다. rc에서 만든 USD가 정식판에서 열리지 않으면 URDF와 메시를 옮겨서 2번에서 다시 변환합니다.
 - **Isaac Sim 5.1 공식 요구사항**에 Windows 10/11이 지원 OS로 올라 있습니다. Isaac Lab 2.3 문서는 Windows 11 기준 램 32GB 이상을 요구합니다. VRAM 최소 사양은 자료마다 8GB~16GB로 엇갈려서, Compatibility Checker로 직접 확인해야 합니다.
 - **SmolVLA 학습 스크립트** `scripts/train_smolvla.sh`는 아직 main에 없고 `fix/omx-dual-leader-trigger-init` 브랜치에 있습니다.
