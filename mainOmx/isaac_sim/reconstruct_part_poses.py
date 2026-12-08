@@ -31,7 +31,8 @@ ABOVE_STOP = 0.035  # rad, measured gripper must stay this far above the arm's e
 # stands. Checked on episode 0 (front camera, joint1 sign while reaching the parts in the middle).
 # So the recorded left arm uses the RightFollower base and vice versa.
 DATA_TO_PRIM = {'left': 'RightFollower', 'right': 'LeftFollower'}
-PRIM_BASE = {'LeftFollower': np.array([-0.200, 0.180, 0.0]), 'RightFollower': np.array([0.207, 0.180, 0.0])}
+# x: 0.26 m apart as measured on the real setup (set_base_spacing.py); y, height, yaw from the zip scene.
+PRIM_BASE = {'LeftFollower': np.array([-0.1265, 0.180, 0.0]), 'RightFollower': np.array([0.1335, 0.180, 0.0])}
 BASES = {side: PRIM_BASE[prim] for side, prim in DATA_TO_PRIM.items()}
 MAX_GRIP_Z = 0.07   # m; a blocked gripper higher than this is not picking a part off the desk
 R_BASE = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
