@@ -129,7 +129,8 @@ def start_axis(chain, state, k, run):
 # stepped top, which had not moved, from its start pose (82 s) and insert it. The box keeps the
 # left arm's grasp as its start pose: replay it with mimic_replay.py --idle-arm right:1700, which
 # leaves out the right arm's shuffling of the box.
-VIDEO_CHECKED = {3: {'t1_top': ('right', 2461)}}
+# Keyed by the processed dataset folder holding JOINTS_NPZ, then by episode: episode numbers are per dataset.
+VIDEO_CHECKED = {'sobin3_B_recv': {3: {'t1_top': ('right', 2461)}}}
 
 LINK_XY = 0.025    # m; a grasp this close to an earlier release of the same arm picks up the same part
 BOX_MATCH_XY = 0.025  # m; the box's last release must be this close to where the top is released
@@ -270,7 +271,7 @@ def main():
                            'start_axis_kind': kind, 'start_axis': [round(v, 4) for v in axis],
                            'start_axis_raw': [round(float(v), 3) for v in raw],
                            'regrasped': len(runs) > 1})
-        for part, (arm, f) in VIDEO_CHECKED.get(int(ep), {}).items():
+        for part, (arm, f) in VIDEO_CHECKED.get(Path(sys.argv[1]).resolve().parent.name, {}).get(int(ep), {}).items():
             # Start pose from the grasp seen on video. The record stays under the arm that holds the
             # part in its main hold; 'start_from' says which arm and frame the start pose comes from.
             owner = next(s for s in found if res[s]['part'] == part)
