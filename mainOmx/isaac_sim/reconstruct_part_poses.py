@@ -6,10 +6,13 @@ The camera clocks and poses are not calibrated, so part positions are not read f
 Instead, the first time a Follower gripper is held open by an object (the command closes further than
 the gripper actually goes, for at least MIN_HOLD seconds) the object is between the fingers. The part
 pose at that moment is taken as its starting pose: x, y from the gripper centre (end_effector_link),
-yaw from the finger closing axis, in the Isaac scene frame (omx_dual_table.usdc). The arm that
-grasps first is taken to hold the box (t1_bottom), the other the stepped block (t1_top): in the
+yaw from the finger closing axis, in the Isaac scene frame (omx_dual_table.usdc). The arm whose
+main hold ends last is taken to hold the stepped block (t1_top), the other the box (t1_bottom): in the
 videos one arm sets the box down (flipping it if it lay opening down) and the other then inserts the
-top from above (standing it up first if it lay on its side). This assumes the part did not move before the grasp.
+top from above (standing it up first if it lay on its side), so the top is let go last. Which arm
+grasps first does not tell them apart: in episode 3 the right arm first moves the top, then the left
+arm sets the box down, then the right arm inserts the top (checked on the wrist camera videos).
+This assumes the part did not move before the grasp.
 
 When fewer than two arms grasp (episodes 4, 6, 7: the right arm does the whole task), one_arm_parts()
 tells the parts apart by chaining each arm's holds through matching release and grasp positions, and
@@ -237,16 +240,22 @@ def main():
                              'gripper_state': round(float(g_state[start]), 3),
                              'gripper_cmd': round(float(g_cmd[start]), 3)}
                 break
-        # The arm that grasps first takes the box (t1_bottom) and sets it down; the other arm then
-        # brings the top (t1_top) and inserts it from above. Which arm does which varies per episode.
-        found = sorted((s for s in res if res[s]), key=lambda s: res[s]['frame'])
-        for i, s in enumerate(found):
-            res[s]['part'] = 't1_bottom' if i == 0 and len(found) == 2 else ('t1_top' if len(found) == 2 else 'unknown')
+        found = [s for s in res if res[s]]
+        main_runs, n_runs = {}, {}
+        for s in found:
             # Main hold of the part: the arm's longest hold from the first grasp on. Its grasp and
             # release give the part's start orientation and the task segments.
             k = ('left', 'right').index(s)
             runs = [r for r in hold_runs(st, ac, k, stop[k]) if r[0] >= res[s]['frame']]
-            main_run = max(runs, key=lambda r: r[1] - r[0])
+            main_runs[s] = max(runs, key=lambda r: r[1] - r[0])
+            n_runs[s] = len(runs)
+        # One arm sets the box (t1_bottom) down; the other then brings the top (t1_top) and inserts it
+        # from above, so the top's main hold ends last. Which arm does which varies per episode.
+        found.sort(key=lambda s: main_runs[s][1])
+        for i, s in enumerate(found):
+            res[s]['part'] = 't1_bottom' if i == 0 and len(found) == 2 else ('t1_top' if len(found) == 2 else 'unknown')
+            k = ('left', 'right').index(s)
+            main_run, runs = main_runs[s], [None] * n_runs[s]
             kind, axis, raw = start_axis(chain, st, k, main_run)
             res[s].update({'main_hold_frames': [int(main_run[0]), int(main_run[1])],
                            'start_axis_kind': kind, 'start_axis': [round(v, 4) for v in axis],
