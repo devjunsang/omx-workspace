@@ -122,6 +122,15 @@ def start_axis(chain, state, k, run):
     return 'side', [float(h[0]), float(h[1]), 0.0], a
 
 
+# Episodes whose part handling was read off the videos, where the rules above go wrong:
+# episode -> part -> (arm, frame of the grasp that picks the part up from its start pose).
+# Episode 3 (camera4, the front view): the right arm first moves the box twice (18 s, 38 s),
+# the left arm then stands it opening up (52-61 s), and only then does the right arm pick the
+# stepped top, which had not moved, from its start pose (82 s) and insert it. The box keeps the
+# left arm's grasp as its start pose: replay it with mimic_replay.py --idle-arm right:1700, which
+# leaves out the right arm's shuffling of the box.
+VIDEO_CHECKED = {3: {'t1_top': ('right', 2461)}}
+
 LINK_XY = 0.025    # m; a grasp this close to an earlier release of the same arm picks up the same part
 BOX_MATCH_XY = 0.025  # m; the box's last release must be this close to where the top is released
 
@@ -261,6 +270,22 @@ def main():
                            'start_axis_kind': kind, 'start_axis': [round(v, 4) for v in axis],
                            'start_axis_raw': [round(float(v), 3) for v in raw],
                            'regrasped': len(runs) > 1})
+        for part, (arm, f) in VIDEO_CHECKED.get(int(ep), {}).items():
+            # Start pose from the grasp seen on video. The record stays under the arm that holds the
+            # part in its main hold; 'start_from' says which arm and frame the start pose comes from.
+            owner = next(s for s in found if res[s]['part'] == part)
+            k = ('left', 'right').index(arm)
+            p, R = fk(chain, st[f, 6 * k: 6 * k + 5])
+            pw = BASES[arm] + R_BASE @ p
+            jaw = R_BASE @ R[:, 1]
+            res[owner].update({'grip_centre': [round(float(v), 4) for v in pw],
+                               'yaw_rad': round(float(np.arctan2(jaw[1], jaw[0])) % (np.pi / 2), 4),
+                               'start_from': {'arm': arm, 'frame': f, 'source': 'video (camera4)'}})
+            if owner == arm:  # the owner's earlier holds were of the other part
+                runs = [r for r in hold_runs(st, ac, k, stop[k]) if r[0] >= f]
+                res[owner].update({'frame': int(f), 'time_s': round(f / FPS, 2),
+                                   'gripper_state': round(float(st[f, 6 * k + 5]), 3),
+                                   'gripper_cmd': round(float(ac[f, 6 * k + 5]), 3), 'regrasped': len(runs) > 1})
         if len(found) < 2:
             # Fewer than two arms grasp: one arm may handle both parts. Per-part results go to
             # out['_parts'][ep] (an arm can hold both, which the per-arm records below cannot express).

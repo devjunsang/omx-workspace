@@ -128,6 +128,7 @@ def main():
     ap.add_argument('--anchor-sim', action='store_true', help='place each part under where the simulated gripper is at that part\'s first grasp, found by a dry run of the recorded commands with the parts parked away (instead of the recorded arm\'s forward kinematics), so tracking and calibration errors do not make the grasp miss')
     ap.add_argument('--roll-frames', type=int, default=0, help='frames (30 Hz) to turn only the wrist roll (joint5) to its final value right after lifting, before the rest of the carry; 0 turns it during the carry')
     ap.add_argument('--move-frames', type=int, default=150, help='frames (30 Hz) of the carry from the lift to above the box')
+    ap.add_argument('--idle-arm', default='', help='SIDE:FRAME (recorded arm, 30 Hz frame): keep that arm at its first recorded command until FRAME, blending into the recording over the 2 s before it. For demos where an arm only shuffles a part about early on that the other arm later picks up from where it was left (episode 3: the right arm moves the box twice before the left arm takes it); the part then starts where it is picked up. Off by default')
     ap.add_argument('--track-state', action='store_true', help='command the recorded Follower joint positions (joints 1-5) instead of the Leader command: near grasps the real Follower sat ~1 cm below the Leader command (contact and load), and the simulated arm, which tracks its command closely, otherwise closes its fingers that much higher on the part. The gripper keeps the Leader command')
     ap.add_argument('--pregrasp-open', type=float, default=0.0, help='open the gripper to at least this angle (rad) over --pregrasp-s before every recorded grasp, closing again as the demo starts to close. The demo approaches with about 0.25 rad, which leaves the 75 mm fingers a tip gap about as wide as the 30 mm box, so millimetres of error put a finger on the part. 0 (default) keeps the recorded command')
     ap.add_argument('--pregrasp-s', type=float, default=2.0, help='seconds before each grasp over which --pregrasp-open applies')
@@ -151,6 +152,8 @@ def main():
     top_arm, top_rec = roles['t1_top']
     seg = {'box_grasp': box_rec['main_hold_frames'][0], 'box_release': box_rec['main_hold_frames'][1],
            'top_grasp': top_rec['main_hold_frames'][0], 'top_release': top_rec['main_hold_frames'][1]}
+    idle = (a.idle_arm.split(':')[0], int(a.idle_arm.split(':')[1])) if a.idle_arm else None
+    IDLE_BLEND = 2 * FPS
     dz = [float(v) for v in a.base_dz.split(',')]
     dz = dict(zip(('left', 'right'), dz * 2 if len(dz) == 1 else dz))
 
@@ -557,6 +560,9 @@ def main():
                     qa[:5] = qs[:5]
                 if wide[f, k]:
                     qa[5] = max(qa[5], a.pregrasp_open)
+                if idle and s == idle[0] and f < idle[1]:
+                    u = smooth(f - (idle[1] - IDLE_BLEND) + 1, IDLE_BLEND) if f >= idle[1] - IDLE_BLEND else 0.0
+                    qa = (1 - u) * ac[0, 6 * k: 6 * k + 6] + u * qa
                 for key_, w_ in appr.items():
                     part = w_['part']
                     if w_['k'] != k or plan is not None or not (w_['f0'] <= f < w_['g'] + int(0.5 * FPS)):
