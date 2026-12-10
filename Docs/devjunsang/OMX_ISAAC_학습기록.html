@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OMX 양팔 Isaac Sim 증강·학습 학습기록</title>
+<style>
+:root{
+  --bg:#fbfbfa; --fg:#1d1f22; --muted:#5d636b; --line:#dfe2e6; --card:#ffffff;
+  --accent:#2457a6; --accent-bg:#eaf1fb; --ok:#1f7a43; --ok-bg:#e8f5ec;
+  --warn:#9a5b00; --warn-bg:#fdf3e1; --bad:#a3262a; --bad-bg:#fbeaea; --code-bg:#f1f3f5;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#16181b; --fg:#e4e6e9; --muted:#a0a6ae; --line:#33373d; --card:#1e2125;
+    --accent:#8ab4f8; --accent-bg:#1d2a3d; --ok:#7dd3a0; --ok-bg:#183024;
+    --warn:#f0c070; --warn-bg:#3a2e17; --bad:#f19a9d; --bad-bg:#3b1d1f; --code-bg:#262a2f;
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font-family:"Pretendard","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  line-height:1.7;font-size:16px}
+.wrap{max-width:980px;margin:0 auto;padding:32px 22px 80px}
+h1{font-size:1.9rem;line-height:1.3;margin:0 0 6px}
+h2{font-size:1.45rem;margin:56px 0 12px;padding-top:12px;border-top:2px solid var(--line)}
+h3{font-size:1.15rem;margin:30px 0 8px}
+h4{font-size:1rem;margin:20px 0 6px}
+p{margin:8px 0}
+a{color:var(--accent)}
+code,kbd{font-family:"JetBrains Mono","Cascadia Code",Consolas,monospace;font-size:.88em;
+  background:var(--code-bg);padding:1px 5px;border-radius:4px;word-break:break-all}
+pre{background:var(--code-bg);padding:12px 14px;border-radius:8px;overflow-x:auto;
+  font-size:.84rem;line-height:1.5;border:1px solid var(--line)}
+pre code{background:none;padding:0;word-break:normal}
+.sub{color:var(--muted);margin:0 0 18px}
+table{border-collapse:collapse;width:100%;margin:10px 0 14px;font-size:.92rem}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--accent-bg)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.total td{font-weight:700;background:var(--code-bg)}
+.toc{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 20px;margin:18px 0}
+.toc ol{margin:4px 0;padding-left:22px}
+.toc li{margin:2px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:12px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.stat b{display:block;font-size:1.5rem;line-height:1.2}
+.stat span{color:var(--muted);font-size:.86rem}
+.note{border-left:4px solid var(--accent);background:var(--accent-bg);padding:10px 14px;border-radius:6px;margin:12px 0}
+.warn{border-left:4px solid var(--warn);background:var(--warn-bg);padding:10px 14px;border-radius:6px;margin:12px 0}
+.bad{border-left:4px solid var(--bad);background:var(--bad-bg);padding:10px 14px;border-radius:6px;margin:12px 0}
+.ok{border-left:4px solid var(--ok);background:var(--ok-bg);padding:10px 14px;border-radius:6px;margin:12px 0}
+.tag{display:inline-block;font-size:.75rem;padding:0 7px;border-radius:10px;border:1px solid var(--line);margin-right:4px;white-space:nowrap}
+.t-ok{color:var(--ok);background:var(--ok-bg)} .t-bad{color:var(--bad);background:var(--bad-bg)}
+.t-warn{color:var(--warn);background:var(--warn-bg)} .t-info{color:var(--accent);background:var(--accent-bg)}
+.tl{border-left:3px solid var(--line);margin:10px 0 10px 8px;padding-left:18px}
+.tl .ev{position:relative;margin:0 0 14px}
+.tl .ev::before{content:"";position:absolute;left:-26px;top:8px;width:11px;height:11px;border-radius:50%;
+  background:var(--accent);border:2px solid var(--bg)}
+.tl .ev.f::before{background:var(--bad)} .tl .ev.s::before{background:var(--ok)}
+.tl time{font-weight:700;font-variant-numeric:tabular-nums}
+.small{font-size:.86rem;color:var(--muted)}
+details{margin:8px 0} summary{cursor:pointer;font-weight:600}
+svg text{font-family:inherit}
+.fig{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin:12px 0;overflow-x:auto}
+.svg-box{fill:var(--accent-bg);stroke:var(--accent);stroke-width:1.5}
+.svg-box2{fill:var(--ok-bg);stroke:var(--ok);stroke-width:1.5}
+.svg-box3{fill:var(--warn-bg);stroke:var(--warn);stroke-width:1.5}
+.svg-t{fill:var(--fg);font-size:13px}
+.svg-s{fill:var(--muted);font-size:11.5px}
+.svg-a{stroke:var(--fg);stroke-width:1.4;fill:none;marker-end:url(#arr)}
+@media print{
+  body{background:#fff;color:#000;font-size:11pt}
+  .wrap{max-width:none;padding:0}
+  .toc{page-break-after:always}
+  h2{page-break-before:always;border-top:none}
+  pre,table,.card,.fig{page-break-inside:avoid}
+  a{color:#000;text-decoration:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>OMX 양팔 Isaac Sim 증강·학습 — 학습기록</h1>
+<p class="sub">두 PC(Windows 데스크톱 + Ubuntu 노트북)로 진행한 시뮬레이션 증강과 SmolVLA 학습 과정을 공부용으로 정리한 문서입니다. 작성: 기록관(서브 에이전트). 시각은 모두 한국 시간(KST)입니다. 최초 작성 2026-12-09 23:3x KST.</p>
+
+<div class="note"><b>읽는 법.</b> 처음이면 <a href="#s1">1. 한눈에 보기</a> → <a href="#s3">3. 개념</a> → <a href="#s2">2. 타임라인</a> 순서로 읽으면 편합니다. 숫자는 <code>report.json</code>과 <code>clean_check.csv</code>에서 직접 계산했습니다. 출처가 대화 기록뿐인 숫자는 그렇게 표시했습니다.</div>
+
+<nav class="toc" aria-label="목차">
+<b>목차</b>
+<ol>
+<li><a href="#s1">한눈에 보기 (현재 상태)</a></li>
+<li><a href="#s2">타임라인</a>
+  <ol>
+  <li><a href="#s2-0">배경 (12/08, Ubuntu 쪽)</a></li>
+  <li><a href="#s2-1">12/09 새벽: 환경 확인과 메시지 연결</a></li>
+  <li><a href="#s2-2">12/09 새벽: Windows 재생 검증, GUI 버그, CEM 탐색</a></li>
+  <li><a href="#s2-3">12/09 아침: 교차 검증과 종료</a></li>
+  <li><a href="#s2-4">12/09 저녁: 데이터 받기, WSL/Docker, 7개 시연 증강</a></li>
+  <li><a href="#s2-5">12/09 밤: 재부팅 후, 갈라짐 분석, 역할 분담</a></li>
+  <li><a href="#s2-6">12/10 새벽: 사용량 한도와 CEM 완주</a></li>
+  </ol></li>
+<li><a href="#s3">개념 설명</a>
+  <ol>
+  <li><a href="#c-mimic">물체 중심 증강(MimicGen식)과 <code>mimic_replay.py</code></a></li>
+  <li><a href="#c-success">성공 판정</a></li>
+  <li><a href="#c-gpu">GPU가 다르면 물리 결과가 왜 달라지나</a></li>
+  <li><a href="#c-clean">청결 검사(clean check)</a></li>
+  <li><a href="#c-cem">CEM 탐색 = 이 프로젝트의 "강화학습"</a></li>
+  <li><a href="#c-kin">기록 재생(kinematic) vs 물리 재실행</a></li>
+  <li><a href="#c-lerobot">LeRobot 데이터셋과 SmolVLA 학습</a></li>
+  <li><a href="#c-ab">학습 A와 학습 B를 비교하는 이유</a></li>
+  <li><a href="#c-gui">GUI 모드에서 물리가 4배 빨랐던 버그</a></li>
+  <li><a href="#c-score">점수 설계와 "규칙의 빈틈" (CEM v1 → v2)</a></li>
+  <li><a href="#c-cross">다른 PC에서 다시 검증해야 하는 이유</a></li>
+  <li><a href="#c-overfit">과적합과 기준선: 학습 A 오프라인 평가</a></li>
+  </ol></li>
+<li><a href="#s4">두 PC 구조와 데이터 흐름</a></li>
+<li><a href="#s5">결과 표</a> (<a href="#s5-9">CEM 결과</a>)</li>
+<li><a href="#s6">명령어 참고</a></li>
+<li><a href="#s7">남은 문제와 다음 단계</a></li>
+<li><a href="#s8">용어 정리</a></li>
+<li><a href="#s9">변경 기록</a></li>
+</ol>
+</nav>
+
+<!-- ============================================================ -->
+<h2 id="s1">1. 한눈에 보기 (현재 상태)</h2>
+
+<div class="grid">
+  <div class="stat"><b>8 / 51</b><span>Ubuntu 시뮬 검증: 두 팔 시연 중 성공한 수 (2, 5, 8, 18, 38, 40, 42, 52)</span></div>
+  <div class="stat"><b>2, 8, 18, 38</b><span>학습에 쓰는 "깨끗한" 시연. 5, 40, 42, 52는 뚜껑이 먼저 쓰러져서 제외</span></div>
+  <div class="stat"><b>33 / 84 → 32</b><span>Windows seed 0 (시연 2·8·18·38 × 21 run): 성공 33, 청결 통과 32</span></div>
+  <div class="stat"><b>60 / 164</b><span>Windows seed 1 (시연 2·8·18·38 × 41 run) 성공 수. 이동본만 57/160. 청결 검사는 Ubuntu가 함</span></div>
+  <div class="stat"><b>2 → 0</b><span>CEM v1 Tier 1·2 (19개)의 Windows 성공 후보 2개(43, 0). Ubuntu 재검증에서 둘 다 실패 → CEM v2로 재탐색</span></div>
+  <div class="stat"><b>88 / 248</b><span>Windows 증강 중 Ubuntu 공식 청결 통과 (성공 93). Ubuntu seed 2는 58/164 성공, 청결 검사 전</span></div>
+</div>
+
+<div class="card">
+<p><b>목표.</b> 실제 양팔 조립 시연(상자를 세우고, 뚜껑을 세워 끼우기)을 Isaac Sim에서 다시 재생합니다. 부품 위치를 바꾼 변형을 만들어 학습 데이터를 늘립니다. 그리고 SmolVLA 정책을 "실제 데이터만"(학습 A)과 "실제 + 증강"(학습 B)으로 학습해 비교합니다.</p>
+<p><b>역할 (사용자 결정, 12/09 23:18~23:20).</b> Ubuntu는 증강·검증·데이터셋 만들기를 맡습니다. Windows는 학습(서브 에이전트)과, 검증된 run을 Isaac 창에서 기록 재생으로 보여 주는 일을 맡습니다. Windows가 이미 만든 seed 0·1 증강도 학습 데이터로 셉니다. 23:30쯤에는 <b>실패 사례 이미지 증강을 Ubuntu에서 학습 중에도 돌린다</b>는 결정이 추가됐습니다(세부는 미정).</p>
+<p><b>지금 막힌 것.</b></p>
+<ul>
+<li><b>학습 B 완료 (12/10 04:22)</b>: 사용자 결정으로 B는 <b>실제 48개 + 이미지 변형</b>(LeRobot 기본 image transforms)으로 바꿨습니다. 시뮬 증강은 카메라 보정이 먼저라 다음 학습 C로 미뤘습니다. Windows에서 배치 8, 10,000스텝, 1시간 20분. 최종 학습 손실 0.084. 체크포인트 5개(2k~10k)를 노트북에 보냈고 SHA-256이 일치했습니다(<a href="#s2-7">2.7</a>).</li>
+<li>렌더 카메라 기본값은 여전히 틀립니다(손목 카메라는 회색, 책상 카메라는 너무 멂). 시뮬 이미지로 학습하려면 보정이 먼저입니다.</li>
+<li>학습 A(Ubuntu, 실제 데이터만, 10,000 스텝)는 끝났습니다. 오프라인 평가에서 학습한 48개는 잘 따라 하지만, 처음 보는 12개에서는 "직전 행동 반복" 기준선보다 나빴습니다. 과적합입니다(<a href="#c-overfit">3.12</a>).</li>
+<li><s>Windows 막힌 점: "가상 머신 플랫폼" 기능 꺼짐</s> — 02:3x에 <code>dism</code>으로 켜고 재부팅해서 해결했습니다. Docker Desktop은 자체 WSL 환경(<code>docker-desktop</code>)으로 돌아서 Ubuntu 배포판은 설치할 필요가 없었습니다.</li>
+<li><b>마무리 계획(사용자)</b>: 마지막에는 노트북만 가져가 실제 OMX에서 돌립니다. 학습 B 체크포인트를 LAN으로 노트북에 옮기고, 코드와 문서를 <code>main</code>에 합쳐 푸시합니다. 데이터는 git에 넣지 않습니다. 그다음 두 PC를 끕니다.</li>
+<li>"강화학습"(CEM 탐색)은 seed 1이 끝난 뒤 Windows에서 Tier 1 시연(43부터)으로 시작했습니다. 출력은 <code>mainOmx\data\sim_aug\rl_cem\</code>입니다. 후보는 Ubuntu가 다시 검증합니다.</li>
+<li><b>CEM v1 완주 (12/10 01:48)</b>: Tier 1·2 19개 시연 중 Windows 성공 후보는 2개(43, 0)였습니다. <b>Ubuntu 재검증에서 둘 다 실패</b>했습니다. 43은 GPU 차이로 20.9 mm 위에 걸렸고, 0은 뚜껑이 먼저 쓰러진 경우였습니다. 중간에 사용량 한도로 에이전트가 23:53~00:30 멈췄지만, 탐색 자체는 계속 돌았습니다.</li>
+<li><b>CEM v2 (Ubuntu 결정)</b>: dxy·dz를 함께 보는 정체 규칙, 높이도 벌점에 넣는 점수, 청결 벌점, 형상 옵션 탐색 금지. 8개 시연을 다시 탐색합니다. <b>사용자 결정 대기</b>: Windows 물리 성공을 인정할지, 탐색을 Ubuntu에서 돌릴지.</li>
+<li><b>데이터 전달</b>: Windows 248 run zip을 Ubuntu에 올렸습니다(SHA-256 일치). 공식 청결 검사 결과 93개 성공 중 88개 통과입니다.</li>
+<li>Windows 증강 248 run을 묶은 zip(20.5 MB)이 준비됐습니다. Ubuntu의 업로드 명령을 기다립니다.</li>
+</ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s2">2. 타임라인</h2>
+<p class="small">출처: Claude Code 대화 기록 4개(세션 <code>d610e2cd</code>, <code>9b0a3f97</code>, <code>801aa6af</code>, <code>09779e7c</code>)와 <code>ISAAC_HANDOFF.md</code>. 기록의 UTC 시각에 9시간을 더했습니다. 빨간 점은 실패나 막힘, 초록 점은 성공입니다.</p>
+
+<h3 id="s2-0">2.0 배경 (12/08, Ubuntu 노트북 쪽)</h3>
+<div class="tl">
+<div class="ev"><time>12/08</time> — PushMimic 논문의 "동적 모션 증강" 아이디어를 OMX 양팔 조립에 적용하기로 했습니다. 시뮬레이터는 Isaac Sim 5.1로 정했습니다. 영상 기반 정책(SmolVLA)이라 렌더링 품질이 중요하기 때문입니다.</div>
+<div class="ev"><time>12/08</time> — sobin 녹화 영상을 전수 점검했습니다. 영상과 관절의 시각 차이를 고친 데이터셋 <code>omx_dual_sobin3_B_recv</code>를 만들었습니다. 실제 녹화에는 <b>부품 위치가 기록되지 않습니다</b>. 그래서 <code>reconstruct_part_poses.py</code>가 그리퍼가 처음 막힌 순간에서 부품 위치를 거꾸로 계산합니다.</div>
+<div class="ev f"><time>12/08</time> — 첫 보정 재생 결과(ep 0, 변형 16개): 상자 단계 15/16, 뚜껑 들기 11/16, <b>조립 0/16</b>. 뚜껑을 세운 뒤 내리다가 그리퍼에서 빠졌습니다.</div>
+</div>
+
+<h3 id="s2-1">2.1 12/09 새벽: 환경 확인과 메시지 연결 (세션 <code>d610e2cd</code>, 데스크톱 앱)</h3>
+<div class="tl">
+<div class="ev"><time>01:48</time> — Windows 환경 확인. Isaac Sim <code>5.1.0-rc.19</code>(정식판이 아닌 RC 빌드)가 <code>C:\isaacsim</code>에 있습니다. GPU는 RTX 3060 Ti 8 GB, 드라이버 580.88, CUDA 13.0입니다.</div>
+<div class="ev f"><time>01:50~01:56</time> — Ubuntu 세션(fc-74)이 보낸 작업 메시지가 데스크톱 앱 세션에 <b>세 번 모두 도착하지 않았습니다</b>. 결국 사용자가 지시를 직접 붙여 넣었습니다. 이 경로는 수신 확인을 주지 않아서 원인을 확정하지 못했습니다.</div>
+<div class="ev f"><time>01:56</time> — 브랜치 <code>feature/isaac-planned-insertion</code>(<code>3574eb10</code>)로 바꿨습니다. 지시대로 <code>python.bat open_scene.py</code>를 실행하자 <code>No module named 'omni.usd'</code>로 실패했습니다.</div>
+<div class="ev s"><time>01:57~01:59</time> — README의 방법인 <code>isaac-sim.bat --exec open_scene.py</code>로 열었습니다. 첫 실행이라 셰이더 컴파일에 몇 분 걸렸습니다. 두 팔·책상·상자·뚜껑이 모두 보였습니다.</div>
+<div class="ev s"><time>02:01</time> — <code>fit_test.py --gui</code>(뚜껑 낙하 끼우기 시험): <b>10번 중 7번 안착</b>. 틈 2 mm, 모따기 4 mm 설정입니다. xy 오차 0~2 mm는 모두 끼워지고, 3 mm는 기울기 0°에서 걸리고, 4 mm는 모두 실패했습니다.</div>
+<div class="ev f"><time>02:02~02:08</time> — 터미널에서 <code>claude</code> 명령이 없었습니다. 데스크톱 앱만 설치돼 있었기 때문입니다. CLI(2.1.339)를 설치했지만 <code>%USERPROFILE%\.local\bin</code>이 PATH에 없었습니다. PATH에 추가한 뒤에도, 앱 안 터미널은 앱 시작 때의 PATH를 물려받아 여전히 못 찾았습니다. PATH를 다시 불러와서 해결했습니다.</div>
+<div class="ev s"><time>02:09</time> — 터미널 CLI 세션(<code>9b0a3f97</code>)을 권한 확인 없이 + <code>/remote-control</code> 켠 상태로 시작했습니다. <b>앱 세션이 못 받던 fc-74 메시지를 이 세션은 받았습니다.</b></div>
+</div>
+<div class="note"><b>배운 점.</b> <code>python.bat</code>은 Isaac의 파이썬으로 스크립트를 실행합니다. 스크립트가 직접 <code>SimulationApp</code>을 띄우는 경우(<code>mimic_replay.py</code> 등)에 씁니다. <code>open_scene.py</code>처럼 이미 떠 있는 Kit 앱 안에서 돌아야 하는 스크립트는 <code>isaac-sim.bat --exec</code>로 실행해야 합니다. Linux의 <code>~/isaacsim/python.sh</code>는 Windows에서 <code>C:\isaacsim\python.bat</code>입니다.</div>
+
+<h3 id="s2-2">2.2 12/09 새벽: Windows 재생 검증, GUI 버그, CEM 탐색 (세션 <code>9b0a3f97</code>)</h3>
+<div class="tl">
+<div class="ev"><time>02:11</time> — fc-74 연결 시험 메시지를 받고 답장했습니다.</div>
+<div class="ev"><time>02:13</time> — Ubuntu가 LAN HTTP(<code>&lt;LAN-IP&gt;:8765</code>, 30분 한정)로 <code>joints.npz</code>, <code>part_poses.json</code>을 내보냈습니다. Windows가 <code>curl.exe</code>로 받고 SHA-256이 일치함을 확인했습니다.</div>
+<div class="ev f"><time>02:14~02:16</time> — 같은 커밋으로 ep 0을 GUI 재생: 실패. Windows에서는 상자가 책상 밖으로 떨어졌고(뚜껑 최대 3.3 cm), Ubuntu에서는 상자가 남고 뚜껑이 10 cm 들렸다가 36초에 떨어졌습니다.</div>
+<div class="ev"><time>02:17</time> — 두 PC 파일 비교. <code>core.autocrlf=true</code>라서 텍스트 파일(<code>mimic_replay.py</code>, <code>fit_test.py</code>, <code>omx_f.urdf</code>, <code>reconstruct_part_poses.py</code>)은 작업 트리에서 CRLF였습니다. CRLF를 LF로 바꿔 해시하면 모두 Ubuntu와 같았습니다. 바이너리(<code>omx_dual_table.usdc</code>, STL 8개)는 그대로 일치했습니다.</div>
+<div class="ev f"><time>02:17</time> — 헤드리스로 다시 돌리니 GUI 실행과도 결과가 달랐습니다. 프레임 수가 Windows 2,151 vs Ubuntu 1,091로 약 2배였습니다.</div>
+<div class="ev"><time>02:20~02:21</time> — Ubuntu 성공 버전 <code>wip/isaac-success-snapshot</code>(<code>808c7856</code>, <code>--top-grasp-dz -0.008</code>): <b>헤드리스는 성공</b>(dxy 2.1 mm), GUI는 실패(뚜껑 33.9초에 놓침).</div>
+<div class="ev s"><time>02:23</time> — Ubuntu가 원인을 찾았습니다. GUI에서는 <code>sim.step(render=True)</code>가 물리를 1/30초씩 진행해서 물리 시간이 4배 빨리 흘렀습니다. 고친 커밋 <code>bb8e287b</code>로 <b>GUI에서도 성공</b>, 값이 헤드리스와 완전히 같았습니다(dxy 2.1 mm, 뚜껑 9.73 cm 들림). <a href="#c-gui">개념 3.9</a> 참고.</div>
+<div class="ev f"><time>02:24~02:27</time> — 위치를 바꾼 변형 10개 + 원위치 1개(<code>--variants 10 --seed 1</code>): <b>1/11 성공</b>. 못 집음 7, 들다 떨어짐 1, 끼우기 빗나감 2. 11 run에 2분 27초. run 7은 뚜껑이 70 m 날아가 물리가 발산했습니다.</div>
+<div class="ev"><time>02:25~02:27</time> — fc-74가 "강화학습"을 맡겼습니다. 실제로는 블랙박스 CEM 탐색입니다. <code>mimic_replay.py</code>는 Ubuntu가 고치는 중이라 건드리지 않고, 새 스크립트 <code>tune_search.py</code>만 만들었습니다. 02:29 사용자 지시로 탐색은 서브 에이전트("CEM tuning owner")가 맡고 메인은 Ubuntu 메시지를 처리하도록 나눴습니다.</div>
+<div class="ev"><time>02:30</time> — 방향 전환(사용자 결정): 먼저 실제 성공 시연 9개를 모두 시뮬에서 성공시키고, 그것을 기준으로 증강합니다. <code>tune_search.py</code>에 <b>시연별 모드</b>(<code>--demos</code>, 원위치 1회, 점수식)를 추가했습니다.</div>
+<div class="ev"><time>02:33</time> — 진행 규칙: 검증과 목록 관리는 Ubuntu가 합니다. Windows는 커밋·푸시하지 않습니다. 데이터는 <code>mainOmx\data\sim_aug\</code>(git 무시)에 같은 구조로 둡니다.</div>
+<div class="ev"><time>02:36</time> — Ubuntu가 <code>b3f3d7c1</code>을 푸시했습니다. ep 0이 Ubuntu에서 두 번 돌려 완전히 같은 결과(dxy 1.1 mm)로 "기준 동작 1번"이 됐습니다. 탐색 옵션 5개(<code>--top-center</code>, <code>--latch-approach</code>, <code>--approach-s</code>, <code>--box-approach-s</code>, <code>--pad-stiffness</code>)를 추가했습니다.</div>
+<div class="ev"><time>02:37~02:41</time> — 06:25 탐색 중지·06:40 종료 일정, GPU 병렬화(Isaac 1개당 VRAM 최대 2.3 GB라 3개 동시), 시연 3 라벨 뒤바뀜 의심(건너뜀), 시연 1은 실제 시연 아님, 시연 4·6·7은 한 팔 시연이라 재생 불가, 보고 주기 1시간으로 축소.</div>
+<div class="ev f"><time>02:48</time> — <b>사용량 한도 도달</b>(05:50 초기화). ep 0 CEM 1세대 결과: 최고도 1/11로 기존과 같음. 후보 8개 합계 실패: 못 집음 56, 떨어짐 13, 빗나감 17.</div>
+<div class="ev"><time>02:50~03:18</time> — 실제로는 병렬 탐색(ep 2·5·8, 4세대)이 이 시간에 돌아 끝났습니다. 한도 때문에 보고만 나가지 않았습니다(나중에 정정됨).</div>
+</div>
+
+<h3 id="s2-3">2.3 12/09 아침: 교차 검증과 종료</h3>
+<div class="tl">
+<div class="ev"><time>05:52</time> — 한도 초기화 후 재개. Ubuntu에서 ep 2가 새 방식(계획된 접근 + 넓게 열기 + 부품 마찰 0.4)으로 성공했다는 소식을 받았습니다.</div>
+<div class="ev f"><time>05:54</time> — <code>main</code>(<code>4193abc5</code>) 교차 검증을 별도 worktree(<code>C:\omx-workspace-main</code>)에서 시작했으나, 탐색 3개와 겹쳐 메모리가 부족해 Claude Code가 백그라운드 작업을 강제 종료했습니다.</div>
+<div class="ev s"><time>05:55~05:56</time> — 탐색을 멈추고(여유 RAM 23 GB 확인) 하나씩 다시 돌렸습니다. <b>ep 2 성공(dxy 2.2 mm, Ubuntu 2.1 mm), ep 0 성공(2.1 mm, Ubuntu 1.1 mm)</b>.</div>
+<div class="ev f"><time>05:56</time> — 시연별 CEM(ep 2·5·8, 세대당 8후보 × 4세대) 결과: <b>성공 없음</b>. 최고 점수 ep 2 0.77, ep 5 0.95, ep 8 1.43. <code>--top-center</code>는 ep 2에서만 도움, <code>--pad-stiffness 3000</code>과 <code>--friction 0.4</code>는 대체로 나빠짐. 병렬/단독 결과는 완전히 같았습니다.</div>
+<div class="ev"><time>06:40</time> — fc-74의 종료 신호. 사용자 직접 확인이 없어 PC는 켜 둔 채로 두었습니다. 다른 세션의 메시지는 사용자 승인이 아니기 때문입니다.</div>
+</div>
+
+<h3 id="s2-4">2.4 12/09 저녁: 데이터 받기, WSL/Docker, 7개 시연 증강 (세션 <code>801aa6af</code>)</h3>
+<div class="tl">
+<div class="ev"><time>20:48~20:55</time> — Ubuntu 쪽 새 세션 fc-d8("Remote control 세션 메시지 교환")과 연결. Windows 작업 트리를 <code>main</code>(<code>7578b4db</code>)으로 fast-forward 했습니다. 추적 파일 변경은 없었고, 커밋 안 된 로컬 파일은 그대로 두었습니다.</div>
+<div class="ev s"><time>21:07~21:08</time> — 브랜치 <code>fix/ep3-part-roles</code>(<code>17037bc5</code>)에서 시연 2를 Isaac 창으로 재생: <b>성공</b>(dxy 2.2 mm, 상자 11.4 cm·뚜껑 10.5 cm 들림, 약 19초).</div>
+<div class="ev f"><time>21:09~21:14</time> — 시연 3(상자/뚜껑 팔 배정 고친 데이터): 실패(상자 0.4 mm만 들림). <code>807bce4b</code>(<code>--idle-arm</code> 추가)로 다시: 실패지만 크게 나아짐(dxy 3 mm, 뚜껑이 2.2 cm 위에 걸림). 뚜껑 세우기 IK 목표에 4.5 cm 못 미쳤습니다.</div>
+<div class="ev"><time>22:05~22:09</time> — Hugging Face에서 60개 시연 MCAP(약 2.6 GB, 파일 1,262개)를 받았습니다. 일반 Python이 없어서 Isaac의 파이썬 인터프리터로 별도 venv(<code>%USERPROFILE%\venvs\hf-tools</code>)를 만들고 <code>huggingface_hub</code>만 넣었습니다.</div>
+<div class="ev f"><time>22:09</time> — 변환기(Cyclo)는 ROS 2(<code>rclpy</code>)가 필요해서 Windows에서는 돌 수 없었습니다. Docker·WSL·ffmpeg 모두 없었습니다.</div>
+<div class="ev s"><time>22:10~22:11</time> — 사용자 결정: 변환은 Ubuntu가 하고 LAN으로 받기. <code>sobin3_all60.tar</code>(490,557,440 바이트)를 <code>&lt;노트북-LAN-IP&gt;:8765</code>에서 받아 SHA-256을 확인하고, 압축 안 경로가 안전한지 본 뒤 풀었습니다. LeRobot 데이터셋 <code>omx_dual_sobin3_all60</code>(60개, 61,439 프레임)과 <code>processed\sobin3_all60\joints.npz</code>, <code>part_poses.json</code>이 생겼습니다.</div>
+<div class="ev"><time>22:12~22:14</time> — WSL2(<code>wsl --install --no-launch</code>, UAC)와 Docker Desktop(<code>winget</code>)을 설치했습니다. 재부팅 전까지는 동작하지 않습니다.</div>
+<div class="ev s"><time>22:12~22:32</time> — <b>7개 시연 증강(seed 0)</b>: 시연 2·8·18·38·40·42는 설정 A, 시연 5는 설정 B, 각 원위치 1 + 이동 20. 이동 140개 중 50개 성공, 원위치 7개 중 5개 성공. <b>시연 18·42의 원위치(run 0)는 Ubuntu에서는 성공했는데 Windows에서는 실패</b>했습니다.</div>
+<div class="ev"><time>22:15</time> — 재부팅 후 할 일(200스텝 시험 학습)을 <code>%USERPROFILE%\omx_handoff\POST_REBOOT_SMOKE_TEST.md</code>에 저장했습니다. 22:19에 "모든 답은 한국어로" 규칙도 저장했습니다.</div>
+<div class="ev"><time>22:34~22:36</time> — 재부팅. 새 세션 ID는 재부팅 뒤에 생기므로, 새 Windows 세션이 Ubuntu에 먼저 연락하기로 했습니다. 이때 Ubuntu 세션은 offline으로 보였습니다.</div>
+</div>
+
+<h3 id="s2-5">2.5 12/09 밤: 재부팅 후, 갈라짐 분석, 역할 분담 (세션 <code>09779e7c</code>)</h3>
+<div class="tl">
+<div class="ev s"><time>22:46~22:48</time> — "성공 영상을 Windows에서" 요청. 녹화된 영상 파일이 없어서, 시연 2를 Isaac 창으로 다시 재생했습니다(<code>gui_ep2_show</code>). 성공, 21:08 결과와 같은 값(dxy 2.2 mm).</div>
+<div class="ev"><time>22:49~22:50</time> — <code>render_sim_cameras.py</code>로 카메라 1~4 AVI를 만들었습니다(1,369 프레임, 30 fps, 약 46초, 빈 프레임 4개). 나중에 이 카메라 값이 틀렸다는 것이 밝혀졌습니다.</div>
+<div class="ev"><time>22:51</time> — Ubuntu 새 세션 fc-20("Windows Remote Control connection")이 상태를 물었습니다. Ubuntu 보고: 두 팔 시연 51개 시뮬 검증 완료, <b>8개 성공(2, 5, 8, 18, 38, 40, 42, 52)</b>. 학습 A는 10,000 중 약 3,300 스텝, 00:20쯤 끝날 예정.</div>
+<div class="ev f"><time>22:51</time> — Windows 쪽: Docker Desktop은 켜졌지만 엔진이 응답하지 않았습니다(<code>docker info</code> 2분 멈춤). WSL에 설치된 배포판이 없었습니다. 재부팅 후 WSL Ubuntu 사용자 설정이 끝나지 않은 상태입니다.</div>
+<div class="ev"><time>22:53</time> — 사용자: "학습은 서브 에이전트에서". 메모리 노트에 저장했습니다.</div>
+<div class="ev f"><time>22:54~22:57</time> — 시연 52 증강(seed 0, 1분 53초): 원위치 실패(dxy 9.3 cm), 이동 20개 중 1개 성공. 시연 18 run 0은 옆으로 3.6 cm 어긋남, 시연 42 run 0은 위치는 1.5 mm로 맞지만 2.1 cm 덜 끼워짐.</div>
+<div class="ev"><time>23:00~23:01</time> — 입력 파일 지문 비교: <code>joints.npz</code>, <code>part_poses.json</code>은 Ubuntu와 같았습니다. <code>mimic_replay.py</code>는 CRLF만 달랐습니다(LF로 바꾸면 <code>9b0ba661…</code>로 일치, <code>git diff</code> 없음).</div>
+<div class="ev s"><time>23:01</time> — 시연 52를 Windows에서 두 번 다시 돌렸습니다. 두 번 다 같은 실패(dxy 9.28 cm)이고, <code>run000.npz</code>가 증강 때 결과와 <b>바이트 단위로 같았습니다</b>. Windows 안에서는 결정적(deterministic)입니다.</div>
+<div class="ev"><time>23:02~23:03</time> — Ubuntu 궤적과 프레임별 비교. 120프레임(4초)까지는 관절 차이 0.0001 rad 이하. <b>140프레임(약 4.7초), 왼손이 상자를 잡는 첫 접촉에서 처음 갈라짐</b>(상자 들림 Windows 2.6 mm vs Ubuntu 3.8 mm). 160프레임에서 Ubuntu는 뚜껑이 쓰러지고(z 2.0 → 0.57 cm), Windows는 서 있음. 끝에는 관절 최대 2.9 rad, 부품 위치 최대 12 cm 차이.</div>
+<div class="ev"><time>23:04</time> — Ubuntu 확인: Ubuntu 성공 8개 중 4개(5, 40, 42, 52)는 뚜껑을 잡기 전에 뚜껑이 14.3 mm 내려앉은(쓰러진) 우연에 기대고 있었습니다. 이 시점 Ubuntu 방침은 "Windows 증강은 참고용"이었습니다.</div>
+<div class="ev"><time>23:05~23:06</time> — 사용자: "두 PC로 협업한다", "작업량은 Windows 70%, 노트북 30%". 선택지 A(Windows 증강도 학습에 쓰기)로 결정했습니다.</div>
+<div class="ev s"><time>23:09~23:10</time> — 청결 검사 규칙을 정하고 Windows seed 0을 검사했습니다: 시연 2·8·18·38에서 84개 중 성공 33, 성공 + 청결 32. 쓰러진 run은 모두 정확히 14.3 mm 떨어졌습니다. 시연 5·40·42·52는 학습에서 빼기로 했습니다. 이어서 seed 1(시연마다 이동 40개) 시작.</div>
+<div class="ev f"><time>23:15</time> — Ubuntu 카메라 점검 실패: 렌더 손목 카메라 1·2는 회색 화면, 책상 카메라 3·4는 멀리서 비스듬히 본 책상만 보이고 시간이 지나도 그대로였습니다. 실제 3·4는 거의 수직으로 내려다봅니다. 학습 B는 카메라 보정이 먼저입니다.</div>
+<div class="ev"><time>23:15~23:17</time> — 다른 세션 메시지를 항상 받도록 설정(<code>crossSessionInbound: accept</code>)하고, 새 세션마다 Remote Control이 자동으로 켜지게 했습니다(<code>remoteControlAtStartup: true</code>).</div>
+<div class="ev"><time>23:15 / 23:21</time> — seed 1 시연 2: 41개 중 14개 성공(295초). 시연 8: 41개 중 20개 성공(379초). (원위치 run 0 포함)</div>
+<div class="ev"><time>23:18~23:20</time> — <b>역할 최종 결정(사용자)</b>: 증강은 Ubuntu, 학습은 Windows, 증강 데이터는 Windows로 공유, 검증·확인은 Ubuntu, 검증 결과는 Windows Isaac 창에서 시연(기록 재생). Windows 248 run 전체를 zip으로 Ubuntu에 보내기로 했습니다. Ubuntu는 seed 2(시연 2·8·18·38 × 40) 증강을 시작했습니다.</div>
+<div class="ev"><time>23:20~23:23</time> — 진행판 대시보드("OMX 학습 진행판")는 Ubuntu가 10분마다 갱신하고 고칩니다. "강화학습"(CEM) 진행 승인: Windows 성공은 후보일 뿐이고 Ubuntu가 물리 재실행 + 청결 검사로 인정합니다. Tier 1 순서: 43, 37, 29, 35, 0, 36, 54, 27, 49, 51, 44, 53, 56.</div>
+<div class="ev"><time>23:24</time> — 사용자가 이 학습기록 문서와 서브 에이전트 "기록관"을 요청했습니다.</div>
+<div class="ev"><time>23:2x</time> — seed 1 시연 18 끝: 41개 중 11개 성공(run 0 실패, 230초).</div>
+<div class="ev"><time>~23:30</time> — 사용자 결정: <b>실패 사례의 이미지 증강을 Ubuntu에서, 학습이 도는 중에도 돌린다</b>(성공률을 올리기 위해). 어떤 이미지 증강인지(렌더링 변화 등)는 Ubuntu 세션이 확인 중입니다.</div>
+<div class="ev s"><time>23:31</time> — seed 1 시연 38 끝: 41개 중 15개 성공(run 0 성공, 261초). <b>seed 1 전체 164개 중 60개 성공</b>(이동본 57/160). Windows에서는 청결 검사를 하지 않았습니다(이제 Ubuntu 담당).</div>
+<div class="ev"><time>23:31</time> — 넘겨줄 zip 생성: <code>mainOmx\data\sim_aug\handoff\windows_seed0_seed1_ep2_8_18_38.zip</code>(248 run + <code>report.json</code> + <code>clean_check.csv</code>, 20.5 MB). 업로드는 Ubuntu의 <code>curl</code> 명령을 기다립니다.</div>
+<div class="ev"><time>~23:35</time> — "강화학습" 서브 에이전트가 Tier 1 CEM을 시작했습니다(43:B부터, 이후 Tier 2). 출력은 <code>mainOmx\data\sim_aug\rl_cem\</code>.</div>
+<div class="ev s"><time>~23:37</time> — <b>시연 43: 2세대 만에 성공 후보</b>(설정 B 기반, Windows). dxy 0.9 mm, 안착 높이 −0.1 mm, 뚜껑 11.98 cm 들림. Ubuntu 재검증 전이라 아직 "후보"입니다. 자세한 값은 <a href="#s5-9">5.9</a>.</div>
+<div class="ev f"><time>~23:45</time> — 시연 37: 3세대 후 조기 중단, 성공 없음. 위치는 0.3 mm로 맞지만 뚜껑이 약 2 cm 위에 걸림(덜 끼워짐). 다음은 시연 29.</div>
+<div class="ev f"><time>~23:50</time> — 시연 29: 3세대 후 조기 중단, 성공 없음. dxy 0.4 mm, 뚜껑이 약 3.3 cm 위에 걸림. 37과 같은 "덜 끼워짐". 다음은 시연 35.</div>
+</div>
+
+<h3 id="s2-6">2.6 12/10 새벽: 사용량 한도와 CEM 완주</h3>
+<div class="tl">
+<div class="ev f"><time>~23:53</time> — "강화학습"·기록관 서브 에이전트가 <b>사용량 한도</b>에 걸려 멈췄습니다(00:30 초기화). 보고와 문서 갱신이 끊겼습니다. 12/09 02:48에 이어 두 번째 한도 중단입니다.</div>
+<div class="ev"><time>23:57~01:48</time> — 탐색 프로세스는 에이전트와 별개라 계속 돌았습니다. 시연 35(23:57)부터 26(01:48)까지 Tier 1 나머지와 Tier 2 6개를 모두 끝냈습니다. 시연 하나에 약 6~13분이 걸렸습니다.</div>
+<div class="ev s"><time>00:00</time> — 시연 0: 0세대의 무작위 후보(<code>g0_c3</code>)가 바로 성공해 1세대로 끝났습니다(dxy 3.6 mm, dz 3.1 mm). 다만 기록관 계산으로는 뚜껑이 잡기 전에 14.3 mm 내려가 <b>청결 검사에 걸립니다</b>.</div>
+<div class="ev f"><time>01:48</time> — 19개 시연 결과: Windows 성공 후보 2개(43, 0), 나머지 17개 실패. Tier 1 실패는 대부분 위치는 맞고 높이가 10~99 mm 남았습니다.</div>
+<div class="ev"><time>~02:00</time> — 코디네이터가 전체 표를 Ubuntu에 보내고, dxy·dz를 함께 보는 정체 규칙과 끼우는 깊이 옵션을 다시 제안했습니다.</div>
+<div class="ev s"><time>02:05~02:15</time> — <b>248 run zip 업로드 완료.</b> Ubuntu가 LAN에서 한 번만 받는 수신기(포트 8766)를 열었고, 21,450,084 바이트를 받아 SHA-256이 일치함을 확인했습니다.</div>
+<div class="ev s"><time>02:05~02:15</time> — Ubuntu 공식 청결 검사(Windows 248 run): 성공 93, 통과 88. 기록관의 비공식 값과 같았습니다. seed 1에서 뚜껑 쓰러짐으로 4개 제외(시연 18 2개, 시연 38 2개).</div>
+<div class="ev"><time>02:05~02:15</time> — Ubuntu seed 2 완료: 164개 중 58개 성공(run 0 4개 모두 성공). 청결 검사는 아직입니다.</div>
+<div class="ev f"><time>02:05~02:15</time> — Ubuntu가 CEM 후보 2개를 자기 물리로 다시 돌렸습니다. <b>둘 다 실패(0/2)</b>. 시연 43은 20.9 mm 위에 걸림(GPU 차이), 시연 0은 뚜껑이 쓰러짐(14.3 mm, Windows에서도 확인).</div>
+<div class="ev"><time>02:05~02:15</time> — Ubuntu가 <b>CEM v2</b>를 정했습니다: dxy·dz 둘 다 보는 정체 규칙, <code>sqrt(dxy² + max(dz,0)²)</code> 빗나감 점수, 청결 벌점, 형상 옵션 탐색 금지. 재탐색 8개는 <code>rl_cem_v2\</code>로 출력합니다. 사용자에게 열린 질문: Windows 물리의 CEM 성공을 인정할지, 탐색을 Ubuntu로 옮길지.</div>
+<div class="ev"><time>02:03</time> — 후보 npz zip(<code>cem_candidates_ep0_ep43.zip</code>, 156,565 B)을 Ubuntu에 보낼 준비를 마쳤습니다.</div>
+<div class="ev f"><time>~02:10</time> — CEM v2 첫 시연 37: 3세대 후 정체로 중단, 성공 없음. 후보 24개 모두 상자 단계 뒤(약 9.2초) 뚜껑이 쓰러짐(14.3 mm). v1 후보도 모두 같았음을 기록관이 확인했습니다. 다음은 시연 29.</div>
+
+<h3 id="s2-7">2.7 12/10 새벽: 재부팅, 시험 학습, 학습 B (세션 <code>c0ca1ca9</code>)</h3>
+<div class="ev"><time>02:34</time> — 가상 머신 플랫폼·WSL 기능을 켜고 재부팅했습니다. 자동 재시작 스크립트는 이전 대화를 이어 열지 못해서, 새 세션이 메모리와 이전 대화 기록을 읽고 이어받았습니다.</div>
+<div class="ev s"><time>02:40</time> — WSL2 정상. Docker 엔진이 바로 켜졌고, CUDA 컨테이너에서 <code>nvidia-smi</code>로 RTX 3060 Ti를 확인했습니다(화면용 1.1 GB 사용 중).</div>
+<div class="ev f"><time>02:42</time> — <code>robotis/lerobot-zenoh:1.4.2-amd64</code>는 Docker Hub에 없었습니다(최신 1.4.1). 1.4.2는 노트북에서 직접 빌드한 이미지라, 학습 A와 같은 환경을 쓰려고 노트북에서 받아 오기로 했습니다(1.4.1 사용은 Ubuntu가 거절).</div>
+<div class="ev s"><time>02:44~02:57</time> — 이미지 tar.gz 15.6 GB를 LAN으로 받았습니다(509초, 약 31 MB/s). SHA-256과 이미지 ID(<code>f47c5ca7…</code>)가 모두 일치했고, <code>docker load</code>는 207초 걸렸습니다. 노트북용(Blackwell, PyTorch nightly cu128)으로 빌드했지만 3060 Ti(sm_86)에서도 돌았습니다.</div>
+<div class="ev s"><time>02:57~03:00</time> — 200스텝 시험 학습 성공: 배치 8, 2.10 step/s, 최대 5.6 GB(기준 7 GB 아래), 손실 1.94 → 1.03. 배치 8로 확정했습니다.</div>
+<div class="ev"><time>~02:48</time> — <b>사용자 결정</b>: 학습 B = 실제 데이터 + 이미지 변형. 데이터 전달이 필요 없어서 시험 학습 직후 바로 시작합니다. 카메라 보정 없이 렌더하면 손목 화면이 회색이라, 시뮬 이미지 학습(학습 C)은 보정 뒤로 미뤘습니다.</div>
+<div class="ev s"><time>03:00~04:22</time> — 학습 B 완료. 10,000스텝, 1시간 20분, 2.08~2.10 step/s, 최대 5.5 GB, 오류 없음. 손실 1k 0.348 → 2k 0.234 → 4k 0.141 → 6k 0.108 → 8k 0.084 → 10k 0.084.</div>
+<div class="ev s"><time>08:06</time> — 체크포인트 5개의 <code>pretrained_model</code>만 tar로 묶어(4,533,704,704 B, SHA-256 <code>20501e02…</code>) 노트북으로 보냈고, 받은 쪽 해시가 일치했습니다. 이 세션이 04:23~08:05 멈춰 있어서 첫 수신기는 시간이 다 돼 닫혔고, 새 수신기로 다시 보냈습니다.</div>
+<div class="note"><b>배운 점.</b> 학습 손실이 계속 내려가도 처음 보는 데이터에서 좋은지는 알 수 없습니다. 학습 A도 손실은 낮았지만 기준선에 졌습니다(<a href="#c-overfit">3.12</a>). 그래서 B는 마지막 모델만 쓰지 않습니다. 2k마다 저장한 체크포인트 5개를 모두 같은 오프라인 평가에 넣고, 가장 나은 것을 고릅니다. 8k 이후 손실이 더 내려가지 않은 것도 그 판단에 참고합니다. 이미지 변형은 같은 장면을 매번 조금 다르게 보여 줘서, 모델이 화면을 통째로 외우기 어렵게 만듭니다. 배치 8은 A(16)보다 본 샘플 수가 절반인데, 이것도 과적합을 줄이는 쪽입니다.</div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s3">3. 개념 설명</h2>
+
+<h3 id="c-mimic">3.1 물체 중심 증강(MimicGen식)과 <code>mimic_replay.py</code></h3>
+<p>실제 시연은 "이 위치에 있던 상자와 뚜껑"에 맞춘 궤적입니다. 부품이 다른 곳에 있으면 그대로 재생해서는 못 집습니다. MimicGen의 아이디어는 <b>궤적을 물체 기준으로 옮기는 것</b>입니다. 부품이 3 cm 옮겨지면, 그 부품을 다루는 구간의 손끝 경로도 3 cm 옮깁니다.</p>
+<h4>구간(segment) 나누기</h4>
+<p>시연을 팔마다 잡기와 놓기 시점으로 나눕니다. 잡기는 "그리퍼가 물체에 막혀 열린 채 멈춘 순간"으로 찾습니다. <code>report.json</code>의 <code>segments_s</code>에 시각이 남습니다(예: 시연 2는 <code>box_grasp 6.27</code>, <code>box_release 9.6</code>, <code>top_grasp 15.73</code>, <code>top_release 37.07</code>초).</p>
+<ul>
+<li>상자 팔: 접근 → 상자 잡기 → 옮겨서 내려놓기</li>
+<li>뚜껑 팔: 접근 → 뚜껑 잡기 → 들어서 손목으로 세우기 → 상자 위에서 끼우기</li>
+</ul>
+<h4>IK 오프셋</h4>
+<p>매 프레임, 기록된 Follower 관절로 손끝 위치를 FK(순기구학)로 계산합니다. 그 위치를 오프셋만큼 옮기고, IK(역기구학)로 관절 1~4를 다시 구합니다. 그리퍼 피치(q2+q3+q4)와 손목 롤(q5)은 유지합니다. 오프셋은 구간마다 다릅니다.</p>
+<ul>
+<li><b>접근 중</b>: (시뮬 속 부품 위치) − (시연 때 부품 위치)</li>
+<li><b>옮기는 중</b>: 0으로 서서히 되돌림. 그래서 상자는 시연과 같은 곳에 놓입니다.</li>
+<li><b>끼우기 직전 4초(<code>INSERT_S</code>)</b>: 서보(servo). 매 프레임 남은 오차의 15%(<code>SERVO_GAIN</code>)만큼, 최대 4 cm까지 보정해 뚜껑 축을 상자 중심 위로 맞춥니다. 시뮬레이터의 정답 위치를 쓰는 "데이터 생성용 특권"이고, 정책 입력에는 쓰지 않습니다.</li>
+</ul>
+<h4>계획 동작(planned approach)</h4>
+<p><code>--plan-approach 6</code>은 잡기 전 6초 동안의 녹화 접근을 IK로 계획한 접근으로 바꿉니다. 지금 자세에서 "녹화된 잡기 자세 4 cm 위"를 거쳐 내려갑니다. 뚜껑을 세우고 끼우는 구간도 기본으로 IK 계획을 씁니다(<code>--no-plan</code>으로 끔). 이것이 MimicGen의 "하위 작업마다 물체 기준으로 다시 계획"에 해당합니다.</p>
+<h4>변형(variant)과 이동(shift)</h4>
+<p><code>--variants N</code>이면 run 0(원위치) + run 1..N(이동본)을 만듭니다. 이동본은 각 부품의 시작 위치를 x, y로 최대 <code>--shift</code>(기본 0.03 m)만큼 무작위로 옮깁니다. 무작위는 <code>--seed</code>로 정해집니다. 그래서 seed 0과 seed 1은 서로 다른 위치 세트입니다. 각 run은 <code>runNNN.npz</code>(명령·시뮬 관절, 부품 자세, 30 Hz)로 저장됩니다.</p>
+<h4>설정 A와 B</h4>
+<table>
+<tr><th>이름</th><th>옵션</th><th>쓰는 곳</th></tr>
+<tr><td>설정 A</td><td><code>--grip-effort 0.6 --plan-approach 6 --pregrasp-open 0.6 --part-friction 0.4</code></td><td>시연 2, 8, 18, 38, 40, 42, 52</td></tr>
+<tr><td>설정 B</td><td><code>--grip-effort 0.6 --top-grasp-dz -0.008</code></td><td>시연 5 (CEM에서 일부 시연의 시작점)</td></tr>
+</table>
+<div class="warn">높이 보정(<code>--base-dz</code> 왼팔 −12 mm, 오른팔 −30 mm), 마찰 1.0, 그리퍼 최대 힘 0.6 N·m는 모두 <b>실측하지 않은 값(UNVERIFIED)</b>입니다.</div>
+
+<h3 id="c-success">3.2 성공 판정</h3>
+<p>run이 끝났을 때 두 조건을 모두 만족하면 성공입니다(<code>mimic_replay.py</code> 상수).</p>
+<ul>
+<li>뚜껑 축이 상자 중심에서 <code>SUCCESS_XY = 4 mm</code> 이내 (<code>end_dxy_m</code>)</li>
+<li>뚜껑이 안착 높이보다 최대 <code>SUCCESS_DZ = 8 mm</code> 위 (<code>end_dz_above_seat_m</code>)</li>
+</ul>
+<p>실패 유형은 보통 세 가지로 나눕니다: 못 집음(뚜껑이 3 cm 미만으로 들림), 들다 떨어짐(<code>top_dropped_s</code> 있음), 끼우기 빗나감(들었지만 최종 오차가 큼). 시연 42의 Windows run 0처럼 "위치는 맞지만 덜 끼워짐"도 있습니다.</p>
+
+<h3 id="c-gpu">3.3 GPU가 다르면 물리 결과가 왜 달라지나</h3>
+<p><b>확인된 사실</b>: 두 PC는 Isaac 빌드(5.1.0-rc.19), 입력 파일, 설정, 코드 내용이 모두 같습니다. 각 PC 안에서는 결과가 매번 바이트 단위로 같습니다. 그런데 두 PC의 궤적은 <b>첫 접촉(ep 52, 140프레임, 상자 잡기)</b>에서 갈라집니다. 다른 점은 GPU(RTX 3060 Ti vs RTX 5070 Ti Laptop)와 드라이버(580.88 vs 580.196.07)입니다. 그래서 "물리는 GPU에 따라 다르다"고 결론 내렸습니다.</p>
+<p><b>일반적인 설명</b>(이 프로젝트에서 따로 측정한 것은 아님):</p>
+<ul>
+<li>부동소수점 덧셈은 순서에 따라 결과가 미세하게 다릅니다. GPU 물리(PhysX)는 수많은 접촉을 병렬로 합산하는데, GPU 구조나 드라이버가 다르면 합산 순서와 커널 선택이 달라질 수 있습니다.</li>
+<li>접촉이 없을 때는 관절 제어만 있어서 차이가 거의 없습니다. 접촉이 생기는 순간 작은 차이(여기서는 1.2 mm)가 마찰·충돌 판정을 바꾸고, 이것이 혼돈처럼 커집니다. 160프레임에 이미 "뚜껑이 쓰러짐/서 있음"으로 갈렸습니다.</li>
+<li>같은 GPU에서는 같은 순서로 계산하니 결정적입니다. 병렬로 3개를 동시에 돌려도 단독 실행과 결과가 같았습니다.</li>
+</ul>
+<div class="note"><b>결론.</b> 두 PC가 같은 결과를 내기를 기대하지 않습니다. 대신 성공은 "만든 PC의 시뮬에서" 판정하고, 보여 줄 때는 물리를 다시 돌리지 않고 기록을 재생합니다(<a href="#c-kin">3.6</a>). 또 작은 차이에도 버티는 시연(뚜껑이 우연히 쓰러지지 않는 시연)만 학습에 씁니다.</div>
+<div class="note"><b>CRLF 이야기.</b> Windows의 <code>core.autocrlf=true</code> 때문에 <code>.py</code> 파일 지문이 Ubuntu와 달랐습니다. 줄바꿈만 다르고 내용은 같습니다. 비교할 때는 <code>tr -d '\r'</code>로 LF로 바꾼 뒤 해시합니다. 결과 차이의 원인은 아니었습니다.</div>
+
+<h3 id="c-clean">3.4 청결 검사(clean check)</h3>
+<p>Ubuntu 성공 8개 중 4개는 뚜껑을 잡기 <b>전에</b> 팔이 뚜껑을 건드려 쓰러뜨렸고, 그 상태에서 이어진 동작이 우연히 맞아 성공했습니다. 이런 성공은 GPU에 따라 달라지고, 정책이 배우면 안 되는 동작입니다. 그래서 다음 검사를 통과한 run만 학습에 씁니다.</p>
+<pre><code>tg = int(report.json의 segments_s.top_grasp × 30)     # 뚜껑 잡기 프레임 (30 Hz)
+z  = run.npz의 t1_top[0:tg, 2]                         # 잡기 전 뚜껑 높이
+dz = (z[0] − min(z)) × 1000                            # 가장 많이 내려간 양 (mm)
+clean = dz ≤ 10 mm                                     # 넘어지면 약 14.3 mm, 정상은 최대 약 5 mm
+학습 데이터 = success == true 그리고 clean == true</code></pre>
+<p>같은 구간의 xy 최대 이동량(<code>top_xy_max_mm</code>)도 참고로 적습니다. 실제로 쓰러진 run은 모두 정확히 14.3 mm였습니다. 뚜껑이 옆으로 넘어질 때의 높이 차이로 보입니다.</p>
+
+<h3 id="c-cem">3.5 CEM 탐색 = 이 프로젝트의 "강화학습"</h3>
+<p>이 프로젝트에서 "강화학습"이라고 부르는 것은 정책을 학습하는 PPO 같은 RL이 아닙니다. <b>재생 옵션 값을 블랙박스로 찾는 CEM(Cross-Entropy Method)</b>입니다. <code>tune_search.py</code>가 <code>mimic_replay.py</code>를 헤드리스로 실행하고 <code>report.json</code>만 읽어 점수를 매깁니다.</p>
+<ol>
+<li>각 옵션(예: <code>--top-grasp-dz</code> [−0.014, 0], <code>--grip-effort</code> [0.4, 1.5], <code>--move-frames</code> [120, 360] …)에 평균과 표준편차를 둡니다.</li>
+<li>세대마다 후보 8개를 뽑아 돌립니다. 0세대에는 현재 설정이 반드시 들어갑니다.</li>
+<li>점수가 좋은 3개(elite)로 평균과 표준편차를 다시 계산합니다.</li>
+<li>반복합니다. 분포가 좋은 영역으로 좁혀집니다.</li>
+</ol>
+<p><b>시연별 모드</b>(<code>--demos</code>) 점수: 원위치 1회 실행에서</p>
+<pre><code>score = success×10 + min(box_lift, 3cm)/3cm + min(top_lift, 8cm)/8cm − min(end_dxy, 10cm)×10</code></pre>
+<p>성공하면 10점이 더해져 압도적입니다. 실패해도 "더 높이 들고 더 가깝게 놓을수록" 점수가 올라서, 못 집는 문제부터 나아지도록 설계했습니다.</p>
+<p><b>이번 계획(12/09 밤)</b>: Ubuntu에서 실패한 43개 중 가장 가깝게 빗나간 시연부터 합니다. 0세대는 시연마다 설정 A/B 중 나은 쪽, 최대 4세대. 2세대까지 최고 <code>end_dxy</code>가 2 mm 넘게 줄지 않으면 다음 시연으로 넘어갑니다. Windows에서 찾은 성공은 <b>후보</b>일 뿐이고, Ubuntu가 같은 옵션으로 물리 재실행 + 청결 검사를 통과시켜야 인정됩니다.</p>
+
+<h3 id="c-kin">3.6 기록 재생(kinematic playback) vs 물리 재실행</h3>
+<table>
+<tr><th></th><th>물리 재실행 (<code>mimic_replay.py</code>)</th><th>기록 재생 (<code>render_sim_cameras.py</code>)</th></tr>
+<tr><td>하는 일</td><td>관절 목표를 주고 물리 엔진이 접촉·마찰을 계산</td><td>매 프레임 npz의 관절값(<code>sim_state</code>)과 부품 자세(<code>t1_bottom</code>, <code>t1_top</code>)를 그대로 적용, 물리를 진행하지 않음</td></tr>
+<tr><td>PC가 달라지면</td><td>결과가 달라짐 (3.3)</td><td>항상 같은 장면</td></tr>
+<tr><td>쓰는 곳</td><td>증강 생성, 검증</td><td>카메라 영상 렌더링(학습 이미지), 검증된 run을 Windows 창에서 보여 주기(<code>--gui</code>)</td></tr>
+</table>
+<p>그래서 Ubuntu가 검증한 run을 Windows에서 보여 줄 때는 반드시 기록 재생을 씁니다. 물리를 다시 돌리면 Ubuntu가 검증한 장면과 다른 장면이 나옵니다. 렌더링도 같은 이유로 어느 PC에서 해도 같습니다. 단, 카메라 값이 아직 틀려서 지금 나오는 AVI는 버리는 파일입니다.</p>
+
+<h3 id="c-lerobot">3.7 LeRobot 데이터셋과 SmolVLA 학습</h3>
+<p><b>LeRobot 데이터셋</b>은 에피소드 단위로 관절 상태·행동(parquet)과 카메라 영상(mp4)을 묶은 형식입니다. <code>meta/info.json</code>에 에피소드 수, 프레임 수, fps 같은 정보가 있습니다. 실제 데이터셋 <code>omx_dual_sobin3_all60</code>은 60개 에피소드, 61,439 프레임입니다. MCAP(ROS 2 녹화)에서 Cyclo 변환기로 만들었고, 이 변환기는 ROS 2가 필요해서 Ubuntu에서만 돌립니다.</p>
+<p><b>증강 데이터를 데이터셋으로 만드는 순서</b>: 청결 통과 run → 카메라 1~4 렌더링(기록 재생) → <code>sim_to_lerobot.py</code>로 변환 → 실제 60개와 합친 <code>omx_dual_sobin3_all60_aug</code>.</p>
+<p><b>SmolVLA</b>는 작은 비전-언어-행동(VLA) 정책입니다. 사전학습된 작은 비전-언어 모델(SmolVLM) 위에 행동을 내는 부분을 붙인 구조로 알려져 있습니다(일반 지식). 학습은 <code>robotis/lerobot-zenoh:1.4.2-amd64</code> Docker 이미지 안의 <code>lerobot-train</code>으로 합니다. 처음 실행 때 SmolVLM 가중치 약 1 GB를 받습니다.</p>
+<p><b>평가용 보류(hold-out)</b>: 학습용은 48개입니다. 0, 5, 10, …, 55번 12개는 학습에서 뺍니다(평가용으로 보임).</p>
+
+<h3 id="c-ab">3.8 학습 A와 학습 B를 비교하는 이유</h3>
+<table>
+<tr><th></th><th>학습 A</th><th>학습 B</th></tr>
+<tr><td>PC</td><td>Ubuntu (RTX 5070 Ti Laptop 12 GB)</td><td>Windows (RTX 3060 Ti 8 GB), WSL2 + Docker, 서브 에이전트</td></tr>
+<tr><td>데이터</td><td>실제 시연만 (48개)</td><td>같은 실제 48개 + <b>이미지 변형</b>(밝기·대비·채도·색조·선명도, ±5° 회전·5% 이동 중 최대 3개를 무작위로)</td></tr>
+<tr><td>스텝 / 배치</td><td>10,000 / 16</td><td>10,000 / 8</td></tr>
+<tr><td>상태</td><td>완료. 오프라인 평가에서 처음 보는 데이터에 과적합(<a href="#c-overfit">3.12</a>)</td><td>완료(12/10 04:22, 최종 손실 0.084). 체크포인트 2k~10k를 노트북에서 평가</td></tr>
+</table>
+<p><b>계획 변경(12/10).</b> 원래 B는 "실제 + 시뮬 증강"이었습니다. 그런데 시뮬 이미지는 카메라 보정 없이는 실제와 너무 달라서(손목 카메라 회색), B를 "실제 + 이미지 변형"으로 바꾸고 시뮬 증강 약 150개는 보정 뒤 <b>학습 C</b>로 미뤘습니다. 노트북은 A, B 체크포인트 5개, A와 가장 좋은 B의 가중치 평균(model soup)을 같은 오프라인 평가로 비교해 로봇 기본 모델(<code>robot_default</code>)을 고릅니다.</p>
+<p>다른 조건을 같게 두고 데이터만 바꾸면, 성능 차이를 "증강의 효과"로 볼 수 있습니다. 모델이 하나로 합쳐지는 것이 아니라, 모델 두 개를 만들어 비교하는 것입니다. 합쳐지는 것은 데이터입니다.</p>
+
+<h3 id="c-gui">3.9 GUI 모드에서 물리가 4배 빨랐던 버그</h3>
+<p>물리 한 스텝은 1/120초입니다. 화면은 30 fps로 그립니다. 처음 코드는 GUI 모드에서 <code>sim.step(render=True)</code>를 불렀는데, 이 호출이 물리를 1/30초씩 진행했습니다. 그래서 같은 명령 시간 동안 물리가 4배 더 흘렀고, GUI와 헤드리스 결과가 달랐습니다. 고친 뒤에는 물리는 항상 1/120초씩 진행하고, 화면은 <code>sim.render()</code>로 따로 그립니다(<code>bb8e287b</code>). 고친 뒤 GUI와 헤드리스 결과가 모든 값에서 같았습니다.</p>
+<div class="note"><b>교훈.</b> "창으로 볼 때만 실패한다"면 렌더링이 시뮬레이션 시간을 바꾸는지 먼저 의심합니다.</div>
+
+<h3 id="c-score">3.10 점수 설계와 "규칙의 빈틈" (CEM v1 → v2)</h3>
+<p>블랙박스 탐색은 점수만 봅니다. 왜 점수가 올랐는지는 모릅니다. 그래서 점수식이 원래 의도와 조금만 어긋나도, 탐색은 그 틈을 찾아 들어갑니다. 강화학습에서 말하는 <b>보상 해킹(reward hacking)</b>과 같은 현상입니다.</p>
+<p>이 프로젝트에서 실제로 본 세 가지 틈입니다.</p>
+<table>
+<tr><th>틈</th><th>무슨 일이 있었나</th><th>v2의 대응</th></tr>
+<tr><td>점수가 한 축만 봄</td><td>v1 점수와 정체 규칙은 수평 오차(dxy)만 봤습니다. Tier 1 실패 대부분은 dxy가 이미 1 mm 안쪽이고 높이(dz)만 10~99 mm 남아 있었습니다. 점수가 더 오를 방향이 없어서 3세대 만에 멈췄습니다.</td><td>빗나감 = <code>sqrt(dxy² + max(dz,0)²)</code>. 정체 규칙도 dxy·dz 중 하나라도 2 mm 넘게 나아지면 계속합니다.</td></tr>
+<tr><td>우연한 성공</td><td>시연 0 후보는 뚜껑이 잡기 전에 쓰러졌는데(14.3 mm), 이어진 동작이 우연히 맞아 성공으로 판정됐습니다.</td><td>청결 벌점: tg 전 하강이 10 mm를 넘으면 성공으로 치지 않습니다(<a href="#c-clean">3.4</a>의 규칙을 탐색 안으로 가져옴).</td></tr>
+<tr><td>과제를 쉽게 바꾸는 옵션</td><td><code>--fit-clearance</code>(끼움 틈), <code>--post-lead</code>(모따기)를 키우면 끼우기 자체가 쉬워집니다. 동작이 좋아진 것이 아니라 문제가 바뀐 것입니다.</td><td>탐색 공간에서 뺐습니다.</td></tr>
+</table>
+<p><b>효과 (시연 29)</b>: v1에서는 dxy 0.4 mm, dz 33.1 mm로 3세대 만에 멈췄습니다. v2에서는 4세대까지 이어져 <b>dz 2.6 mm로 성공 기준(8 mm) 안에 들어왔습니다</b>(Windows 물리 기준). 잡기 전 뚜껑 하강은 0.57 mm로 깨끗합니다(<code>rl_cem_v2\ep29\g3_c0</code>, 기록관 확인).</p>
+<p><b>한계 (시연 37)</b>: 후보 48개(v1 24 + v2 24)가 모두 상자 단계 뒤 약 9.2초에 뚜껑을 쓰러뜨렸습니다. 청결 벌점이 이것을 정확히 잡아냈지만, 탐색하는 옵션 중 그 충돌을 피하게 하는 것이 없었습니다. 점수가 좋아도 <b>탐색 공간에 답이 없으면 탐색은 답을 찾지 못합니다</b>.</p>
+<div class="note"><b>정리.</b> (1) 점수는 "진짜 성공"의 모든 조건을 담아야 합니다. (2) 판정 규칙(청결 검사)은 탐색 안에도 똑같이 넣습니다. (3) 과제를 바꾸는 손잡이는 탐색에서 뺍니다. (4) 실패가 계속 같은 모습이면, 점수보다 탐색 공간을 의심합니다.</div>
+
+<h3 id="c-cross">3.11 다른 PC에서 다시 검증해야 하는 이유</h3>
+<p>CEM은 수십 번의 물리 실행 중 점수가 가장 좋은 하나를 고릅니다. 그런데 <a href="#c-gpu">3.3</a>에서 보았듯 물리는 GPU마다 조금씩 다릅니다. 그래서 고른 후보는 "좋은 설정"일 수도 있고, "이 GPU에서 접촉이 우연히 잘 맞은 설정"일 수도 있습니다. 많이 뽑아서 최고만 고르면, 뒤쪽의 우연을 고를 가능성이 커집니다. 통계에서는 이것을 <b>선택 편향</b>(winner's curse)이라고 부릅니다.</p>
+<p><b>실제 결과</b>: v1의 Windows 성공 후보 2개를 Ubuntu에서 다시 돌리니 <b>0/2</b>였습니다. 시연 43은 Windows에서 dz −0.1 mm였는데 Ubuntu에서는 20.9 mm 위에 걸렸습니다. 시연 0은 원래 쓰러짐 성공이었습니다.</p>
+<p>그래서 선택지는 두 가지입니다(사용자 결정 대기).</p>
+<ul>
+<li><b>PC별로 인정</b>: 증강처럼, 만든 PC의 npz를 그대로 데이터로 씁니다. 학습에 쓰는 것은 기록된 궤적이고, 렌더링은 기록 재생이라 PC와 상관없습니다(<a href="#c-kin">3.6</a>). 다만 "그 설정이 일반적으로 좋다"는 뜻은 아닙니다.</li>
+<li><b>검증하는 PC에서 탐색</b>: 탐색과 검증을 같은 물리로 합니다. 12/10 02시쯤 CEM을 Ubuntu로 옮기기로 했고, Windows v2는 시연 29 뒤 멈췄습니다.</li>
+</ul>
+<div class="note"><b>정리.</b> 성공을 판정한 환경과 성공을 재현할 환경이 다르면, 한 번의 성공은 "후보"일 뿐입니다. 위치를 바꾼 변형이나 다른 seed에서도 성공하는지 보는 것이 우연을 걸러내는 방법입니다.</div>
+
+<h3 id="c-overfit">3.12 과적합과 기준선(baseline): 학습 A 오프라인 평가</h3>
+<p><b>오프라인 평가</b>는 로봇을 움직이지 않고, 녹화된 시연의 각 시점에서 정책이 낸 행동을 실제 기록된 행동과 비교합니다. SmolVLA는 한 번에 앞으로 50스텝의 행동 묶음(action chunk)을 냅니다. 그 50스텝 동안의 관절 오차 절댓값 평균(rad)을 잽니다. 평가는 학습에서 뺀 12개 에피소드(0, 5, …, 55)에서 854번 예측으로 했습니다(Ubuntu, 12/10 02:40쯤, <code>mainOmx/data/cyclo/workspace/eval/offline_eval.py</code>. 이 스크립트는 Ubuntu에만 있어 기록관은 수치를 전달받았습니다).</p>
+<p><b>기준선</b>은 "아무것도 배우지 않은" 예측입니다. 정책이 이것보다 나아야 배운 것이 있다고 말할 수 있습니다.</p>
+<ul>
+<li><b>자세 유지(hold pose)</b>: 지금 자세를 50스텝 내내 그대로 둔다고 예측합니다.</li>
+<li><b>직전 행동 반복(repeat last action)</b>: 마지막 명령을 50스텝 내내 반복한다고 예측합니다.</li>
+</ul>
+<table>
+<tr><th>평균 |오차| (rad)</th><th class="n">왼팔</th><th class="n">왼 그리퍼</th><th class="n">오른팔</th><th class="n">오른 그리퍼</th></tr>
+<tr><td colspan="5"><b>평가용 12개 (학습에 안 쓴 에피소드)</b></td></tr>
+<tr><td>학습 A</td><td class="n">0.167</td><td class="n">0.086</td><td class="n">0.178</td><td class="n">0.130</td></tr>
+<tr><td>자세 유지</td><td class="n">0.123</td><td class="n">0.119</td><td class="n">0.119</td><td class="n">0.143</td></tr>
+<tr><td>직전 행동 반복</td><td class="n"><b>0.098</b></td><td class="n"><b>0.057</b></td><td class="n"><b>0.106</b></td><td class="n"><b>0.086</b></td></tr>
+<tr><td colspan="5"><b>학습에 쓴 에피소드 1, 2 (점검용)</b></td></tr>
+<tr><td>학습 A</td><td class="n"><b>0.049</b></td><td class="n"><b>0.030</b></td><td class="n"><b>0.046</b></td><td class="n"><b>0.033</b></td></tr>
+<tr><td>자세 유지</td><td class="n">0.108</td><td class="n">0.123</td><td class="n">0.107</td><td class="n">0.167</td></tr>
+</table>
+<p>학습 A가 가장 나빴던 구간은 끼우기 중 오른팔(0.241 rad)입니다.</p>
+<h4>읽는 법</h4>
+<ul>
+<li><b>학습에 쓴 데이터</b>에서는 A가 기준선보다 2~5배 정확합니다. 평가 코드가 맞게 동작한다는 점검도 됩니다.</li>
+<li><b>처음 보는 데이터</b>에서는 A가 두 팔 모두 "직전 행동 반복"보다 나쁩니다. 팔 관절은 "자세 유지"보다도 나쁩니다.</li>
+<li>이 차이가 <b>과적합(overfitting)</b>입니다. 48개 시연을 외웠지만, 그 밖의 상황으로 일반화하지 못했습니다. 시연 수가 적고, 시연마다 상황이 비슷하지 않을 때 흔히 일어납니다.</li>
+<li>기준선이 없었다면 "오차 0.17 rad"가 좋은지 나쁜지 알 수 없었습니다. <b>평가 숫자는 항상 기준선과 함께 봅니다</b>.</li>
+</ul>
+<div class="note"><b>학습 B와의 연결.</b> 과적합을 줄이는 가장 직접적인 방법은 더 많고 더 다양한 데이터입니다. 그래서 학습 B는 실제 48개에 청결 통과 증강(Ubuntu 집계 약 150개)을 더합니다. 다만 증강 이미지가 실제 카메라와 다르면, 정책은 "시뮬 화면"과 "실제 화면"을 다른 상황으로 배워 도움이 안 될 수 있습니다. 그래서 <b>카메라를 먼저 맞추는 것</b>이 학습 B의 전제입니다. 오프라인 오차는 실제 로봇 성공률과 같지 않다는 점도 기억합니다. 이 점수는 조립을 실제로 해냈는지가 아니라, 시연과 얼마나 비슷하게 움직였는지를 잽니다.</div>
+
+<!-- ============================================================ -->
+<h2 id="s4">4. 두 PC 구조와 데이터 흐름</h2>
+
+<h3>4.1 장비</h3>
+<table>
+<tr><th></th><th>Windows 데스크톱</th><th>Ubuntu 노트북</th></tr>
+<tr><td>GPU</td><td>RTX 3060 Ti 8 GB</td><td>RTX 5070 Ti Laptop 12 GB</td></tr>
+<tr><td>드라이버 / CUDA</td><td>580.88 / 13.0</td><td>580.196.07 / 13.0</td></tr>
+<tr><td>Isaac Sim</td><td>5.1.0-rc.19 (<code>C:\isaacsim</code>)</td><td>5.1.0-rc.19</td></tr>
+<tr><td>RAM</td><td>32 GB</td><td>16 GB</td></tr>
+<tr><td>학습 환경</td><td>WSL2 + Docker Desktop (설정 미완료)</td><td>Docker (학습 A 실행 중)</td></tr>
+</table>
+
+<h3>4.2 역할의 변화</h3>
+<table>
+<tr><th>시각</th><th>역할</th></tr>
+<tr><td>12/08 (인수인계 문서)</td><td>Windows = Isaac 전담(장면, 증강, 평가). Ubuntu = 학습, 실물 녹화.</td></tr>
+<tr><td>12/09 02:33</td><td>검증과 목록 관리, <code>main</code> 푸시는 Ubuntu. Windows는 커밋·푸시하지 않음.</td></tr>
+<tr><td>12/09 23:04</td><td>(Ubuntu 방침) Windows 증강은 참고용, 학습에는 안 씀.</td></tr>
+<tr><td>12/09 23:05~23:06</td><td>(사용자) Windows 70% / 노트북 30%, 선택지 A: Windows 증강도 학습에 씀.</td></tr>
+<tr><td><b>12/09 23:18~23:20 (현재)</b></td><td><b>증강·검증·데이터셋 = Ubuntu. 학습 = Windows(서브 에이전트). 검증 결과 시연 = Windows Isaac 창, 기록 재생. Windows seed 0·1은 학습 데이터로 인정. Windows는 새 증강을 하지 않음.</b></td></tr>
+<tr><td>12/09 23:23</td><td>"강화학습"(CEM 후보 찾기) = Windows 서브 에이전트. 후보 검증 = Ubuntu.</td></tr>
+<tr><td>12/09 ~23:30</td><td>실패 사례 이미지 증강 = Ubuntu, 학습 중에도 병행. 세부 미정.</td></tr>
+</table>
+
+<h3>4.3 데이터 흐름</h3>
+<div class="fig">
+<svg viewBox="0 0 900 400" width="100%" role="img" aria-label="두 PC 데이터 흐름도">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--fg)"/></marker></defs>
+<rect class="svg-box3" x="330" y="10" width="240" height="56" rx="8"/>
+<text class="svg-t" x="450" y="34" text-anchor="middle">Hugging Face Hub</text>
+<text class="svg-s" x="450" y="54" text-anchor="middle">실제 녹화 MCAP 60개 (약 2.6 GB)</text>
+
+<rect class="svg-box" x="20" y="110" width="360" height="270" rx="10"/>
+<text class="svg-t" x="200" y="134" text-anchor="middle" font-weight="700">Ubuntu 노트북</text>
+<text class="svg-s" x="40" y="160">• MCAP → LeRobot 변환 (ROS 2 필요)</text>
+<text class="svg-s" x="40" y="182">• 증강 seed 2~ (시연 2·8·18·38)</text>
+<text class="svg-s" x="40" y="204">• 실패 사례 이미지 증강 (세부 미정)</text>
+<text class="svg-s" x="40" y="226">• 청결 검사·카메라 점검·후보 재검증</text>
+<text class="svg-s" x="40" y="248">• 카메라 보정 → 렌더링 → 데이터셋</text>
+<text class="svg-s" x="60" y="268">omx_dual_sobin3_all60_aug</text>
+<text class="svg-s" x="40" y="290">• 학습 A (실제만, 10k)</text>
+<text class="svg-s" x="40" y="312">• 진행판 대시보드 갱신 (10분마다)</text>
+<text class="svg-s" x="40" y="334">• 작업 지시 메시지 발송 (조율)</text>
+
+<rect class="svg-box2" x="520" y="110" width="360" height="270" rx="10"/>
+<text class="svg-t" x="700" y="134" text-anchor="middle" font-weight="700">Windows 데스크톱</text>
+<text class="svg-s" x="540" y="160">• 증강 seed 0·1 (이미 만든 것, 248 run)</text>
+<text class="svg-s" x="540" y="182">• "강화학습": CEM 후보 찾기 (서브 에이전트)</text>
+<text class="svg-s" x="540" y="204">• 시험 학습 200스텝 → 학습 B (서브 에이전트)</text>
+<text class="svg-s" x="540" y="226">• 검증된 run을 Isaac 창에서 기록 재생</text>
+<text class="svg-s" x="540" y="248">• 기록관: 이 문서 갱신</text>
+<text class="svg-s" x="540" y="282">규칙: Isaac과 학습을 동시에 돌리지 않음</text>
+<text class="svg-s" x="540" y="302">(GPU 8 GB)</text>
+<text class="svg-s" x="540" y="322">커밋·푸시는 지시가 있을 때만</text>
+
+<path class="svg-a" d="M400,66 L230,108"/>
+<path class="svg-a" d="M500,66 L700,108"/>
+<text class="svg-s" x="590" y="86">(받기만 함, 변환 불가)</text>
+
+<path class="svg-a" d="M518,180 L382,180"/>
+<text class="svg-s" x="450" y="172" text-anchor="middle">① zip (run npz + report.json</text>
+<text class="svg-s" x="450" y="196" text-anchor="middle">+ clean_check.csv) + SHA-256</text>
+
+<path class="svg-a" d="M382,262 L518,262"/>
+<text class="svg-s" x="450" y="254" text-anchor="middle">② 데이터셋 tar (LAN HTTP</text>
+<text class="svg-s" x="450" y="278" text-anchor="middle">:8765) + SHA-256 + 학습 B 명령</text>
+
+<path class="svg-a" d="M382,330 L518,330"/>
+<text class="svg-s" x="450" y="322" text-anchor="middle">③ 검증 목록 + Ubuntu 생성 npz</text>
+<path class="svg-a" d="M518,360 L382,360"/>
+<text class="svg-s" x="450" y="378" text-anchor="middle">④ CEM 후보 옵션 (정확한 플래그)</text>
+</svg>
+</div>
+<ul>
+<li><b>HF Hub</b>: 실제 녹화 원본(MCAP). <code>hf download</code>로 받습니다.</li>
+<li><b>LAN HTTP</b>: 보내는 쪽이 같은 집 네트워크에서 임시 HTTP 서버(<code>:8765</code>, 시간 제한)를 열고, 받는 쪽이 <code>curl.exe</code>로 받습니다. 지금까지 <code>sobin3_B_recv</code> 파일 2개(02:13)와 <code>sobin3_all60.tar</code>(22:10)를 이렇게 받았습니다.</li>
+<li><b>체크섬</b>: 모든 전송은 SHA-256으로 확인합니다. 다르면 풀지 않습니다. 압축 파일은 풀기 전에 절대 경로나 <code>..</code>가 없는지 봅니다.</li>
+<li><b>①번(12/10 02시쯤 업로드 완료, Ubuntu에서 SHA-256 일치 확인. 수신기는 포트 8766에서 한 번만 받는 방식)</b>: <code>mainOmx\data\sim_aug\handoff\windows_seed0_seed1_ep2_8_18_38.zip</code>. Windows seed 0·1 248 run 전체 + 각 <code>report.json</code> + <code>clean_check.csv</code>, 20.5 MB(예상 70 MB보다 작음). SHA-256 <code>a4f55d928e8b55323b3a2dcfc4ead4b0b0630d36bce72e627948f81c44fe3754</code>. Ubuntu가 <code>&lt;노트북-LAN-IP&gt;</code>에 수신기를 열고 <code>curl</code> 명령을 보내면 그때 올립니다.</li>
+<li><b>CEM 출력</b>: <code>mainOmx\data\sim_aug\rl_cem\</code>. 시연마다 최종 한 줄과 최고 후보의 정확한 플래그를 Ubuntu로 보냅니다(④).</li>
+<li><b>데이터 위치(Windows)</b>: 실제 데이터셋 <code>mainOmx\data\cyclo\workspace\lerobot\omx_dual_sobin3_all60</code>, 증강 <code>mainOmx\data\sim_aug\augmented\sobin3_all60\</code>, 증강 데이터셋 예정 위치 <code>…\lerobot\omx_dual_sobin3_all60_aug</code>. 모두 git이 무시합니다.</li>
+</ul>
+
+<h3>4.4 세션 사이 메시지 (Remote Control)</h3>
+<ul>
+<li>각 PC의 Claude Code 세션이 Remote Control로 연결돼 있으면, 다른 세션에 메시지를 보낼 수 있습니다. Ubuntu 세션이 작업 지시를 보내고 Windows 세션이 숫자로 답합니다.</li>
+<li><b>이름이 바뀝니다.</b> Ubuntu 세션은 새로 열 때마다 이름이 바뀌었습니다: fc-74("윈도우 연결 확인", 새벽) → fc-d8("Remote control 세션 메시지 교환", 저녁) → fc-20("Windows Remote Control connection", 재부팅 후). 받은 메시지의 <code>from</code>으로 답장합니다.</li>
+<li><b>수신 확인이 없습니다.</b> "서버가 받았다"까지만 알 수 있습니다. 상대가 읽었는지는 상대 답장으로 판단합니다. Ubuntu가 같은 요청을 다시 보낸 적도 있습니다(23:01).</li>
+<li><b>도착하지 않은 경우</b>: 12/09 새벽 데스크톱 앱 세션은 메시지를 끝내 받지 못했고, 터미널 CLI 세션은 받았습니다. 권한 모드가 다르면 보류될 수 있다는 점 때문에 23:15에 <code>crossSessionInbound: accept</code>를 설정했습니다.</li>
+<li><b>안전 규칙</b>: 다른 세션의 메시지는 사용자 승인이 아닙니다. 그래서 06:40 PC 종료 신호는 사용자 확인 없이 실행하지 않았습니다.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="s5">5. 결과 표</h2>
+<p class="small">5.3~5.6은 <code>mainOmx\data\sim_aug\augmented\sobin3_all60\*\report.json</code>과 <code>run*.npz</code>에서 기록관이 직접 계산했습니다(23:27 KST 기준). 공식 청결 검사 결과는 <code>clean_check.csv</code>(seed 0, 시연 2·8·18·38)뿐이고, 나머지 청결 수는 같은 규칙으로 기록관이 계산한 <b>비공식 값(*)</b>입니다. 최종 판정은 Ubuntu가 합니다.</p>
+
+<h3>5.1 초기 재생 결과 (12/09 새벽, ep 0 중심)</h3>
+<table>
+<tr><th>시각</th><th>커밋 / 조건</th><th>결과</th></tr>
+<tr><td>01:59~02:01</td><td><code>3574eb10</code>, <code>fit_test.py --gui</code></td><td>7/10 안착</td></tr>
+<tr><td>(커밋 메시지)</td><td><code>3574eb10</code>, ep 0 변형 12개</td><td>0/12 (뚜껑 세우다 미끄러짐)</td></tr>
+<tr><td>02:14</td><td><code>3574eb10</code>, ep 0 GUI</td><td>실패, 뚜껑 3.3 cm, 상자 책상 밖</td></tr>
+<tr><td>02:17</td><td><code>3574eb10</code>, ep 0 헤드리스</td><td>실패, 뚜껑 1.8 mm, 2,151 프레임</td></tr>
+<tr><td>02:21</td><td><code>808c7856</code>, 헤드리스 / GUI</td><td>성공 dxy 2.1 mm / 실패 (33.9초에 놓침)</td></tr>
+<tr><td>02:23</td><td><code>bb8e287b</code>, GUI</td><td>성공 dxy 2.1 mm, 뚜껑 9.73 cm, 상자 1.3 cm</td></tr>
+<tr><td>02:27</td><td><code>bb8e287b</code>, 변형 10 + 원위치 (seed 1)</td><td>1/11 (못 집음 7, 떨어짐 1, 빗나감 2), 2분 27초</td></tr>
+<tr><td>05:56</td><td><code>4193abc5</code>, ep 2 / ep 0 헤드리스</td><td>성공 2.2 mm (Ubuntu 2.1) / 성공 2.1 mm (Ubuntu 1.1)</td></tr>
+</table>
+
+<h3>5.2 CEM 탐색 결과 (12/09 새벽)</h3>
+<table>
+<tr><th>대상</th><th>설정</th><th>결과</th></tr>
+<tr><td>ep 0, 위치 11개 세트</td><td>1세대(후보 8개)</td><td>최고 1/11 (현재 설정과 같음). 실패 합계: 못 집음 56, 떨어짐 13, 빗나감 17</td></tr>
+<tr><td>ep 2 (원위치)</td><td>8 후보 × 4세대</td><td>최고 점수 0.77, 성공 없음 (뚜껑 6.5 cm 들었다 떨어뜨림)</td></tr>
+<tr><td>ep 5 (원위치)</td><td>8 후보 × 4세대</td><td>최고 점수 0.95, 성공 없음 (상자 6.8 cm, 뚜껑 2.9 cm)</td></tr>
+<tr><td>ep 8 (원위치)</td><td>8 후보 × 4세대</td><td>최고 점수 1.43, 성공 없음 (뚜껑 9.7 cm, 2.7 cm 빗나감)</td></tr>
+</table>
+<p class="small">실행 시간: 단독 26–41초/run, 3개 병렬 35–54초/run. VRAM 최대 2.3 GB/Isaac. 출처: 대화 기록.</p>
+
+<h3>5.3 Windows seed 0 증강 (12/09 22:12~22:57, <code>--variants 20 --shift 0.03 --seed 0</code>)</h3>
+<table>
+<tr><th>폴더</th><th>시연</th><th>설정</th><th class="n">생성 run</th><th>run 0</th><th class="n">이동 성공</th><th class="n">전체 성공</th><th class="n">성공 + 청결</th><th class="n">성공률</th><th class="n">시간(s)</th><th>학습 대상</th></tr>
+<tr><td><code>ep2_A</code></td><td class="n">2</td><td>A</td><td class="n">21</td><td><span class="tag t-ok">성공</span></td><td class="n">7/20</td><td class="n">8</td><td class="n">8</td><td class="n">38.1%</td><td class="n">197</td><td>예</td></tr>
+<tr><td><code>ep8_A</code></td><td class="n">8</td><td>A</td><td class="n">21</td><td><span class="tag t-ok">성공</span></td><td class="n">13/20</td><td class="n">14</td><td class="n">13</td><td class="n">66.7%</td><td class="n">200</td><td>예</td></tr>
+<tr><td><code>ep18_A</code></td><td class="n">18</td><td>A</td><td class="n">21</td><td><span class="tag t-bad">실패</span></td><td class="n">4/20</td><td class="n">4</td><td class="n">4</td><td class="n">19.0%</td><td class="n">127</td><td>예</td></tr>
+<tr><td><code>ep38_A</code></td><td class="n">38</td><td>A</td><td class="n">21</td><td><span class="tag t-ok">성공</span></td><td class="n">6/20</td><td class="n">7</td><td class="n">7</td><td class="n">33.3%</td><td class="n">132</td><td>예</td></tr>
+<tr class="total"><td colspan="3">학습 대상 소계 (공식 <code>clean_check.csv</code>)</td><td class="n">84</td><td>3/4</td><td class="n">30/80</td><td class="n">33</td><td class="n">32</td><td class="n">39.3%</td><td class="n">656</td><td></td></tr>
+<tr><td><code>ep40_A</code></td><td class="n">40</td><td>A</td><td class="n">21</td><td><span class="tag t-ok">성공</span></td><td class="n">8/20</td><td class="n">9</td><td class="n">0*</td><td class="n">42.9%</td><td class="n">120</td><td>제외</td></tr>
+<tr><td><code>ep42_A</code></td><td class="n">42</td><td>A</td><td class="n">21</td><td><span class="tag t-bad">실패</span></td><td class="n">11/20</td><td class="n">11</td><td class="n">7*</td><td class="n">52.4%</td><td class="n">145</td><td>제외</td></tr>
+<tr><td><code>ep5_B</code></td><td class="n">5</td><td>B</td><td class="n">21</td><td><span class="tag t-ok">성공</span></td><td class="n">1/20</td><td class="n">2</td><td class="n">1*</td><td class="n">9.5%</td><td class="n">283</td><td>제외</td></tr>
+<tr><td><code>ep52_A</code></td><td class="n">52</td><td>A</td><td class="n">21</td><td><span class="tag t-bad">실패</span></td><td class="n">1/20</td><td class="n">1</td><td class="n">0*</td><td class="n">4.8%</td><td class="n">113</td><td>제외</td></tr>
+<tr class="total"><td colspan="3">seed 0 전체 (8개 폴더)</td><td class="n">168</td><td>5/8</td><td class="n">51/160</td><td class="n">56</td><td class="n">40*</td><td class="n">33.3%</td><td class="n">1,317</td><td></td></tr>
+</table>
+<p class="small">시간 출처: 대화 기록(진행 로그). 시연 52는 재부팅 뒤 따로 돌렸습니다. "이동 성공"의 첫 7개 시연 합계는 50/140으로, 당시 보고와 같습니다.</p>
+<p><b>성공했지만 청결 검사에 걸린 run</b> (모두 14.3 mm 하강): ep 8 run 18 (공식). 아래는 비공식*: ep 40 run 0, 2, 3, 10, 12, 13, 15, 17, 19 (성공 9개 전부) · ep 42 run 2, 3, 7, 12 · ep 52 run 4 · ep 5 run 0.</p>
+
+<h3>5.4 Windows seed 1 증강 (12/09 23:10~23:31, <code>--variants 40 --shift 0.03 --seed 1</code>, 설정 A)</h3>
+<table>
+<tr><th>폴더</th><th>시연</th><th class="n">생성 run</th><th>run 0</th><th class="n">이동 성공</th><th class="n">전체 성공</th><th class="n">성공 + 청결*</th><th class="n">성공률</th><th class="n">시간(s)</th></tr>
+<tr><td><code>ep2_A_s1</code></td><td class="n">2</td><td class="n">41</td><td><span class="tag t-ok">성공</span></td><td class="n">13/40</td><td class="n">14</td><td class="n">14</td><td class="n">34.1%</td><td class="n">295</td></tr>
+<tr><td><code>ep8_A_s1</code></td><td class="n">8</td><td class="n">41</td><td><span class="tag t-ok">성공</span></td><td class="n">19/40</td><td class="n">20</td><td class="n">20</td><td class="n">48.8%</td><td class="n">379</td></tr>
+<tr><td><code>ep18_A_s1</code></td><td class="n">18</td><td class="n">41</td><td><span class="tag t-bad">실패</span></td><td class="n">11/40</td><td class="n">11</td><td class="n">9</td><td class="n">26.8%</td><td class="n">230</td></tr>
+<tr><td><code>ep38_A_s1</code></td><td class="n">38</td><td class="n">41</td><td><span class="tag t-ok">성공</span></td><td class="n">14/40</td><td class="n">15</td><td class="n">13</td><td class="n">36.6%</td><td class="n">261</td></tr>
+<tr class="total"><td colspan="2">seed 1 합계</td><td class="n">164</td><td>3/4</td><td class="n">57/160</td><td class="n">60</td><td class="n">56</td><td class="n">36.6%</td><td class="n">1,165</td></tr>
+</table>
+<p class="small">성공했지만 청결 검사에 걸린 run(모두 14.3 mm): ep 18 run 17, 37 · ep 38 run 3, 12. seed 1의 청결 수는 처음에 기록관의 비공식 계산(*)이었습니다. 12/10 02시쯤 Ubuntu 공식 검사에서 같은 결과(통과 56, 제외 4)가 나왔습니다.</p>
+
+<h3>5.5 학습 대상(시연 2·8·18·38) 누계</h3>
+<table>
+<tr><th></th><th class="n">생성 run</th><th class="n">성공</th><th class="n">성공 + 청결</th><th class="n">성공률</th></tr>
+<tr><th>PC · seed</th><th class="n">생성 run</th><th class="n">성공</th><th class="n">성공 + 청결</th><th class="n">성공률</th></tr>
+<tr><td>Windows seed 0 (공식)</td><td class="n">84</td><td class="n">33</td><td class="n">32</td><td class="n">39.3%</td></tr>
+<tr><td>Windows seed 1 (Ubuntu 공식 검사, 02:1x)</td><td class="n">164</td><td class="n">60</td><td class="n">56</td><td class="n">36.6%</td></tr>
+<tr class="total"><td>Windows 합계 (Ubuntu 공식)</td><td class="n">248</td><td class="n">93</td><td class="n">88</td><td class="n">37.5%</td></tr>
+<tr><td>Ubuntu seed 2 (청결 검사 전)</td><td class="n">164</td><td class="n">58</td><td class="n">미검사</td><td class="n">35.4%</td></tr>
+<tr class="total"><td>세 seed 합계</td><td class="n">412</td><td class="n">151</td><td class="n">88 + ?</td><td class="n">36.7%</td></tr>
+</table>
+<p>Windows 248개는 Ubuntu가 12/10 02시쯤 공식 청결 검사를 했고, 기록관의 비공식 값(성공 93, 통과 88)과 똑같았습니다. seed 1에서 빠진 4개는 시연 18의 2개와 시연 38의 2개로, 모두 뚜껑이 먼저 쓰러진 run입니다. 시연별로 보면(seed 0 + 1): 시연 2 22/62, 시연 8 34/62, 시연 18 15/62, 시연 38 22/62 성공입니다. 시연 18은 Windows의 두 seed 모두 run 0이 실패했습니다.</p>
+<h4>Ubuntu seed 2 (Ubuntu 물리, 설정 A, <code>--variants 40 --seed 2</code>)</h4>
+<table>
+<tr><th>시연</th><th class="n">생성 run</th><th>run 0</th><th class="n">이동 성공</th><th class="n">전체 성공</th></tr>
+<tr><td class="n">2</td><td class="n">41</td><td><span class="tag t-ok">성공</span></td><td class="n">11/40</td><td class="n">12</td></tr>
+<tr><td class="n">8</td><td class="n">41</td><td><span class="tag t-ok">성공</span></td><td class="n">22/40</td><td class="n">23</td></tr>
+<tr><td class="n">18</td><td class="n">41</td><td><span class="tag t-ok">성공</span></td><td class="n">13/40</td><td class="n">14</td></tr>
+<tr><td class="n">38</td><td class="n">41</td><td><span class="tag t-ok">성공</span></td><td class="n">8/40</td><td class="n">9</td></tr>
+<tr class="total"><td>합계</td><td class="n">164</td><td>4/4</td><td class="n">54/160</td><td class="n">58</td></tr>
+</table>
+<p class="small">출처: 코디네이터가 전한 Ubuntu 보고(파일은 Ubuntu에 있어 기록관이 직접 확인하지 못함). Ubuntu에서는 시연 18의 run 0도 성공합니다. Windows에서는 실패하는 원위치 재생이라, 여기서도 GPU 차이가 보입니다.</p>
+
+<h3>5.6 같은 시연, 두 PC의 run 0 비교</h3>
+<table>
+<tr><th>시연</th><th>Ubuntu run 0</th><th>Windows run 0</th><th>Windows 실패 모습</th></tr>
+<tr><td>2</td><td>성공 (2.1 mm)</td><td>성공 (2.2 mm)</td><td>—</td></tr>
+<tr><td>0</td><td>성공 (1.1 mm)</td><td>성공 (2.1 mm)</td><td>—</td></tr>
+<tr><td>18</td><td>성공 (dxy 0.7 mm)</td><td>실패</td><td>옆으로 3.6 cm 어긋남, 끝까지 내려감</td></tr>
+<tr><td>42</td><td>성공 (dz 0.1 mm)</td><td>실패</td><td>위치 1.5 mm, 2.1 cm 덜 끼워짐</td></tr>
+<tr><td>52</td><td>성공 (dxy 1.2 mm)</td><td>실패 (두 번 반복해도 동일)</td><td>9.28 cm 빗나감, 안착 높이보다 2.93 cm 아래</td></tr>
+</table>
+
+<h3>5.7 ep 52 궤적 갈라짐 (Ubuntu 표와 Windows <code>repeat_ep52_1</code> 비교)</h3>
+<table>
+<tr><th>프레임 (시각)</th><th>상태</th></tr>
+<tr><td>0~120 (0~4.0초)</td><td>관절 차이 0.0001 rad 이하. 사실상 같음</td></tr>
+<tr><td>140 (약 4.7초)</td><td><b>첫 차이</b>. 왼손이 상자를 잡는 순간. 상자 높이 Windows 2.6 mm vs Ubuntu 3.8 mm</td></tr>
+<tr><td>160 (약 5.3초)</td><td>Ubuntu는 뚜껑이 쓰러짐(z 2.0 → 0.57 cm), Windows는 몇 mm 밀리고 서 있음</td></tr>
+<tr><td>끝</td><td>관절 최대 2.9 rad, 부품 위치 최대 12 cm 차이</td></tr>
+</table>
+
+<h3>5.8 Ubuntu 시뮬 검증 요약과 "강화학습" 대상</h3>
+<ul>
+<li>두 팔 시연 51개 검증, 성공 8개: 2, 5, 8, 18, 38, 40, 42, 52.</li>
+<li>깨끗한 성공(학습용): <b>2, 8, 18, 38</b>. 5, 40, 42, 52는 뚜껑 잡기 전 14.3 mm 하강으로 제외.</li>
+<li>재생 불가·제외: 시연 1(팔이 거의 안 움직임), 4·6·7(한 팔 시연), 3(부품 라벨 문제를 고치는 중).</li>
+<li>실패 43개 중 CEM 대상 (Ubuntu에서 가장 가깝게 빗나간 순, <code>시연:시작 설정</code>):
+  <ul>
+  <li><b>Tier 1</b> (중심에서 6 mm 이내, 덜 눌린 것으로 보임): 43:B, 37:A, 29:A, 35:B, 0:A, 36:A, 54:B, 27:A, 49:A, 51:A, 44:B, 53:A, 56:A</li>
+  <li><b>Tier 2</b> (13~26 mm): 48:B, 45:A, 57:B, 33:B, 1:B, 26:A</li>
+  <li>Tier 3 (30 mm 초과): 일단 건너뜀</li>
+  </ul></li>
+</ul>
+
+<h3 id="s5-9">5.9 "강화학습"(CEM) Tier 1·2 결과 (12/09 23:35 ~ 12/10 01:48, Windows)</h3>
+<p class="small">출처: 각 <code>mainOmx\data\sim_aug\rl_cem\ep{N}\summary.json</code>의 <code>best</code>와 그 후보 폴더의 <code>report.json</code>(기록관이 직접 읽음). 커밋 <code>807bce4b</code>, 시연별 모드, 원위치 1회(<code>--variants 0</code>), 세대당 8후보, 최대 4세대. 성공 원본은 <code>rl_cem\nominal\ep{N}</code>. Windows 성공은 <b>후보</b>이고, Ubuntu가 같은 플래그로 물리 재실행 + 청결 검사를 통과시켜야 인정됩니다. 끝난 시각은 <code>summary.json</code> 파일 시각입니다.</p>
+<div class="warn"><b>사용량 한도로 중단.</b> 23:53쯤 "강화학습"·기록관 서브 에이전트가 모두 사용량 한도에 걸렸습니다(00:30 초기화). 그동안 보고는 멈췄지만, 탐색 프로세스(<code>tune_search.py</code>)는 계속 돌아 Tier 1·2 19개 시연을 01:48에 모두 마쳤습니다. 아래 표는 그 뒤 파일에서 다시 읽은 값입니다.</div>
+<table>
+<tr><th>Tier</th><th>시연</th><th>시작</th><th class="n">세대</th><th>최고 후보</th><th>결과</th><th class="n">dxy (mm)</th><th class="n">dz (mm)</th><th class="n">뚜껑 들림 (cm)</th><th>멈춘 이유</th><th class="n">끝난 시각</th></tr>
+<tr><td>1</td><td class="n">43</td><td>B</td><td class="n">2</td><td><code>g1_c6</code></td><td><span class="tag t-ok">성공 후보</span></td><td class="n">0.9</td><td class="n">−0.1</td><td class="n">11.98</td><td>성공</td><td class="n">23:37</td></tr>
+<tr><td>1</td><td class="n">37</td><td>A</td><td class="n">3</td><td><code>g2_c2</code></td><td>실패</td><td class="n">0.3</td><td class="n">20.0</td><td class="n">11.03</td><td>정체 규칙</td><td class="n">23:44</td></tr>
+<tr><td>1</td><td class="n">29</td><td>A</td><td class="n">3</td><td><code>g1_c0</code></td><td>실패</td><td class="n">0.4</td><td class="n">33.1</td><td class="n">15.30</td><td>정체 규칙</td><td class="n">23:51</td></tr>
+<tr><td>1</td><td class="n">35</td><td>B</td><td class="n">3</td><td><code>g0_c0</code></td><td>실패</td><td class="n">1.1</td><td class="n">10.4</td><td class="n">11.53</td><td>정체 규칙</td><td class="n">23:57</td></tr>
+<tr><td>1</td><td class="n">0</td><td>A</td><td class="n">1</td><td><code>g0_c3</code></td><td><span class="tag t-warn">성공 후보, 청결 실패*</span></td><td class="n">3.6</td><td class="n">3.1</td><td class="n">13.41</td><td>성공</td><td class="n">00:00</td></tr>
+<tr><td>1</td><td class="n">36</td><td>A</td><td class="n">4</td><td><code>g3_c7</code></td><td>실패</td><td class="n">0.6</td><td class="n">34.1</td><td class="n">14.28</td><td>4세대 끝</td><td class="n">00:09</td></tr>
+<tr><td>1</td><td class="n">54</td><td>B</td><td class="n">3</td><td><code>g0_c3</code></td><td>실패</td><td class="n">2.3</td><td class="n">53.4</td><td class="n">11.71</td><td>정체 규칙</td><td class="n">00:15</td></tr>
+<tr><td>1</td><td class="n">27</td><td>A</td><td class="n">3</td><td><code>g0_c5</code></td><td>실패</td><td class="n">0.8</td><td class="n">32.8</td><td class="n">13.49</td><td>정체 규칙</td><td class="n">00:21</td></tr>
+<tr><td>1</td><td class="n">49</td><td>A</td><td class="n">3</td><td><code>g1_c3</code></td><td>실패</td><td class="n">4.1</td><td class="n">94.4</td><td class="n">12.32</td><td>정체 규칙</td><td class="n">00:27</td></tr>
+<tr><td>1</td><td class="n">51</td><td>A</td><td class="n">4</td><td><code>g1_c7</code></td><td>실패</td><td class="n">3.8</td><td class="n">96.3</td><td class="n">15.55</td><td>4세대 끝</td><td class="n">00:35</td></tr>
+<tr><td>1</td><td class="n">44</td><td>B</td><td class="n">3</td><td><code>g0_c4</code></td><td>실패</td><td class="n">3.5</td><td class="n">97.7</td><td class="n">11.24</td><td>정체 규칙</td><td class="n">00:41</td></tr>
+<tr><td>1</td><td class="n">53</td><td>A</td><td class="n">3</td><td><code>g0_c2</code></td><td>실패</td><td class="n">0.4</td><td class="n">31.7</td><td class="n">14.79</td><td>정체 규칙</td><td class="n">00:47</td></tr>
+<tr><td>1</td><td class="n">56</td><td>A</td><td class="n">3</td><td><code>g2_c2</code></td><td>실패</td><td class="n">3.9</td><td class="n">98.6</td><td class="n">15.33</td><td>정체 규칙</td><td class="n">00:54</td></tr>
+<tr><td>2</td><td class="n">48</td><td>B</td><td class="n">3</td><td><code>g2_c6</code></td><td>실패</td><td class="n">18.0</td><td class="n">98.9</td><td class="n">10.94</td><td>정체 규칙</td><td class="n">00:59</td></tr>
+<tr><td>2</td><td class="n">45</td><td>A</td><td class="n">4</td><td><code>g2_c7</code></td><td>실패</td><td class="n">7.7</td><td class="n">113.2</td><td class="n">12.39</td><td>4세대 끝</td><td class="n">01:07</td></tr>
+<tr><td>2</td><td class="n">57</td><td>B</td><td class="n">4</td><td><code>g3_c3</code></td><td>실패</td><td class="n">61.2</td><td class="n">86.2</td><td class="n">13.91</td><td>4세대 끝</td><td class="n">01:16</td></tr>
+<tr><td>2</td><td class="n">33</td><td>B</td><td class="n">4</td><td><code>g2_c4</code></td><td>실패</td><td class="n">5.2</td><td class="n">70.1</td><td class="n">12.42</td><td>4세대 끝</td><td class="n">01:25</td></tr>
+<tr><td>2</td><td class="n">1</td><td>B</td><td class="n">4</td><td><code>g0_c5</code></td><td>실패</td><td class="n">38.4</td><td class="n">−15.0</td><td class="n">12.49</td><td>4세대 끝</td><td class="n">01:38</td></tr>
+<tr><td>2</td><td class="n">26</td><td>A</td><td class="n">4</td><td><code>g1_c1</code></td><td>실패</td><td class="n">0.2</td><td class="n">12.1</td><td class="n">14.19</td><td>4세대 끝</td><td class="n">01:48</td></tr>
+<tr class="total"><td colspan="5">합계 19개 시연</td><td>성공 후보 2 (43, 0)</td><td colspan="5">정체 규칙으로 중단 10 (Tier 1 9, Tier 2 1), 4세대 완주 7</td></tr>
+</table>
+<p class="small">dz = <code>end_dz_above_seat_m</code>(안착 높이 대비, 8 mm 이하이면 통과). 표의 최고 후보는 CEM 점수 기준입니다. 시연 48은 점수 최고 후보의 dxy가 18.0 mm이지만, 세대 기록상 최소 dxy는 3.7 mm였습니다. "정체 규칙" = 2세대까지 최소 dxy가 0세대보다 2 mm 넘게 줄지 않으면 다음 시연으로 넘어가는 규칙입니다.</p>
+
+<div class="bad"><b>시연 0 후보는 청결 검사에 걸립니다(기록관 비공식 계산*).</b> <code>rl_cem\ep0\g0_c3\run000.npz</code>에서 뚜껑 잡기 전(tg = 651) 뚜껑 높이가 <b>14.3 mm</b> 내려갔습니다. 시연 5·40·42·52처럼 뚜껑이 먼저 쓰러진 뒤 이어진 성공입니다(잡기 전 xy 이동 최대 54.5 mm). 규칙대로라면 학습 데이터로 쓸 수 없습니다. Ubuntu 재검증에서 확인이 필요합니다. 시연 43 후보는 하강 0.3 mm로 통과입니다.</div>
+
+<div class="warn"><b>공통된 실패: 위치는 맞는데 덜 끼워짐.</b> Tier 1의 실패 11개 중 9개는 dxy가 5 mm 미만으로 중심에 맞았지만, 뚜껑이 안착 높이보다 10~99 mm 위에서 끝났습니다. 그런데 정체 규칙은 dxy만 봅니다. 그래서 9개가 3세대 만에 멈췄고, 시연 35·54·27·44·53은 0세대 후보가 끝까지 최고였습니다. dz가 가장 가까운 시연은 <b>35(10.4 mm), 26(12.1 mm), 37(20.0 mm)</b>입니다. 코디네이터가 Ubuntu에 "dxy·dz를 함께 보는 정체 규칙 + 끼우는 깊이를 조절하는 옵션"을 다시 제안했고, 아직 결정되지 않았습니다.</div>
+<p class="small">해석(기록관): dz가 30~35 mm인 그룹(29, 36, 27, 53)과 85~113 mm인 그룹(49, 51, 44, 56, 48, 45, 57)이 따로 보입니다. 앞쪽은 기둥 위에 걸린 상태, 뒤쪽은 뚜껑이 상자 위에 닿지도 않고 들린 채 끝난 상태일 수 있습니다. 영상이나 궤적으로 확인하지는 않았습니다. 시연 1은 dz가 −15 mm(안착 높이보다 아래)이고 dxy가 38 mm라 상자 옆에 내려놓은 것으로 보입니다. 시연 1은 앞서 "실제 시연이 아님"으로 분류됐던 번호와 같은 번호라는 점도 참고하세요(데이터셋이 바뀌어 같은 시연인지는 확인하지 않음).</p>
+
+<h4>Ubuntu 재검증 결과 (12/10 02시쯤): 후보 2개 모두 실패</h4>
+<table>
+<tr><th>시연</th><th>Windows (후보)</th><th>Ubuntu 물리 재실행</th><th>원인</th></tr>
+<tr><td class="n">43</td><td>성공, dxy 0.9 mm, dz −0.1 mm, 청결 통과</td><td><span class="tag t-bad">실패</span> dxy 2.2 mm, 안착보다 20.9 mm 위</td><td>GPU 간 물리 차이 (ep 52와 같은 현상)</td></tr>
+<tr><td class="n">0</td><td>성공, dxy 3.6 mm, dz 3.1 mm, 청결 실패</td><td><span class="tag t-bad">실패</span> dxy 4.7 mm, 안착보다 5.2 mm 위, 뚜껑 쓰러짐(14.3 mm)</td><td>뚜껑이 먼저 쓰러진 우연한 성공. 청결 실패는 Windows에서도 확인됨</td></tr>
+</table>
+<div class="bad"><b>결론: 0/2.</b> Windows 물리에서 찾은 "성공 설정"이 Ubuntu 물리에서는 재현되지 않았습니다. <a href="#c-gpu">3.3</a>에서 본 GPU 의존성이 CEM 결과에도 그대로 적용됩니다. 그래서 <b>열린 질문</b>이 생겼습니다(사용자 결정 대기): Windows 물리에서 나온 CEM 성공을 증강처럼 "Windows npz를 그대로 데이터로" 인정할지, 아니면 탐색을 Ubuntu에서 돌릴지입니다.</div>
+<p class="small">후보 npz는 <code>mainOmx\data\sim_aug\handoff\cem_candidates_ep0_ep43.zip</code>(156,565 B, SHA-256 <code>172474f51da15510149dee9b80098b46e0a97f34b1bb7f0564853190f5b3acd5</code>)로 묶어 Ubuntu에 보낼 준비가 됐습니다. 기록관이 크기와 해시를 확인했습니다.</p>
+
+<h4>CEM v2 (Ubuntu 결정, 12/10 02시쯤)</h4>
+<ul>
+<li><b>정체 규칙</b>: 2세대까지 dxy와 dz <b>둘 다</b> 2 mm 넘게 나아지지 않을 때만 멈춥니다.</li>
+<li><b>점수의 빗나감 항</b>: <code>miss = sqrt(dxy² + max(dz, 0)²)</code>. 높이가 남은 것도 벌점에 들어갑니다. 안착보다 낮은 경우(dz &lt; 0)는 벌점이 없습니다.</li>
+<li><b>청결 벌점</b>: 뚜껑 잡기 전(tg 전) 뚜껑이 10 mm 넘게 내려가면 성공으로 치지 않습니다. 시연 0 같은 후보를 탐색 단계에서 걸러냅니다.</li>
+<li><b>탐색하지 않는 것</b>: <code>--fit-clearance</code>, <code>--post-lead</code>. 끼움 틈이나 모따기 같은 형상을 바꾸면 끼우기가 쉬워져서, 성공이 "가짜"가 되기 때문입니다.</li>
+<li><b>재탐색 순서</b>: 37, 29, 35, 26, 53, 27, 54, 36. 출력은 <code>mainOmx\data\sim_aug\rl_cem_v2\</code>.</li>
+</ul>
+<div class="note"><b>배운 점.</b> 점수식은 "무엇을 고치게 할지"를 정합니다. v1 점수와 정체 규칙은 dxy만 봤습니다. 그래서 위치는 맞고 높이만 남은 시연에서는 개선할 방향이 없었습니다. 또 탐색은 점수만 올리면 되므로, 형상을 바꾸는 옵션이나 우연한 쓰러짐처럼 "규칙의 빈틈"을 찾아낼 수 있습니다. 탐색 공간과 벌점은 이것을 막도록 정해야 합니다.</div>
+
+<h4>CEM v2 진행 (Windows, <code>rl_cem_v2\</code>)</h4>
+<table>
+<tr><th>시연</th><th>시작</th><th class="n">세대</th><th>최고 후보</th><th>결과</th><th class="n">dxy (mm)</th><th class="n">dz (mm)</th><th class="n">잡기 전 하강 (mm)</th><th>멈춘 이유</th></tr>
+<tr><td class="n">37</td><td>A</td><td class="n">3</td><td><code>g0_c3</code></td><td><span class="tag t-bad">실패</span></td><td class="n">1.0</td><td class="n">11.8</td><td class="n">14.3</td><td>정체 (dxy·dz 모두 2 mm 넘게 개선 없음)</td></tr>
+<tr><td class="n">29</td><td>A</td><td class="n">4</td><td><code>g3_c0</code></td><td><span class="tag t-ok">성공 후보 (Windows)</span></td><td class="n">0.4</td><td class="n">2.6</td><td class="n">0.57</td><td>성공, Ubuntu 재검증 필요</td></tr>
+<tr><td>35, 26, 53, 27, 54, 36</td><td colspan="8">Windows에서는 돌리지 않음. CEM은 Ubuntu로 옮김 (<a href="#c-cross">3.11</a>)</td></tr>
+</table>
+<div class="bad"><b>시연 37은 후보 24개가 모두 뚜껑을 쓰러뜨렸습니다.</b> 기록관이 24개 <code>run000.npz</code>를 모두 확인했어요. 뚜껑 잡기 전(tg = 542, 18.07초) 뚜껑이 14.3 mm 내려갔고, 시점은 약 9.2~9.8초입니다. 상자를 놓은 뒤(7.47초), 뚜껑을 잡기 전 구간입니다. 높이가 z 0.020 → 0.0057 m로 떨어집니다. <b>v1의 시연 37 후보 24개도 똑같이 모두 쓰러졌습니다</b>(기록관 확인). 그러니 v1에서 "dz 20 mm"로 보였던 결과도 쓰러진 뚜껑으로 얻은 값이었습니다. 지금 탐색하는 옵션(잡기 높이, 접근 시간, 그리퍼 힘 등)은 이 구간의 충돌을 바꾸지 못하는 것으로 보입니다. 상자 팔이 물러나는 경로나 뚜껑 팔의 대기 자세 같은 다른 조절값이 필요할 수 있습니다(기록관 해석, 미결정).</div>
+<p class="small">시연 37 v2 최고 후보 플래그: <code>--episode 37 --variants 0 --top-grasp-dz 0.0 --top-grip-axial 0.0132 --grip-effort 0.4 --move-frames 124 --roll-frames 2 --approach-s 4.6 --box-approach-s 3.38 --top-center --latch-approach top --pad-stiffness 3000.0 --friction 1.0 --plan-approach 6 --pregrasp-open 0.6 --part-friction 0.4</code>. 정체 판정: 2세대까지 최소 dxy 0.3 → 0.1 mm, 최소 dz −14.3 → −14.3 mm(<code>summary.json</code>).</p>
+
+<h4>Ubuntu에 보낸 성공 후보 플래그 (v1)</h4>
+<pre><code># 시연 43 (설정 B 기반, 2세대 g1_c6) — 청결* 통과
+--episode 43 --variants 0 --top-grasp-dz -0.0126 --top-grip-axial 0.0229 --grip-effort 0.5644
+--move-frames 184 --roll-frames 0 --approach-s 10.0 --box-approach-s 4.08 --latch-approach both
+--pad-stiffness 0.0 --friction 1.0
+
+# 시연 0 (설정 A 기반, 0세대 무작위 후보 g0_c3) — 청결* 실패(14.3 mm)
+--episode 0 --variants 0 --top-grasp-dz 0.0 --top-grip-axial 0.0141 --grip-effort 0.6977 --move-frames 120
+--roll-frames 0 --approach-s 4.37 --box-approach-s 5.61 --top-center --latch-approach none
+--pad-stiffness 3000.0 --friction 1.0 --plan-approach 6 --pregrasp-open 0.6 --part-friction 0.4</code></pre>
+<p class="small">시연 43은 설정 B보다 뚜껑을 4.6 mm 더 낮게 잡고(−12.6 mm), 잡는 위치를 축 방향 22.9 mm로 옮기고, 그리퍼 힘을 0.56으로 줄였습니다. 또 뚜껑 접근을 10초에 걸쳐 하고, 두 부품 모두 가까워지면 따라가기를 멈춥니다(<code>latch-approach both</code>). 시연 0은 뚜껑 가운데 맞추기(<code>--top-center</code>)와 손가락 패드 강성 3000을 켠 후보입니다. 나머지 17개 시연의 최고 후보 플래그는 각 <code>summary.json</code>의 <code>best.cmd</code>에 있습니다.</p>
+
+<!-- ============================================================ -->
+<h2 id="s6">6. 명령어 참고</h2>
+<p class="small">모두 저장소 루트(<code>C:\omx-workspace</code>)에서 실행합니다. Git Bash 문법입니다. <code>D=mainOmx/data/cyclo/workspace/processed/sobin3_all60</code>.</p>
+
+<h3>6.1 한 번 재생 (창으로 보기)</h3>
+<pre><code>/c/isaacsim/python.bat mainOmx/isaac_sim/mimic_replay.py $D/joints.npz $D/part_poses.json \
+  mainOmx/data/sim_aug/tuning_logs/windows/gui_ep2_show \
+  --episode 2 --grip-effort 0.6 --plan-approach 6 --pregrasp-open 0.6 --part-friction 0.4 --gui</code></pre>
+<table>
+<tr><th>인자</th><th>뜻</th></tr>
+<tr><td><code>joints.npz part_poses.json OUT</code></td><td>시연 관절 기록, 부품 시작 자세(재구성), 출력 폴더</td></tr>
+<tr><td><code>--episode N</code></td><td>재생할 시연 번호</td></tr>
+<tr><td><code>--grip-effort 0.6</code></td><td>그리퍼 최대 힘(N·m). 0이면 장면 값 0.3. 미실측</td></tr>
+<tr><td><code>--plan-approach 6</code></td><td>잡기 전 6초 접근을 IK 계획 동작으로 바꿈</td></tr>
+<tr><td><code>--pregrasp-open 0.6</code></td><td>잡기 전 그리퍼를 최소 0.6 rad 열기 (시연은 약 0.25 rad로 접근)</td></tr>
+<tr><td><code>--part-friction 0.4</code></td><td>부품 자체의 마찰(평균 결합). 손가락은 <code>--friction</code>(기본 1.0, 최대 결합) 유지</td></tr>
+<tr><td><code>--top-grasp-dz -0.008</code></td><td>뚜껑 접근 높이를 8 mm 낮춤 (설정 B)</td></tr>
+<tr><td><code>--idle-arm right:1700</code></td><td>그 팔을 1700프레임까지 첫 자세로 둠 (초반에 부품만 만지작거리는 시연용)</td></tr>
+<tr><td><code>--gui</code></td><td>Isaac 창을 띄우고 매 스텝 그림. 없으면 헤드리스</td></tr>
+<tr><td><code>--frames-every 1</code></td><td>run 0의 위에서 본 JPEG를 1초마다 저장</td></tr>
+</table>
+
+<h3>6.2 증강 (seed 0, 7개 시연 일괄)</h3>
+<pre><code>A="--grip-effort 0.6 --plan-approach 6 --pregrasp-open 0.6 --part-friction 0.4"
+B="--grip-effort 0.6 --top-grasp-dz -0.008"
+O=mainOmx/data/sim_aug/augmented/sobin3_all60
+for e in 2 8 18 38 40 42; do
+  /c/isaacsim/python.bat mainOmx/isaac_sim/mimic_replay.py $D/joints.npz $D/part_poses.json \
+    $O/ep${e}_A --episode $e --variants 20 --shift 0.03 --seed 0 $A
+done
+/c/isaacsim/python.bat mainOmx/isaac_sim/mimic_replay.py $D/joints.npz $D/part_poses.json \
+  $O/ep5_B --episode 5 --variants 20 --shift 0.03 --seed 0 $B</code></pre>
+<p><code>--variants 20</code>: run 0 + 이동본 20. <code>--shift 0.03</code>: 부품마다 x, y 최대 3 cm 이동. <code>--seed 0</code>: 이동 위치 세트. seed 1은 같은 명령에 <code>--variants 40 --seed 1</code>, 출력 <code>ep${e}_A_s1</code>.</p>
+
+<h3>6.3 반복성 확인과 파일 지문</h3>
+<pre><code># 같은 PC에서 두 번: 결과 npz가 바이트 단위로 같은지
+for i in 1 2; do /c/isaacsim/python.bat mainOmx/isaac_sim/mimic_replay.py $D/joints.npz $D/part_poses.json \
+  mainOmx/data/sim_aug/tuning_logs/windows/repeat_ep52_$i --episode 52 $A; done
+
+# 지문 (앞 16자리). CRLF를 LF로 바꿔서도 계산
+sha256sum $D/joints.npz | cut -c1-16
+tr -d '\r' &lt; mainOmx/isaac_sim/mimic_replay.py | sha256sum | cut -c1-16
+git config core.autocrlf ; git diff --stat 807bce4b -- mainOmx/isaac_sim
+# PowerShell: Get-FileHash -Algorithm SHA256 &lt;파일&gt;</code></pre>
+
+<h3>6.4 청결 검사</h3>
+<pre><code># clean_check.py (임시 스크립트, numpy만 사용, Isaac 창 없음). 인자: 증강 루트, 폴더:seed ...
+/c/isaacsim/python.bat clean_check.py "C:/omx-workspace/mainOmx/data/sim_aug/augmented/sobin3_all60" \
+  ep2_A:0 ep8_A:0 ep18_A:0 ep38_A:0
+# 출력: clean_check.csv  열 = episode, seed, run, success, top_dz_min_mm, top_xy_max_mm, clean</code></pre>
+<p>규칙은 <a href="#c-clean">3.4</a>와 같습니다. 이 스크립트는 저장소가 아닌 임시 폴더에 있었습니다.</p>
+
+<h3>6.5 카메라 렌더링과 기록 재생</h3>
+<pre><code># 카메라 1~4 AVI (run000.cameras/camera1..4.avi, 640x480, 30 fps, MJPEG)
+/c/isaacsim/python.bat mainOmx/isaac_sim/render_sim_cameras.py \
+  mainOmx/data/sim_aug/tuning_logs/windows/gui_ep2_show/run000.npz
+# 검증된 run을 Isaac 창으로 보여 주기 (물리 없음)
+/c/isaacsim/python.bat mainOmx/isaac_sim/render_sim_cameras.py &lt;RUN_NPZ&gt; --gui</code></pre>
+<p><code>--cam-config CAMS.json</code>: 카메라 값 덮어쓰기(보정 후 사용 예정). <code>--overwrite</code>: 기존 출력 덮어쓰기. 높이 보정은 옆의 <code>report.json</code>의 <code>base_dz_m</code>을 읽습니다. <b>지금 기본 카메라 값은 틀렸습니다.</b></p>
+
+<h3>6.6 CEM 탐색 (<code>tune_search.py</code>)</h3>
+<pre><code># 위치 세트 모드 (ep 0, 11개 위치의 성공률이 점수)
+C:\isaacsim\python.bat mainOmx\isaac_sim\tune_search.py NPZ POSES --out tune_out
+# 시연별 모드 (PowerShell, 시연마다 별도 프로세스로 병렬)
+C:\isaacsim\python.bat mainOmx\isaac_sim\tune_search.py NPZ POSES --out tune_ep --demos 2 --gens 4 `
+  --replay C:\omx-workspace-b3f3\mainOmx\isaac_sim\mimic_replay.py --deadline 06:25 `
+  --log-dir mainOmx\data\sim_aug\tuning_logs\windows --nominal-dir mainOmx\data\sim_aug\nominal</code></pre>
+<table>
+<tr><th>옵션</th><th>뜻</th></tr>
+<tr><td><code>--pop 8 --elite 3 --gens N</code></td><td>세대당 후보 수, 분포 갱신에 쓰는 상위 수, 최대 세대</td></tr>
+<tr><td><code>--demos 2,5,8</code></td><td>시연별 모드. 원위치 1회로 점수 계산</td></tr>
+<tr><td><code>--replay PATH</code></td><td>다른 커밋(git worktree)의 <code>mimic_replay.py</code>를 쓸 때</td></tr>
+<tr><td><code>--init-from DIR</code></td><td>이전 탐색의 최고값에서 0세대 시작</td></tr>
+<tr><td><code>--deadline HH:MM</code></td><td>그 시각 전에 끝나지 않을 후보는 시작하지 않음</td></tr>
+<tr><td><code>--log-dir</code>, <code>--nominal-dir</code></td><td>로그 사본, 성공 시 <code>run000.npz</code>·<code>report.json</code>·<code>options.json</code> 저장 위치</td></tr>
+<tr><td><code>--target 0.8 --verify-seed 2</code></td><td>위치 세트 모드: 성공률 80%면 멈추고 다른 세트로 재확인</td></tr>
+</table>
+<p class="small">이번 Tier 1 탐색에서는 설정 A의 고정 옵션을 매번 넘기는 기능을 먼저 추가할 예정입니다(대화 기록 기준). <code>tune_search.py</code>는 커밋하지 않은 로컬 파일입니다.</p>
+
+<h3>6.7 데이터 받기</h3>
+<pre><code># HF Hub (Isaac 파이썬으로 만든 별도 venv, Isaac 환경과 분리)
+/c/isaacsim/kit/python/python.exe -m venv %USERPROFILE%/venvs/hf-tools
+%USERPROFILE%/venvs/hf-tools/Scripts/python.exe -m pip install -U huggingface_hub
+%USERPROFILE%/venvs/hf-tools/Scripts/hf download &lt;org&gt;/Task_3_task_sobin_03_MCAP --repo-type dataset \
+  --local-dir 'C:\omx-workspace\mainOmx\data\cyclo\workspace\rosbag2\Task_3_task_sobin_03_MCAP'
+
+# LAN HTTP + 체크섬 + 안전한 압축 풀기
+curl.exe -sS -f -o sobin3_all60.tar http://&lt;노트북-LAN-IP&gt;:8765/sobin3_all60.tar
+sha256sum sobin3_all60.tar        # fffd3d70…63ba 와 비교, 다르면 풀지 않음
+tar -tvf sobin3_all60.tar          # 절대 경로·'..'·링크가 없는지 확인
+tar -xf sobin3_all60.tar</code></pre>
+
+<h3>6.8 WSL2 + Docker, 시험 학습</h3>
+<pre><code># 설치 (관리자 승인 필요, 재부팅 필요)
+wsl --install --no-launch
+winget install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
+# 재부팅 후: 시작 메뉴 Ubuntu 실행 → 사용자 이름/비밀번호 설정 → Docker Desktop "Engine running" 확인
+docker run --rm --gpus all nvidia/cuda:12.6.3-base-ubuntu24.04 nvidia-smi   # Docker 안에서 GPU 확인
+docker pull robotis/lerobot-zenoh:1.4.2-amd64</code></pre>
+<pre><code># 200스텝 시험 학습 (실제 데이터만, PowerShell 한 줄)
+docker run --rm --name smoke_win --gpus all --shm-size 8g -e HF_HOME=/workspace/model/hf_cache `
+ -v C:\omx-workspace\mainOmx\data\cyclo\workspace:/workspace `
+ --entrypoint /lerobot/.venv/bin/lerobot-train robotis/lerobot-zenoh:1.4.2-amd64 `
+ --policy.type=smolvla --policy.load_vlm_weights=true --policy.push_to_hub=false --policy.device=cuda `
+ --dataset.repo_id=local/omx_dual_sobin3_all60 --dataset.root=/workspace/lerobot/omx_dual_sobin3_all60 `
+ "--dataset.episodes=[1,2,3,4,6,7,8,9,11,12,13,14,16,17,18,19,21,22,23,24,26,27,28,29,31,32,33,34,36,37,38,39,41,42,43,44,46,47,48,49,51,52,53,54,56,57,58,59]" `
+ --batch_size=8 --steps=200 --save_freq=200 --log_freq=50 --num_workers=4 --seed=1000 `
+ --wandb.enable=false --output_dir=/workspace/model/lerobot/smoke_win_b8 --job_name=smoke_win</code></pre>
+<table>
+<tr><th>옵션</th><th>뜻</th></tr>
+<tr><td><code>--gpus all --shm-size 8g</code></td><td>컨테이너에 GPU 연결, 데이터 로더용 공유 메모리</td></tr>
+<tr><td><code>-v 호스트:/workspace</code></td><td>Windows 데이터 폴더를 컨테이너의 <code>/workspace</code>로 연결</td></tr>
+<tr><td><code>--policy.type=smolvla --policy.load_vlm_weights=true</code></td><td>SmolVLA, 사전학습 VLM 가중치로 시작</td></tr>
+<tr><td><code>--dataset.episodes=[…]</code></td><td>학습용 48개 (0, 5, …, 55 제외)</td></tr>
+<tr><td><code>--batch_size=8</code></td><td>메모리가 7 GB를 넘거나 OOM이면 4로 다시</td></tr>
+<tr><td><code>--steps / --save_freq / --log_freq</code></td><td>총 스텝, 체크포인트 간격, 로그 간격</td></tr>
+</table>
+<p>보고할 것: 성공 여부, 마지막 <code>step: … loss: … mem_gb: …</code> 줄, 초당 스텝, <code>nvidia-smi</code> 최대 메모리.</p>
+<p><b>학습 B 템플릿</b>(최종값 아님): 위와 같고 <code>--name train_b</code>, <code>--dataset.repo_id=local/omx_dual_sobin3_all60_aug</code>, <code>--dataset.root=/workspace/lerobot/omx_dual_sobin3_all60_aug</code>, 에피소드 = 실제 48개 + 증강 전부(번호는 변환 때 정해짐), <code>--batch_size</code>는 시험 결과, <code>--steps=10000 --save_freq=2000 --log_freq=100</code>, <code>--output_dir=/workspace/model/lerobot/smolvla_b_real_aug_10k --job_name=train_b</code>. Ubuntu가 데이터셋과 에피소드 목록을 보내기 전에는 시작하지 않습니다.</p>
+
+<h3>6.9 Claude Code CLI와 세션</h3>
+<pre><code># 설치 (PowerShell)
+irm https://claude.ai/install.ps1 | iex
+# 사용자 PATH에 추가 (새 창부터 적용)
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path","User") + ";$env:USERPROFILE\.local\bin", "User")
+# 앱 안 터미널처럼 예전 PATH를 물려받은 창에서 다시 불러오기
+$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")
+cd C:\omx-workspace; claude --continue     # 이 폴더의 마지막 대화 이어가기 (--resume 은 목록에서 고르기)
+/remote-control                            # 세션 안에서 Remote Control 켜기</code></pre>
+<p>설정 파일 <code>%USERPROFILE%\.claude\settings.json</code>에 <code>"crossSessionInbound": "accept"</code>(다른 세션 메시지를 바로 받기)와 <code>"remoteControlAtStartup": true</code>(새 세션마다 자동으로 켜기)를 넣었습니다.</p>
+
+<!-- ============================================================ -->
+<h2 id="s7">7. 남은 문제와 다음 단계</h2>
+<h3>7.1 막힌 것</h3>
+<table>
+<tr><th>문제</th><th>상태 / 누가</th></tr>
+<tr><td><s>WSL2 동작 안 함 → Docker 엔진 무응답</s></td><td>해결(12/10 02:40): dism + 재부팅</td></tr>
+<tr><td>렌더 카메라 기본값 오류 (손목 회색, 책상 너무 멂)</td><td>학습 C의 전제. 추천 방법은 실제 첫 프레임에 맞추기(로봇 없이 가능). 그 전에는 시뮬 이미지로 학습하지 않음</td></tr>
+<tr><td>실패 사례 이미지 증강</td><td>Ubuntu, 학습 중에도. 어떤 방식인지(렌더링 변화 등) Ubuntu가 확인 중</td></tr>
+</table>
+<h3>7.2 다음 순서</h3>
+<ol>
+<li><s>Windows seed 1 증강 마치기</s> — 23:31 완료(60/164). 이후 Windows는 새 증강을 하지 않습니다.</li>
+<li><s>zip 업로드</s> — 02시쯤 완료, SHA-256 일치.</li>
+<li><s>248 run 공식 청결 검사</s> — 성공 93, 통과 88. 남은 일: Ubuntu seed 2 청결 검사, 그리고 Windows에 보여 줄 목록 보내기. Windows는 기록 재생(<code>--gui</code>)으로 보여 줍니다.</li>
+<li><s>Tier 1·2 CEM v1</s> — 01:48 완주, 후보 2개는 Ubuntu 재검증에서 0/2. <b>CEM v2</b> 재탐색(37, 29, 35, 26, 53, 27, 54, 36 → <code>rl_cem_v2\</code>). 그 전에 사용자가 정할 것: Windows 물리 성공을 인정할지, 탐색을 Ubuntu에서 돌릴지. 시험 학습이 준비되면 GPU를 양보합니다.</li>
+<li><s>200스텝 시험 학습 → 배치 크기 결정</s> — 03:00, 배치 8.</li>
+<li><s>학습 B(실제 + 이미지 변형, 10k)</s> — 04:22 완료. 체크포인트 5개는 노트북으로 보냈고 SHA-256이 일치했습니다.</li>
+<li>노트북: A·B·soup 오프라인 평가 → <code>robot_default</code> 선택 → <code>ROBOT_DEFAULT.md</code>. 어떤 모델도 기준선을 못 넘으면 실제 로봇을 돌리기 전에 경고합니다.</li>
+<li>마무리: 이 문서 패치를 노트북에 보내고, 노트북이 <code>main</code>에 합쳐 푸시합니다(데이터 제외). 그다음 두 PC를 끕니다. 노트북으로 실제 OMX에서 실행합니다.</li>
+<li>나중에: 카메라 보정 → 시뮬 증강 렌더링 → 학습 C.</li>
+</ol>
+<h3>7.3 열린 질문과 주의점</h3>
+<ul>
+<li>시연 18·42·52의 run 0은 Ubuntu에서만 성공합니다. 원위치 재생조차 GPU에 민감하다는 뜻입니다.</li>
+<li>Windows Isaac은 RC 빌드(5.1.0-rc.19)입니다. 두 PC가 같은 빌드라 갈라짐의 원인은 아니지만, 정식판과 다를 수 있습니다.</li>
+<li>보정값(<code>--base-dz</code>, 마찰, 그리퍼 힘)과 끼움 틈·모따기 값은 실측하지 않았습니다.</li>
+<li>시연 3은 부품 라벨 문제를 고치는 중이고 아직 실패합니다(뚜껑이 2.2 cm 위에 걸림).</li>
+<li>Windows에 커밋하지 않은 로컬 산출물: <code>tune_search.py</code>, worktree 두 개(<code>C:\omx-workspace-b3f3</code>, <code>C:\omx-workspace-main</code>), <code>out_*</code>, <code>tune_*</code> 폴더, <code>part_poses.json</code> 백업(<code>…bak-20261209T120737KST</code>).</li>
+<li>Isaac과 Docker 학습은 동시에 돌리지 않습니다(8 GB GPU).</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="s8">8. 용어 정리</h2>
+<table>
+<tr><th>용어</th><th>뜻</th></tr>
+<tr><td>run</td><td><code>mimic_replay.py</code> 한 번의 시뮬레이션 결과. run 0 = 원위치, run 1.. = 이동본</td></tr>
+<tr><td>seed</td><td>이동 위치를 정하는 난수 시드. seed가 다르면 다른 위치 세트</td></tr>
+<tr><td><code>end_dxy_m</code> / <code>end_dz_above_seat_m</code></td><td>끝났을 때 뚜껑 축과 상자 중심의 수평 거리 / 안착 높이 대비 높이</td></tr>
+<tr><td><code>top_max_lift_m</code>, <code>box_max_lift_m</code></td><td>뚜껑·상자가 가장 높이 들린 높이</td></tr>
+<tr><td><code>top_dropped_s</code></td><td>뚜껑이 손끝에서 5 cm(<code>HELD_MAX</code>) 넘게 멀어진 시각</td></tr>
+<tr><td><code>t1_bottom</code>, <code>t1_top</code></td><td>상자(아래 부품), 뚜껑(위 부품)</td></tr>
+<tr><td>설정 A / B</td><td><a href="#c-mimic">3.1</a>의 표 참고</td></tr>
+<tr><td>Tier 1 / 2 / 3</td><td>CEM 대상 우선순위 (Ubuntu에서 빗나간 거리 기준)</td></tr>
+<tr><td>헤드리스</td><td>창 없이 실행. <code>--gui</code>가 없을 때</td></tr>
+<tr><td>fc-74 / fc-d8 / fc-20</td><td>시기별 Ubuntu Claude 세션의 이름</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="s9">9. 변경 기록</h2>
+<table>
+<tr><th>시각 (KST)</th><th>내용</th></tr>
+<tr><td>2026-12-09 23:3x</td><td>최초 작성. 대화 기록 4개, <code>ISAAC_HANDOFF.md</code>, 스크립트 docstring, 메모리 노트, <code>report.json</code>·<code>clean_check.csv</code>·<code>run*.npz</code>에서 재구성. 함께 반영한 23:30쯤 소식: 실패 사례 이미지 증강을 Ubuntu에서 학습 중에도 돌리기로 함(세부 미정), seed 1 시연 2 14/41(295초)·시연 8 20/41(379초, run 0 포함), seed 1이 끝나면 "강화학습" 서브 에이전트가 Tier 1 CEM 시작, 이 문서는 기록관이 계속 관리. 작성 중 확인: seed 1 시연 18 완료 11/41, 시연 38 진행 중.</td></tr>
+<tr><td>2026-12-09 23:3x</td><td>seed 1 완료 반영: 시연 18 11/41(230초), 시연 38 15/41(261초), 합계 60/164(이동본 57/160). 5.4·5.5 표 갱신(Windows 합계 248 run, 성공 93, 비공식 청결 88). 넘겨줄 zip 경로·크기·SHA-256 추가(4.3). "강화학습" CEM 시작과 출력 폴더 <code>rl_cem</code> 추가. 다음 단계 갱신.</td></tr>
+<tr><td>2026-12-09 23:38</td><td>CEM 첫 결과: 시연 43이 2세대 만에 Windows 성공 후보(dxy 0.9 mm). 타임라인, 새 표 5.9(플래그 포함, <code>report.json</code>으로 확인, 비공식 청결 통과) 추가. Ubuntu 재검증 대기.</td></tr>
+<tr><td>2026-12-09 23:46</td><td>CEM 시연 37: 3세대 후 조기 중단, 실패(dxy 0.3 mm, dz +20 mm, 덜 끼워짐). <code>summary.json</code>·<code>g2_c2\report.json</code>으로 확인. 5.9 표·해석·플래그와 타임라인 추가.</td></tr>
+<tr><td>2026-12-09 23:52</td><td>CEM 시연 29: 3세대 후 조기 중단, 실패(dxy 0.4 mm, dz +33.1 mm). <code>g1_c0\report.json</code>으로 확인. 37·29의 공통 실패(덜 끼워짐) 경고 추가.</td></tr>
+<tr><td>2026-12-10 02:0x</td><td>(23:53~00:30 기록관도 사용량 한도로 갱신 중단) CEM Tier 1·2 완주 반영: 5.9를 19개 시연 전체 표로 다시 씀(<code>summary.json</code>·<code>report.json</code>에서 직접 읽음). 성공 후보 2개(43, 0). 시연 0 후보는 기록관 계산으로 청결 실패(14.3 mm) 표시. 공통 실패(덜 끼워짐)와 탐색 규칙 제안(미결정) 정리. 타임라인 2.6, 한눈에 보기, 목차 갱신.</td></tr>
+<tr><td>2026-12-10 02:1x</td><td>02:05~02:15 소식 반영: 248 run zip 업로드·해시 일치, Ubuntu 공식 청결 검사 93/88(비공식 값과 일치, 5.4·5.5의 * 해제), Ubuntu seed 2 58/164 표 추가(5.5), CEM 후보 Ubuntu 재검증 0/2, CEM v2 규칙과 "배운 점", 사용자에게 열린 질문, 후보 zip(크기·해시 기록관 확인). 타임라인·한눈에 보기·4.3·7.2 갱신.</td></tr>
+<tr><td>2026-12-10 02:12</td><td>CEM v2 시연 37 반영(실패, 정체 중단). 후보 24개 전부와 v1 시연 37 후보 24개 전부가 뚜껑 잡기 전 14.3 mm 쓰러짐임을 npz로 직접 확인. 5.9에 "CEM v2 진행" 표 추가, 타임라인 추가. 이번부터 갱신은 5분에 한 번 이하로 모아서 함(사용자 요청).</td></tr>
+<tr><td>2026-12-10 02:20</td><td>갱신 방식 변경(사용자 요청): 사건을 모두 기록하지 않고, 5분에 한 번 개념 위주로 정리. 새 개념 3.10 "점수 설계와 규칙의 빈틈", 3.11 "다른 PC에서 다시 검증해야 하는 이유" 추가. CEM v2 표에 시연 29 성공 후보(Windows, dz 2.6 mm, 하강 0.57 mm, 기록관 확인)와 CEM의 Ubuntu 이전을 반영.</td></tr>
+<tr><td>2026-12-10 02:3x</td><td>새 개념 3.12 "과적합과 기준선": 학습 A 오프라인 평가(Ubuntu 전달 수치, 스크립트는 Ubuntu에만 있음). 학습 A 상태를 완료로 고침. Windows 막힌 점(가상 머신 플랫폼 기능 꺼짐, dism + 재부팅)과 사용자의 마무리 계획(노트북만 가져감, 체크포인트 LAN 전달, main 푸시, 두 PC 종료)을 한눈에 보기·7장에 반영.</td></tr>
+<tr><td>2026-12-10 08:1x</td><td>재부팅 뒤 새 세션이 갱신: 타임라인 2.7(WSL 해결, 1.4.2 이미지 LAN 전달, 시험 학습, 학습 B 완료, 체크포인트 전달)과 "배운 점". 3.8 표를 B의 실제 설정(이미지 변형, 배치 8)으로 고치고 학습 C 계획 추가. 한눈에 보기·7장 갱신.</td></tr>
+</table>
+
+<p class="small" style="margin-top:40px">이 문서는 git에 커밋하지 않습니다. 숫자는 작성 시점 기준이며 다음 갱신에서 바뀔 수 있습니다.</p>
+</div>
+</body>
+</html>
