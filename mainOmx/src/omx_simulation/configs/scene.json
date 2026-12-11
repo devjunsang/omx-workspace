@@ -1,0 +1,174 @@
+{
+  "table_m": [0.68, 0.48, 0.02],
+  "mat_m": [0.618, 0.48, 0.004],
+  "mat_left_margin_m": 0.04,
+  "mat_color_rgb": [0.2363, 0.5216, 0.5324],
+  "mat_texture_asset": "mat_repeat.png",
+  "mat_texture_repeat": [26, 20],
+  "mat_texture_tint_rgb": [0.3004, 0.6631, 0.6768],
+  "classroom": {
+    "bounds_xy_m": [[-1.4, -1.5], [3.0, 3.0]],
+    "floor_z_m": -0.68,
+    "floor_rgb": [0.62, 0.61, 0.59],
+    "desk_rgb": [0.92, 0.91, 0.90],
+    "background_rgb": [0.87, 0.87, 0.87]
+  },
+  "ceiling_lighting": {
+    "position_m": [0.0, -0.40, 1.75],
+    "ambient": 0.69,
+    "diffuse": 0.24,
+    "ground_shadow_opacity": 0.08
+  },
+  "timestep_s": 0.002,
+  "motor_model": "omx_f_datasheet",
+  "motor_servo": {
+    "kp_nm_per_rad": [8.63, 8.63, 8.63, 5.98, 5.98, 5.98],
+    "kd_nm_s_per_rad": [0.02, 0.02, 0.02, 0.007, 0.007, 0.007],
+    "frictionloss_nm": [0.07, 0.13, 0.13, 0.1, 0.06, null],
+    "derivative_on_error": true,
+    "source": "Position P 1000 / 128 x 4096/(2 pi) pulse/rad x stall torque / 885 PWM (ROBOTIS e-Manual X-series gain scaling): XL430 8.63, XL330 2.99 N m/rad; scales and friction identified 2026-12-11 by action replay of Task_5 ep 1,2,4-8,10 and Task_6 ep 0-7 against the recorded follower (XL430 x1.0, XL330 x2.0)",
+    "status": "UNVERIFIED: PWM-to-torque scale and D-term time base are not published; values fitted to follower joint tracking only"
+  },
+  "finger_contact_model": "cad_segments",
+  "contact_impratio": 10.0,
+  "contact_noslip_iterations": 10,
+  "finger_pad": {
+    "segments": [2, 3],
+    "friction": [1.2, 0.005, 0.0001],
+    "condim": 4,
+    "solref": [0.004, 1.0],
+    "solimp": [0.95, 0.99, 0.001, 0.5, 2.0],
+    "source": "User report 2026-12-11: sandpaper and rubber-glove fingertips enlarge the contact area and raise friction; pads barely compress (stiffness limits pad-block penetration to about 0.2 mm)",
+    "status": "UNVERIFIED provisional values; measure sliding friction by a tilt test and the pad contact patch"
+  },
+  "part_collision": {
+    "chamfers": true,
+    "friction": [0.25, 0.008, 0.0005],
+    "solref": [0.004, 1.0],
+    "solimp": [0.95, 0.99, 0.001, 0.5, 2.0],
+    "source": "CAD tip chamfer (7.0 to 5.81 mm half width over 1.5 mm) and socket lead-in (7.25 to 8.551 mm over 1.6 mm); rigid PLA limits block penetration to about 0.3 mm; sliding friction chosen from the Task_5 24-episode sweep 2026-12-11 (0.15-0.35 equivalent), user reports low key-hole friction",
+    "status": "UNVERIFIED: friction and stiffness not measured on the real parts"
+  },
+  "parts": {
+    "male": {
+      "xy_m": [0.0845025, -0.0261941],
+      "origin_height_above_mat_m": 0.0141794,
+      "quat_wxyz": [0.56468037, -0.77535615, -0.22857587, 0.16646915]
+    },
+    "female": {
+      "xy_m": [0.0028, -0.0707],
+      "origin_height_above_mat_m": 0.0,
+      "quat_wxyz": [0.46264496, 0.0, 0.0, -0.88654365]
+    }
+  },
+  "base_left": {
+    "center_xy_m": [-0.205971327, -0.179262394],
+    "mat_z_offset_m": 0.0,
+    "yaw_rad": 1.5707963267948966,
+    "yaw_offset_rad": -0.010924777
+  },
+  "base_right": {
+    "center_xy_m": [0.205971327, -0.180737607],
+    "mat_z_offset_m": 0.0,
+    "yaw_rad": 1.5707963267948966,
+    "yaw_offset_rad": -0.017092226
+  },
+  "board": {
+    "xy_m": [-0.003811914, -0.06315914],
+    "yaw_rad": -0.409237819,
+    "squares": [9, 6],
+    "square_m": 0.03
+  },
+  "cameras": {
+    "wrist_left": {
+      "parent": "left/link5",
+      "pos": [0.049653595, 0.0, 0.035147861],
+      "optical_rotation": [
+        [0.007019604, -0.758215494, 0.651966249],
+        [-0.996085278, 0.052151222, 0.071374843],
+        [-0.088118349, -0.649915006, -0.75488121]
+      ],
+      "resolution": [640, 480],
+      "intrinsics_px": [
+        [692.708123, 0.0, 319.5],
+        [0.0, 692.708123, 239.5],
+        [0.0, 0.0, 1.0]
+      ],
+      "distortion": [-0.442967695, 0.362219296, 0.0, 0.0, 0.0],
+      "appearance": {"exposure_ev": 0.65, "contrast": 0.7877, "white_balance_rgb": [1.82, 0.768, 0.7154], "hue_offset_deg": -2.746, "black_level": 0.055}
+    },
+    "wrist_right": {
+      "parent": "right/link5",
+      "pos": [0.04737285, 0.002606816, 0.037430743],
+      "optical_rotation": [
+        [0.050037843, -0.595238977, 0.801989261],
+        [-0.997043067, 0.017119255, 0.074913638],
+        [-0.058320975, -0.80336635, -0.592622285]
+      ],
+      "resolution": [640, 480],
+      "intrinsics_px": [
+        [685.87986, 0.0, 319.5],
+        [0.0, 685.87986, 239.5],
+        [0.0, 0.0, 1.0]
+      ],
+      "distortion": [-0.49908728, 0.166030339, 0.0, 0.0, 0.0],
+      "appearance": {"exposure_ev": -2.0695, "contrast": 0.7, "white_balance_rgb": [1.2635, 0.8157, 0.9703], "hue_offset_deg": -0.996, "black_level": 0.0282}
+    },
+    "camera3": {
+      "pos": [-0.036448295, 0.025488308, 0.44807384],
+      "optical_rotation": [
+        [-0.996016495, -0.027689005, 0.084761193],
+        [-0.049010031, 0.964103246, -0.260965414],
+        [-0.074492668, -0.264080006, -0.961619776]
+      ],
+      "resolution": [640, 480],
+      "intrinsics_px": [
+        [555.578397, 0, 319.5],
+        [0, 555.578397, 239.5],
+        [0, 0, 1]
+      ],
+      "appearance": {"exposure_ev": -0.2008, "contrast": 1.0676, "white_balance_rgb": [0.8431, 1.0553, 1.124], "hue_offset_deg": 1.86}
+    },
+    "camera4": {
+      "pos": [-0.074352174, 0.398643993, 0.380286044],
+      "optical_rotation": [
+        [-0.998268416, -0.00851983, 0.058202943],
+        [-0.04743849, 0.701659011, -0.710931939],
+        [-0.0347816, -0.71246196, -0.700848197]
+      ],
+      "resolution": [640, 480],
+      "intrinsics_px": [
+        [724.041492, 0, 319.5],
+        [0, 724.041492, 239.5],
+        [0, 0, 1]
+      ],
+      "appearance": {"exposure_ev": -0.0687, "contrast": 0.9086, "white_balance_rgb": [0.9329, 1.0878, 0.9854], "hue_offset_deg": 2.052}
+    },
+    "overview": {
+      "pos": [0.46, 0.61, 0.55],
+      "target": [0, 0, 0.09],
+      "up": [0, 0, 1],
+      "fovy": 46
+    },
+    "top": {
+      "pos": [0, 0, 0.82],
+      "target": [0, 0, 0],
+      "up": [0, 1, 0],
+      "fovy": 49
+    }
+  },
+  "replay_calibration": {
+    "joint_offsets_rad": {
+      "left.joint2": 0.036869576868271865,
+      "left.joint3": -0.01775148398893713,
+      "left.joint4": 0.15075892211359757,
+      "right.joint2": 0.033157,
+      "right.joint3": 0.074294,
+      "right.joint4": 0.027857
+    },
+    "gripper_affine": {
+      "left.gripper_joint_1": [0.7924502832379247, 0.215438496804378],
+      "right.gripper_joint_1": [0.7924502832379247, 0.215438496804378]
+    }
+  }
+}

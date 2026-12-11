@@ -1,0 +1,527 @@
+"""Grasp, place, turn and insert primitives for one arm, planned from block estimates.
+
+Conventions: World frame (m), mat top at z = mat_z. The gripper frame G has columns
+(approach, closing, approach x closing) at the fingertip-pad midpoint (`kinematics`).
+A held block is described by its rotation and origin in G, fixed at the grasp.
+"""
+from dataclasses import dataclass
+import math
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+from .kinematics import Arm
+from .parts import GROUPS
+from .twin_rig import GRIPPER_CLOSE, GRIPPER_OPEN
+
+APPROACH_LIFT_M = 0.06
+CARRY_HEIGHT_M = 0.09
+FINGER_CLEARANCE_M = 0.002
+# Measured gripper value above this (robot frame) means something is between the fingers.
+HOLDING_MIN_GRIPPER = -0.15
+VERTICAL = math.pi / 2
+# Top-down grasps reach about 0.28 m from joint1 on the twin; farther blocks are dragged in.
+TOP_DOWN_REACH_M = 0.265
+# joint5 stays this far inside its envelope, so the roll a later step needs is reachable.
+ROLL_MARGIN_RAD = 0.25
+PRECISE_ITERATIONS = 4
+PRECISE_TOLERANCE_RAD = 0.002
+PRECISE_STEP_S = 0.3
+DRAG_TO_RADIUS_M = 0.21
+
+
+@dataclass
+class Held:
+    """A block in the gripper: its rotation and origin in the gripper frame."""
+
+    part: str
+    rotation: Rotation
+    origin: np.ndarray
+
+
+class PlanError(RuntimeError):
+    """No reachable, collision-free arm pose for a requested primitive."""
+
+
+def frame_matrix(arm, q):
+    """Tool point and gripper-frame matrix for sim joints q."""
+    tool, a, c = arm.frame(q)
+    return tool, np.column_stack([a, c, np.cross(a, c)])
+
+
+def block_points(part, rotation, origin):
+    """World vertices of a part pose."""
+    return np.vstack([rotation.apply(g / 1000.0) + origin for g in GROUPS[part]])
+
+
+class Skills:
+    """Primitives of one arm on a rig (`TwinRig` or a future approved hardware rig)."""
+
+    def __init__(self, rig, side, mat_z, log=print):
+        self.rig, self.side, self.mat_z, self.log = rig, side, mat_z, log
+        self.arm = Arm(rig.sim, side, rig.to_sim, rig.to_robot)
+        self.offset = 0 if side == 'left' else 6
+        self.seed = None
+        self.grasped_at = None
+        # Gravity feedforward through the servo's position gain: a P servo holding a
+        # load torque stops short by torque / kp. Gains come from the twin's motor model
+        # (configs/scene.json motor_servo, UNVERIFIED on hardware).
+        servo = rig.config.get('motor_servo') or {}
+        gains = servo.get('kp_nm_per_rad')
+        self.kp = None if gains is None else np.asarray(gains[:5], float)
+
+    def feedforward(self, q):
+        """Command offset (rad) cancelling the steady gravity sag at sim joints q."""
+        if self.kp is None:
+            return np.zeros(5)
+        return self.arm.gravity_torque(q) / self.kp
+
+    # ----------------------------------------------------------------- joint helpers
+    def _robot(self, q_sim):
+        full = np.zeros(12)
+        full[self.offset:self.offset + 5] = q_sim
+        return self.rig.to_robot(full)[self.offset:self.offset + 5]
+
+    def _sim(self, q_robot):
+        full = np.zeros(12)
+        full[self.offset:self.offset + 5] = q_robot
+        return self.rig.to_sim(full)[self.offset:self.offset + 5]
+
+    def current(self):
+        """Current sim joints (5) of this arm."""
+        return self._sim(self.rig.joints(self.side)[0])
+
+    def solve(self, point, pitch, closing=None, roll_near=None, clearance=True, signed=True):
+        """IK with a gripper-above-mat check; raises PlanError when infeasible.
+
+        `closing` is signed by default: the fingers' +y axis follows it, so a held block
+        keeps its planned orientation. Pass signed=False only before grasping.
+        """
+        near = self.current()[4] if roll_near is None else roll_near
+        q = self.arm.inverse(point, pitch, closing, seed=self.seed, roll_near=near,
+                             signed=signed)
+        if q is None:
+            raise PlanError(f'{self.side}: unreachable tool pose {np.round(point, 3)} '
+                            f'pitch {math.degrees(pitch):.0f} deg')
+        if clearance:
+            low = self.arm.gripper_points(q)[:, 2].min()
+            if low < self.mat_z + FINGER_CLEARANCE_M:
+                raise PlanError(f'{self.side}: gripper {1000 * (low - self.mat_z):.1f} mm '
+                                f'above the mat at {np.round(point, 3)} pitch '
+                                f'{math.degrees(pitch):.0f} deg')
+        return q
+
+    def go(self, q, duration=None, precise=False):
+        """Move this arm to sim joints q; `precise` re-commands until the encoders agree.
+
+        The servos stop short under gravity and friction (several mm at the tool). The
+        correction only uses measured joint positions, so it applies to hardware as well.
+        """
+        command = np.asarray(q, float) + self.feedforward(q)
+        self.rig.move({self.side: self._robot(command)}, duration)
+        if precise:
+            for _ in range(PRECISE_ITERATIONS):
+                error = q - self.current()
+                if np.max(np.abs(error)) < PRECISE_TOLERANCE_RAD:
+                    break
+                command = command + error
+                self.rig.move({self.side: self._robot(command)}, PRECISE_STEP_S)
+        self.seed = q
+
+    def straight(self, start_point, end_point, pitch, closing, roll, steps=4,
+                 duration=0.8, precise=True):
+        """Move the tool along a straight segment at constant pitch and roll."""
+        for k in range(1, steps + 1):
+            p = start_point + (end_point - start_point) * k / steps
+            q = self.solve(p, pitch, closing, roll, clearance=False)
+            self.go(q, duration / steps, precise=precise and k == steps)
+
+    def home(self):
+        """Return to the demonstrations' resting pose."""
+        from .twin_rig import HOME
+        self.rig.move({self.side: HOME[self.side]})
+        self.seed = None
+
+    def holding(self):
+        """True if the measured gripper says the fingers are stopped by an object."""
+        return self.rig.joints(self.side)[1] > HOLDING_MIN_GRIPPER
+
+    # ----------------------------------------------------------------------- grasping
+    def grasp(self, part, rotation, origin, point, pitch, closing, destination=None):
+        """Open, approach, close on a block and lift; returns Held or None if empty.
+
+        `destination(held, near) -> roll` lets the grasp pick the finger sign whose later
+        joint5 roll stays reachable with the least rotation (see `choose_roll`).
+        """
+        roll_near = self.choose_roll(part, rotation, origin, point, pitch, closing,
+                                     destination)
+        q = self.solve(point, pitch, closing, roll_near, signed=False)
+        _, g = frame_matrix(self.arm, q)
+        closing = g[:, 1].copy()  # the finger axis actually used, with its sign
+        back = -g[:, 0] * APPROACH_LIFT_M if pitch < math.radians(70) else 0
+        pre = point + np.array([0, 0, APPROACH_LIFT_M]) + back
+        self.rig.gripper(self.side, GRIPPER_OPEN, 0.3)
+        self.go(self.solve(pre, pitch, closing, q[4]))
+        self.straight(pre, point, pitch, closing, q[4])
+        self.rig.gripper(self.side, GRIPPER_CLOSE, 0.6)
+        self.grasped_at = (point.copy(), pitch, np.asarray(closing, float), q[4])
+        # Block in the gripper from the measured arm pose. The fingers centre the gripped
+        # faces and square them to the closing axis, so remove those components.
+        tool, g = frame_matrix(self.arm, self.current())
+        in_hand = Rotation.from_matrix(g.T) * rotation
+        axis = g.T @ np.asarray(closing, float)
+        axis = axis * np.sign(axis[1])
+        axis = axis / np.linalg.norm(axis)
+        if axis[1] > 1 - 1e-9:
+            square = Rotation.identity()
+        else:
+            square = Rotation.from_rotvec(np.cross(axis, [0, 1, 0]) / np.linalg.norm(
+                np.cross(axis, [0, 1, 0])) * math.acos(np.clip(axis[1], -1, 1)))
+        centre = g.T @ (point - tool)
+        centre_on_axis = np.array([0, centre[1], 0])
+        relative = g.T @ (origin - tool) - centre
+        held = Held(part, square * in_hand, square.apply(relative) + centre - centre_on_axis)
+        lift = point + np.array([0, 0, APPROACH_LIFT_M])
+        self.straight(point, lift, pitch, closing, q[4], steps=3, duration=0.7)
+        if not self.holding():
+            self.log(f'{self.side}: grasp missed (gripper closed on nothing)')
+            return None
+        return held
+
+    def put_back(self):
+        """After a failed plan: set a held block down where it was picked up, then open."""
+        if not self.holding() or self.grasped_at is None:
+            self.rig.gripper(self.side, GRIPPER_OPEN, 0.3)
+            return
+        point, pitch, closing, roll = self.grasped_at
+        above = point + np.array([0, 0, APPROACH_LIFT_M])
+        try:
+            self.go(self.solve(above, pitch, closing, roll, clearance=False))
+            self.straight(above, point + np.array([0, 0, 0.002]), pitch, closing, roll)
+        finally:
+            self.release(pitch)
+
+    def release(self, pitch, retreat=0.05):
+        """Open the gripper and back away along the approach axis, then up."""
+        q = self.current()
+        tool, g = frame_matrix(self.arm, q)
+        self.rig.gripper(self.side, GRIPPER_OPEN, 0.4)
+        away = tool - g[:, 0] * retreat + np.array([0, 0, 0.03])
+        try:
+            self.go(self.solve(away, pitch, g[:, 1], q[4], clearance=False))
+        except PlanError:
+            self.go(self.solve(tool + np.array([0, 0, 0.05]), pitch, g[:, 1], q[4],
+                               clearance=False))
+
+    # ------------------------------------------------------------------------ placing
+    def _pose_in_world(self, held, tool, g):
+        rotation = Rotation.from_matrix(g) * held.rotation
+        return rotation, tool + g @ held.origin
+
+    def _tool_for(self, held, q, xy, z_lowest):
+        """Tool point putting the held block's centroid at xy and its lowest point at z."""
+        tool, g = frame_matrix(self.arm, q)
+        rotation, origin = self._pose_in_world(held, tool, g)
+        points = block_points(held.part, rotation, origin)
+        centre = points.mean(axis=0)
+        shift = np.array([xy[0] - centre[0], xy[1] - centre[1], z_lowest - points[:, 2].min()])
+        return tool + shift
+
+    def place(self, held, xy, pitch, closing, roll_near, drop=0.002):
+        """Carry the held block over xy and set it down with the given gripper pose."""
+        # Fixed point iteration: the tool point and the orientation interact through IK.
+        point = np.array([xy[0], xy[1], self.mat_z + 0.05])
+        for _ in range(4):
+            q = self.solve(point, pitch, closing, roll_near, clearance=False)
+            point = self._tool_for(held, q, xy, self.mat_z + drop)
+        q = self.solve(point, pitch, closing, roll_near)
+        above = point + np.array([0, 0, CARRY_HEIGHT_M - (point[2] - self.mat_z)])
+        self.go(self.solve(above, pitch, closing, q[4], clearance=False))
+        self.straight(above, point, pitch, closing, q[4], steps=4, duration=1.0)
+        self.release(pitch)
+
+    def carry_height(self):
+        """Lift the tool to the carry height keeping pitch and roll."""
+        q = self.current()
+        tool, g = frame_matrix(self.arm, q)
+        pitch = self.arm.pitch_of(q)
+        target = np.r_[tool[:2], self.mat_z + CARRY_HEIGHT_M]
+        self.go(self.solve(target, pitch, g[:, 1], q[4], clearance=False))
+
+    def roll_mapping(self, held, xy, pitch, local_dir, world_dir, near=None):
+        """(cos, closing, roll) of the joint5 roll at xy turning a block axis onto world_dir.
+
+        Among equally good rolls (symmetric blocks) the one nearest `near` is returned;
+        rolls within ROLL_MARGIN_RAD of the joint5 envelope are not used.
+        """
+        q = self.arm.inverse(np.r_[xy, self.mat_z + 0.05], pitch, seed=self.seed)
+        if q is None:
+            raise PlanError(f'{self.side}: no pose above {np.round(xy, 3)}')
+        low, high = self.arm.limits[4] + np.array([ROLL_MARGIN_RAD, -ROLL_MARGIN_RAD])
+
+        def evaluate(roll):
+            q[4] = roll
+            tool, g = frame_matrix(self.arm, q)
+            rotation, _ = self._pose_in_world(held, tool, g)
+            v = rotation.apply(local_dir)
+            if abs(world_dir[2]) < 1e-6:
+                v = np.r_[v[:2], 0.0] / max(np.linalg.norm(v[:2]), 1e-9)
+            return float(v @ world_dir), g[:, 1].copy(), float(roll)
+
+        coarse = [evaluate(r) for r in np.linspace(low, high, 145)]
+        # Local maxima of the coarse sweep, each refined by golden-section search.
+        peaks = []
+        for i, item in enumerate(coarse):
+            left = coarse[i - 1][0] if i > 0 else -np.inf
+            right = coarse[i + 1][0] if i + 1 < len(coarse) else -np.inf
+            if item[0] >= left and item[0] >= right:
+                a, b = max(low, item[2] - 0.05), min(high, item[2] + 0.05)
+                ratio = (math.sqrt(5) - 1) / 2
+                for _ in range(30):
+                    c, d = b - ratio * (b - a), a + ratio * (b - a)
+                    if evaluate(c)[0] >= evaluate(d)[0]:
+                        b = d
+                    else:
+                        a = c
+                peaks.append(evaluate((a + b) / 2))
+        top = max(score for score, _, _ in peaks)
+        good = [item for item in peaks if item[0] >= top - 1e-4]
+        if near is None:
+            return max(good, key=lambda item: item[0])
+        return min(good, key=lambda item: abs(item[2] - near))
+
+    def predicted_held(self, part, rotation, origin, q):
+        """Block-in-gripper transform if the block were grasped at sim joints q."""
+        tool, g = frame_matrix(self.arm, q)
+        return Held(part, Rotation.from_matrix(g.T) * rotation, g.T @ (origin - tool))
+
+    def aligned_destination(self, xy, choices):
+        """Destination for a top-down place turning (local_dir -> world_dir) for any choice.
+
+        Returns a function(held, near) -> roll at the destination, or None if infeasible.
+        """
+        def roll(held, near):
+            options = [self.roll_mapping(held, xy, VERTICAL, np.asarray(local_dir),
+                                         np.asarray(world_dir), near)
+                       for local_dir, world_dir in choices]
+            top = max(score for score, _, _ in options)
+            good = [value for score, _, value in options
+                    if score >= 0.95 and score >= top - 1e-3]
+            return min(good, key=lambda value: abs(value - near)) if good else None
+        return roll
+
+    def turned_destination(self, xy, outward_local):
+        """Destination for `place_turned` (top-down roll before tipping)."""
+        def roll(held, near):
+            if outward_local is None:
+                return near  # either finger sign works for the turn
+            out = np.r_[self.arm.radial(xy), 0.0]
+            score, _, value = self.roll_mapping(held, xy, VERTICAL, outward_local, out, near)
+            return value if score >= 0.95 else None
+        return roll
+
+    def choose_roll(self, part, rotation, origin, point, pitch, closing, destination):
+        """Grasp roll (either finger sign) keeping the destination roll reachable.
+
+        Minimises |grasp roll - current| + |destination roll - grasp roll| with both
+        inside the joint5 envelope (minus ROLL_MARGIN_RAD).
+        """
+        current = self.current()[4]
+        q = self.solve(point, pitch, closing, current, signed=False)
+        low, high = self.arm.limits[4] + np.array([ROLL_MARGIN_RAD, -ROLL_MARGIN_RAD])
+        best = None
+        for k in range(-3, 4):
+            roll = q[4] + math.pi * k
+            if not low <= roll <= high:
+                continue
+            option = np.r_[q[:4], roll]
+            cost = abs(roll - current)
+            if destination is not None:
+                held = self.predicted_held(part, rotation, origin, option)
+                target = destination(held, roll)
+                if target is None:
+                    continue
+                cost += abs(target - roll)
+            if best is None or cost < best[0]:
+                best = (cost, roll)
+        if best is None:
+            raise PlanError(f'{self.side}: no grasp roll keeps the destination reachable')
+        return best[1]
+
+    def place_aligned(self, held, xy, local_dir, world_dir):
+        """Top-down place at xy turning a block axis (local) onto a horizontal World dir."""
+        score, closing, roll = self.roll_mapping(held, xy, VERTICAL, local_dir, world_dir,
+                                                 self.current()[4])
+        if score < 0.95:
+            raise PlanError(f'{self.side}: cannot align block (best cos {score:.2f})')
+        self.carry_height()
+        self.place(held, xy, VERTICAL, closing, roll)
+
+    def place_aligned_any(self, held, xy, choices):
+        """Top-down place with whichever (local_dir, world_dir) needs the least joint5 turn."""
+        near = self.current()[4]
+        options = [self.roll_mapping(held, xy, VERTICAL, np.asarray(local_dir),
+                                     np.asarray(world_dir), near)
+                   for local_dir, world_dir in choices]
+        top = max(score for score, _, _ in options)
+        good = [(closing, roll) for score, closing, roll in options
+                if score >= 0.95 and score >= top - 1e-3]
+        best = min(good, key=lambda item: abs(item[1] - near)) if good else None
+        if best is None:
+            raise PlanError(f'{self.side}: no alignment choice is reachable')
+        self.carry_height()
+        self.place(held, xy, VERTICAL, *best)
+
+    def place_turned(self, held, xy, outward_local=None, pitches=(25, 30, 35, 40, 45, 50)):
+        """Forward quarter turn: carry top-down, tip the gripper out and set the block down.
+
+        Tipping the approach from straight down towards the arm's outward radial turns
+        the block about the closing (tangential) axis: the face pointing outward ends up
+        on top, the downward face ends up outward. `outward_local` selects which block
+        axis must point outward before tipping (it must be normal to the closing axis).
+        """
+        radial = self.arm.radial(xy)
+        tangent = np.array([-radial[1], radial[0], 0.0])
+        out = np.r_[radial, 0.0]
+        if outward_local is not None:
+            score, closing, roll = self.roll_mapping(held, xy, VERTICAL, outward_local, out,
+                                                     self.current()[4])
+            if score < 0.95:
+                raise PlanError(f'{self.side}: held block axis is not normal to the fingers')
+        else:
+            closing, roll = tangent, self.current()[4]
+        top = np.r_[xy, self.mat_z + CARRY_HEIGHT_M]
+        self.carry_height()
+        q_top = self.solve(top, VERTICAL, closing, roll, clearance=False,
+                           signed=outward_local is not None)
+        # Tipping rotates about the closing axis, which must therefore be tangential.
+        _, g_top = frame_matrix(self.arm, q_top)
+        closing = g_top[:, 1]
+        if abs(closing @ tangent) < 0.98:
+            raise PlanError(f'{self.side}: closing axis is not tangential for the turn')
+        self.go(q_top)
+        last = None
+        for degrees in pitches:
+            pitch = math.radians(degrees)
+            try:
+                tip = self.solve(top - out * 0.03, pitch, closing, q_top[4], clearance=False)
+                self.go(tip)
+                self.place(held, xy, pitch, closing, tip[4], drop=0.004)
+                return
+            except PlanError as error:
+                last = error
+        raise last or PlanError('no tipping pitch')
+
+    # ------------------------------------------------------------------ T docking
+    def grasp_lean(self, part, rotation, origin, point, closing, pitches=(30, 25, 35, 20, 40, 45)):
+        """Grasp from the robot side at a shallow pitch; returns (Held, pitch) or (None, None)."""
+        last = None
+        for degrees in pitches:
+            for lift in (0.0, 0.002, 0.004):
+                try:
+                    p = point + np.array([0, 0, lift])
+                    self.solve(p, math.radians(degrees), closing, signed=False)
+                except PlanError as error:
+                    last = error
+                    continue
+                return self.grasp(part, rotation, origin, p, math.radians(degrees),
+                                  closing), math.radians(degrees)
+        raise last or PlanError('no lean grasp')
+
+    def held_pose_joints(self, held, point_local, target, direction_local, direction,
+                         seed):
+        """Sim joints putting a held block's local point on `target` and a local axis
+        along `direction` (5 equations, 5 joints); None if outside the envelope."""
+        from scipy.optimize import least_squares
+        point_local = np.asarray(point_local, float)
+        direction_local = np.asarray(direction_local, float)
+        low, high = self.arm.limits.T
+
+        def residual(q):
+            tool, g = frame_matrix(self.arm, q)
+            rotation, origin = self._pose_in_world(held, tool, g)
+            return np.r_[rotation.apply(point_local) + origin - target,
+                         0.05 * (rotation.apply(direction_local) - direction)]
+
+        best = None
+        for start in seed:
+            fit = least_squares(residual, np.clip(start, low + 1e-6, high - 1e-6),
+                                bounds=(low, high), xtol=1e-12, ftol=1e-14)
+            error = np.abs(residual(fit.x))
+            if error[:3].max() < 5e-4 and error[3:].max() < 0.05 * 0.03:
+                if best is None or fit.cost < best[0]:
+                    best = (fit.cost, fit.x)
+        if best is None:
+            self.log(f'{self.side}: held-pose residual {np.round(error, 4)} from {len(seed)} seeds')
+        return None if best is None else best[1]
+
+    def insert(self, held, hole_top, approach_m=0.015, depth_m=0.016, speed_s=2.0):
+        """Hold the T leg-down over the hole centre and lower it in, then release."""
+        current = self.current()
+        seeds = [current]
+        for degrees in (70, 80, 90, 100, 110):
+            for near in (current[4], current[4] + math.pi, current[4] - math.pi):
+                q = self.arm.inverse(hole_top + np.array([0, 0, 0.06]), math.radians(degrees),
+                                     roll_near=near)
+                if q is not None:
+                    q[4] = near if self.arm.limits[4, 0] <= near <= self.arm.limits[4, 1] \
+                        else current[4]
+                    seeds.append(q)
+        tip, down = [0, 0, 0.026], np.array([0.0, 0.0, -1.0])
+
+        def joints_for(z_offset, seed):
+            q = self.held_pose_joints(held, tip, hole_top + np.array([0, 0, z_offset]),
+                                      [0, 0, 1], down, seed)
+            if q is None:
+                raise PlanError(f'{self.side}: cannot hold the leg vertical over the hole')
+            return q
+
+        above = joints_for(approach_m, seeds)
+        lift = joints_for(approach_m + 0.04, [above] + seeds)
+        self.carry_height()
+        self.go(lift)
+        self.go(above, 0.8, precise=True)
+        steps = 8
+        q = above
+        for k in range(1, steps + 1):
+            z = approach_m - (approach_m + depth_m) * k / steps
+            q = joints_for(z, [q, above])
+            self.go(q, speed_s / steps, precise=k == steps)
+        self.rig.step_for(0.3)
+        self.release(self.arm.pitch_of(q), retreat=0.0)
+        return q
+
+    # ------------------------------------------------------------------------ drag in
+    def reach(self, point):
+        """Horizontal distance from this arm's joint1 axis."""
+        return float(np.linalg.norm(np.asarray(point[:2]) - self.arm.base_xy))
+
+    def drag_in(self, part, rotation, origin, to_radius=DRAG_TO_RADIUS_M):
+        """Put the closed fingers behind a far block and pull it towards the arm."""
+        points = block_points(part, rotation, origin)
+        centre = points.mean(axis=0)
+        radial = self.arm.radial(centre)
+        out = np.r_[radial, 0.0]
+        far = max((points - centre)[:, :2] @ radial)
+        tangent = np.array([-radial[1], radial[0], 0.0])
+        self.rig.gripper(self.side, GRIPPER_CLOSE, 0.3)
+        last = None
+        options = [(d, h) for h in (0.010, 0.013, 0.016) for d in (60, 50, 70, 40)]
+        for degrees, height in options:
+            pitch = math.radians(degrees)
+            behind = centre + out * (far + 0.014)
+            behind[2] = self.mat_z + height
+            end = np.r_[self.arm.base_xy + radial * (to_radius + far + 0.014), behind[2]]
+            try:
+                q = self.solve(behind, pitch, tangent, clearance=True, signed=False)
+                self.solve(end, pitch, tangent, q[4], clearance=True)
+                above = behind + np.array([0, 0, 0.05])
+                self.go(self.solve(above, pitch, tangent, q[4], clearance=False))
+                self.straight(above, behind, pitch, tangent, q[4], steps=3, duration=0.8)
+                self.straight(behind, end, pitch, tangent, q[4], steps=6, duration=1.5)
+                self.straight(end, end + np.array([0, 0, 0.05]), pitch, tangent, q[4], steps=2,
+                              duration=0.5)
+                return
+            except PlanError as error:
+                last = error
+        raise last or PlanError('no drag pose')

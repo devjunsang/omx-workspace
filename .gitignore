@@ -8,5 +8,7 @@ log/
 *.stp
 *.step
 .venv/
+/.vscode/
+/mainOmx/src/omx_simulation/MUJOCO_LOG.TXT
 subOmx/src/runtime/log/
 subOmx/src/runtime/.ros/

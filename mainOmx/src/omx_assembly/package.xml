@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>omx_assembly</name>
+  <version>0.1.0</version>
+  <description>Rule-based perception and scripted T/U assembly for the dual OMX (no learned models)</description>
+  <maintainer email="team@omx.invalid">OMX project</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_python</buildtool_depend>
+  <exec_depend>omx_simulation</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

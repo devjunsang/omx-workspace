@@ -1,0 +1,470 @@
+"""Scripted two-arm T-into-U assembly with perceive-act-verify loops (no learned models).
+
+Left arm (U, socket): bring the opening up with forward quarter turns at a station in
+front of the left arm, then place it at the docking pose (Task_5 position; yaw along the
+right arm's radial so the T's leg, held by its head faces, lines up with the square hole).
+Right arm (T): turn a standing or inverted T onto its side, lay it at a staging spot with
+its leg pointing away from the right arm, grasp the head from the robot side, tip the
+leg straight down and lower it into the socket. Every step is checked by perceiving the
+blocks again; failed steps are retried a bounded number of times.
+"""
+from dataclasses import dataclass, field
+import math
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+from .cameras import load_cameras
+from .perception import assembly_check, detect_blocks, rebuild_block
+from . import wrist
+from .skills import block_points, PlanError, Skills, TOP_DOWN_REACH_M, VERTICAL
+
+# Task_5 recorded female position (configs/recorded_layouts.json, settled), World m.
+SOCKET_TARGET_XY = np.array([0.0054, -0.0717])
+SOCKET_XY_TOLERANCE_M = 0.006
+SOCKET_YAW_TOLERANCE_RAD = math.radians(3.0)
+# Work spots on the mat at 0.2 m from each arm's base.
+TURN_STATION_BEARING_RAD = math.radians(75)
+STAGING_BEARING_RAD = math.radians(105)
+STATION_RADIUS_M = 0.2
+STAGING_REACH_M = (0.15, 0.245)  # T head distance from the right joint1 for docking
+CLEARANCE_M = 0.075  # free spots keep this from other blocks (centres)
+TARGET_CLEARANCE_M = 0.07
+BLOCKING_T_M = 0.065  # a T this close to the docking spot is moved before the socket
+MAT_SPOT_AREA = ((-0.25, 0.25), (-0.16, 0.12))
+LEG_OUTWARD_MIN_COS = 0.95
+MAX_STEPS = 12
+MAX_ROUNDS = 3
+WRIST_MIN_IOU = 0.85  # accept a wrist refinement only with a tight silhouette fit
+WRIST_MAX_SHIFT_M = 0.015
+RIM_UP_DARK = 0.3  # wrist look-down: dark rim fraction of an upward opening (~0.6)
+RIM_NOT_UP_DARK = 0.1
+RIM_COVERED_DARK = 0.15  # after insertion the T head hides the socket rim  # socket fix-up and docking rounds
+# Hand-over spots inside both arms' top-down reach, clear of the socket target.
+HANDOVER_XY = {'female': np.array([-0.03, -0.11]), 'male': np.array([0.02, -0.13])}
+
+
+@dataclass
+class Outcome:
+    """Result of one arm's task."""
+
+    success: bool
+    steps: list = field(default_factory=list)
+    reason: str = ''
+
+
+def _rotation(block):
+    return Rotation.from_quat(np.roll(block.quat_wxyz, -1))
+
+
+def _top_z(part, rotation, origin):
+    return block_points(part, rotation, origin)[:, 2].max()
+
+
+class Assembly:
+    """Perceive-act-verify controller for both arms on one rig."""
+
+    def __init__(self, rig, config, log=print):
+        self.rig, self.config, self.log = rig, config, log
+        self.mat_z = config['mat_m'][2]
+        self.cameras = load_cameras(config)
+        self.left = Skills(rig, 'left', self.mat_z, log)
+        self.right = Skills(rig, 'right', self.mat_z, log)
+        self.found = {}
+        right_base = self.right.arm.base_xy
+        bearing = math.atan2(*(SOCKET_TARGET_XY - right_base)[::-1])
+        self.socket_yaw = bearing  # mod pi/2 matters (square hole)
+
+    def free_spot(self, skills, bearing, moving, avoid_target=True):
+        """Mat spot near (bearing, 0.2 m) from an arm, clear of the other blocks."""
+        others = [self._grasp_point(b)[:2] for kind, b in self.found.items() if kind != moving]
+        if avoid_target:
+            others.append(SOCKET_TARGET_XY)
+        best = None
+        for d_bearing in np.radians(np.arange(-45, 46, 5)):
+            for radius in (0.2, 0.19, 0.21, 0.18, 0.22, 0.17, 0.23):
+                angle = bearing + d_bearing
+                xy = skills.arm.base_xy + radius * np.array([math.cos(angle), math.sin(angle)])
+                (x0, x1), (y0, y1) = MAT_SPOT_AREA
+                if not (x0 <= xy[0] <= x1 and y0 <= xy[1] <= y1):
+                    continue
+                gaps = [np.linalg.norm(xy - o) for o in others]
+                needed = [TARGET_CLEARANCE_M if avoid_target and k == len(others) - 1
+                          else CLEARANCE_M for k in range(len(others))]
+                if any(g < n for g, n in zip(gaps, needed)):
+                    continue
+                cost = abs(d_bearing) + 3 * abs(radius - STATION_RADIUS_M)
+                if best is None or cost < best[0]:
+                    best = (cost, xy)
+        if best is None:
+            raise PlanError(f'no free spot for the {moving} near the {skills.side} arm')
+        return best[1]
+
+    # ------------------------------------------------------------------- perception
+    def perceive(self):
+        """Arms out of view, then blocks keyed by kind (best estimate each)."""
+        blocks, diagnostics = detect_blocks(self.rig.images(), self.cameras, self.config)
+        found = {}
+        for block in blocks:
+            found.setdefault(block.kind, block)
+        self.found = found
+        return found, diagnostics
+
+    def _vertical_grasp_point(self, part, rotation, origin, centre):
+        point = np.array(centre, float)
+        top = _top_z(part, rotation, origin)
+        point[2] = max(min(point[2] + 0.004, top - 0.009), self.mat_z + 0.012)
+        return point
+
+    # ------------------------------------------------------------------------ socket
+    def socket_ready(self, female):
+        """Opening seen facing up, inside the docking region, yaw within the tolerance."""
+        opening = female.opening
+        if opening.get('status') != 'seen' or not opening.get('up'):
+            return False
+        xy_error = np.linalg.norm(np.array(female.position_m[:2]) - SOCKET_TARGET_XY)
+        yaw_error = abs((female.yaw_rad - self.socket_yaw + math.pi / 4) % (math.pi / 2)
+                        - math.pi / 4)
+        return xy_error <= SOCKET_XY_TOLERANCE_M and yaw_error <= SOCKET_YAW_TOLERANCE_RAD
+
+    def socket_step(self, female):
+        """One action on the socket; returns a short description."""
+        message = self.bring_within_reach(female, self.left, self.right)
+        if message:
+            return message
+        female, _ = self.close_look(self.left, female)
+        if self.socket_ready(female):
+            self.left.home()
+            return 'socket confirmed ready by the wrist camera'
+        rotation, origin = _rotation(female), np.array(female.position_m)
+        opening = female.opening
+        direction = np.array(opening['direction'])
+        up = opening.get('status') == 'seen' and opening.get('up')
+        pairs = [g for g in female.grasp_faces if g['face_normal_up']]
+        if not up:
+            pairs = [g for g in pairs if abs(np.dot(g['closing_axis'], direction)) < 0.3]
+        if not pairs:
+            raise PlanError('no top-down grasp pair on the socket')
+        pair = min(pairs, key=lambda g: g['width_m'])
+        point = self._vertical_grasp_point('female', rotation, origin, pair['center_m'])
+        # Plan the destination first so the grasp roll keeps its joint5 roll reachable.
+        if up:
+            choices = [(axis, sign * np.array([math.cos(self.socket_yaw),
+                                               math.sin(self.socket_yaw), 0.0]))
+                       for sign in (1, -1) for axis in ([1.0, 0, 0], [0, 1.0, 0])]
+            destination = self.left.aligned_destination(SOCKET_TARGET_XY, choices)
+        else:
+            outward = None if direction[2] < -0.9 else rotation.inv().apply(direction)
+            station = self.free_spot(self.left, TURN_STATION_BEARING_RAD, 'female')
+            destination = self.left.turned_destination(station, outward)
+        held = self.left.grasp('female', rotation, origin, point, VERTICAL,
+                               np.array(pair['closing_axis']), destination)
+        if held is None:
+            self.left.home()
+            return 'grasp missed'
+        if up:
+            self.left.place_aligned_any(held, SOCKET_TARGET_XY, choices)
+            self.left.home()
+            return 'placed at the docking pose'
+        self.left.place_turned(held, station, outward)
+        self.left.home()
+        return f'quarter turn ({opening["status"]} opening, dir {np.round(direction, 2)})'
+
+    def close_look(self, arm, block):
+        """First-person refinement: wrist camera above the block, silhouette fit.
+
+        Returns (refined block, look record). Keeps the fixed-camera estimate when the
+        look pose is unreachable or the fit is poor. For the socket it also reads the rim:
+        an upward opening is confirmed (or ruled out) from straight above.
+        """
+        record = {'arm': arm.side, 'kind': block.kind}
+        try:
+            image, camera = wrist.look(arm, self._grasp_point(block))
+        except PlanError as error:
+            record['skipped'] = str(error)
+            return block, record
+        result = wrist.refine(block.kind, block.state, block.position_m[:2], block.yaw_rad,
+                              image, camera, self.mat_z)
+        refined = block
+        if result is not None:
+            shift = np.linalg.norm(np.subtract(result['xy_m'], block.position_m[:2]))
+            record.update(iou=round(result['iou'], 3), shift_mm=round(1000 * shift, 1))
+            if result['iou'] >= WRIST_MIN_IOU and shift <= WRIST_MAX_SHIFT_M:
+                refined = rebuild_block(block, result['xy_m'], result['yaw_rad'], self.mat_z)
+        if block.kind == 'female' and refined.state in ('opening_up', 'opening_down'):
+            dark = wrist.rim_dark_fraction(image, camera, refined.position_m[:2],
+                                           refined.yaw_rad, self.mat_z)
+            record['rim_dark'] = None if dark is None else round(dark, 2)
+            if dark is not None and dark >= RIM_UP_DARK:
+                refined = rebuild_block(refined, refined.position_m[:2], refined.yaw_rad,
+                                        self.mat_z, state='opening_up')
+                refined.opening = dict(refined.opening, status='seen', up=True,
+                                       direction=[0.0, 0.0, 1.0], source='wrist')
+            elif dark is not None and dark <= RIM_NOT_UP_DARK:
+                refined = rebuild_block(refined, refined.position_m[:2], refined.yaw_rad,
+                                        self.mat_z, state='opening_down')
+                refined.opening = dict(refined.opening, up=False, direction=[0.0, 0.0, -1.0],
+                                       status=('seen' if refined.opening.get('status') == 'seen'
+                                               and not refined.opening.get('up') else 'hidden'),
+                                       source='wrist')
+        self.log(f'{arm.side}: wrist look {record}')
+        return refined, record
+
+    def rim_covered(self, check):
+        """Wrist look straight down at the socket: True if its rim is hidden by a T head.
+
+        None when the look is not possible (then the fixed-camera check stands alone).
+        """
+        xy, yaw = np.array(check['xy_m']), check['yaw_rad']
+        try:
+            image, camera = wrist.look(self.right, np.r_[xy, self.mat_z + 0.036])
+        except PlanError:
+            return None
+        dark = wrist.rim_dark_fraction(image, camera, xy, yaw, self.mat_z)
+        self.right.home()
+        return None if dark is None else bool(dark <= RIM_COVERED_DARK)
+
+    def _grasp_point(self, block):
+        """Centre of the block's grasp region (head for the T)."""
+        if block.kind == 'male':
+            return np.array(block.head_center_m)
+        rotation = _rotation(block)
+        return block_points('female', rotation, np.array(block.position_m)).mean(axis=0)
+
+    def bring_within_reach(self, block, owner, helper):
+        """Drag in or hand over a block the owning arm cannot grasp top-down.
+
+        Returns a step description, or None when the owner can already reach it.
+        """
+        centre = self._grasp_point(block)
+        if owner.reach(centre) <= TOP_DOWN_REACH_M:
+            return None
+        name = 'socket' if block.kind == 'female' else 'T'
+        if helper.reach(centre) <= TOP_DOWN_REACH_M:
+            block, _ = self.close_look(helper, block)
+            rotation, origin = _rotation(block), np.array(block.position_m)
+            # The other arm lifts it top-down and sets it down unchanged at the hand-over spot.
+            pairs = [g for g in block.grasp_faces if g['face_normal_up']]
+            if block.kind == 'male':
+                leg = np.array(block.leg_axis)
+                pairs = [g for g in pairs if abs(np.dot(g['closing_axis'], leg)) < 0.3] or pairs
+            if block.kind == 'male' and block.state == 'leg_up':
+                closing = rotation.apply([1, 0, 0])
+                point = self._vertical_grasp_point('male', rotation, origin,
+                                                   rotation.apply([0, 0, 0.0175]) + origin)
+            elif pairs:
+                pair = min(pairs, key=lambda g: g['width_m'])
+                closing = np.array(pair['closing_axis'])
+                point = self._vertical_grasp_point(block.kind, rotation, origin,
+                                                   pair['center_m'])
+            else:
+                raise PlanError(f'no top-down grasp to hand over the {name}')
+            # Keep the block's yaw (either way round): map a horizontal axis onto itself.
+            axis = next(a for a in ([1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0])
+                        if abs(rotation.apply(a)[2]) < 0.5)
+            world = rotation.apply(axis)
+            world = np.r_[world[:2], 0.0] / np.linalg.norm(world[:2])
+            choices = [(axis, world), (axis, -world)]
+            destination = helper.aligned_destination(HANDOVER_XY[block.kind], choices)
+            held = helper.grasp(block.kind, rotation, origin, point, VERTICAL, closing,
+                                destination)
+            if held is None:
+                helper.home()
+                return f'hand-over grasp of the {name} missed'
+            helper.place_aligned_any(held, HANDOVER_XY[block.kind], choices)
+            helper.home()
+            return f'{helper.side} arm handed the {name} over'
+        rotation, origin = _rotation(block), np.array(block.position_m)
+        arm = owner if owner.reach(centre) <= helper.reach(centre) else helper
+        arm.drag_in(block.kind, rotation, origin)
+        arm.home()
+        return f'{arm.side} arm dragged the {name} closer'
+
+    def recover(self):
+        """After a failed plan: put any held block back down and send both arms home."""
+        for arm in (self.left, self.right):
+            try:
+                arm.put_back()
+            except PlanError as error:
+                self.log(f'{arm.side}: put-back failed ({error}); opening in place')
+                arm.release(arm.arm.pitch_of(arm.current()))
+            arm.home()
+
+    def run_socket(self):
+        """Left-arm loop until the socket is ready at the docking pose."""
+        outcome = Outcome(False)
+        for _ in range(MAX_STEPS):
+            found, diagnostics = self.perceive()
+            female = found.get('female')
+            if female is None:
+                self.log(f'left: socket not found; seen {sorted(found)}, rejected '
+                         f'{[r["reason"] for r in diagnostics["rejected"]]}')
+                outcome.steps.append('socket not found')
+                continue
+            if self.socket_ready(female):
+                outcome.success = True
+                outcome.steps.append('socket ready')
+                return outcome
+            male = found.get('male')
+            try:
+                if male is not None and np.linalg.norm(
+                        np.array(male.head_center_m[:2]) - SOCKET_TARGET_XY) < BLOCKING_T_M:
+                    outcome.steps.append('cleared the docking spot: ' + self.male_step(male))
+                else:
+                    outcome.steps.append(self.socket_step(female))
+            except PlanError as error:
+                outcome.steps.append(f'plan failed: {error}')
+                self.recover()
+            self.log('left: ' + outcome.steps[-1])
+        outcome.reason = 'step budget exhausted'
+        return outcome
+
+    # ----------------------------------------------------------------------------- T
+    def _head_pair(self, male):
+        """Head face pair with a horizontal closing axis normal to the leg."""
+        leg = np.array(male.leg_axis)
+        pairs = [g for g in male.grasp_faces
+                 if g['face_normal_up'] and abs(np.dot(g['closing_axis'], leg)) < 0.3]
+        return min(pairs, key=lambda g: abs(g['closing_axis'][2])) if pairs else None
+
+    def male_staged(self, male):
+        """Lying near the staging spot with the leg pointing away from the right arm."""
+        if not male.state.startswith('lying'):
+            return False
+        head = np.array(male.head_center_m)
+        if not STAGING_REACH_M[0] <= self.right.reach(head) <= STAGING_REACH_M[1]:
+            return False
+        if np.linalg.norm(head[:2] - SOCKET_TARGET_XY) < TARGET_CLEARANCE_M:
+            return False
+        leg = np.array(male.leg_axis[:2])
+        out = self.right.arm.radial(head)
+        return float(leg @ out / max(np.linalg.norm(leg), 1e-9)) >= LEG_OUTWARD_MIN_COS
+
+    def male_step(self, male):
+        """One action on the T that is not yet staged."""
+        message = self.bring_within_reach(male, self.right, self.left)
+        if message:
+            return message
+        male, _ = self.close_look(self.right, male)
+        rotation, origin = _rotation(male), np.array(male.position_m)
+        staging = self.free_spot(self.right, STAGING_BEARING_RAD, 'male')
+        if male.state == 'leg_up':
+            closing = rotation.apply([1, 0, 0])
+            centre = rotation.apply([0, 0, 0.0175]) + origin
+            point = self._vertical_grasp_point('male', rotation, origin, centre)
+            held = self.right.grasp('male', rotation, origin, point, VERTICAL, closing,
+                                    self.right.turned_destination(staging, None))
+            if held is None:
+                self.right.home()
+                return 'grasp missed'
+            self.right.place_turned(held, staging)
+            self.right.home()
+            return 'laid the inverted T down'
+        pair = self._head_pair(male)
+        if pair is None:
+            raise PlanError('no top-down head grasp')
+        point = self._vertical_grasp_point('male', rotation, origin, pair['center_m'])
+        out = np.r_[self.right.arm.radial(staging), 0.0]
+        if male.state == 'leg_down':
+            destination = self.right.turned_destination(staging, None)
+        else:
+            destination = self.right.aligned_destination(staging, [([0.0, 0.0, 1.0], out)])
+        held = self.right.grasp('male', rotation, origin, point, VERTICAL,
+                                np.array(pair['closing_axis']), destination)
+        if held is None:
+            self.right.home()
+            return 'grasp missed'
+        if male.state == 'leg_down':
+            self.right.place_turned(held, staging)
+            self.right.home()
+            return 'tipped the standing T over'
+        self.right.place_aligned_any(held, staging, [([0.0, 0.0, 1.0], out)])
+        self.right.home()
+        return 'staged the T leg-outward'
+
+    def dock(self, male, female):
+        """Wrist looks at the socket and the T, lean head grasp, tip the leg down, insert."""
+        female, look = self.close_look(self.right, female)
+        if not self.socket_ready(female):
+            self.right.home()
+            return False, f'socket not ready on close look ({look})'
+        male, _ = self.close_look(self.right, male)
+        rotation, origin = _rotation(male), np.array(male.position_m)
+        pair = self._head_pair(male)
+        if pair is None:
+            raise PlanError('no head grasp for docking')
+        closing = np.array(pair['closing_axis'])
+        held, _ = self.right.grasp_lean('male', rotation, origin, np.array(pair['center_m']),
+                                        closing)
+        if held is None:
+            self.right.home()
+            return False, 'lean grasp missed'
+        f_rotation = _rotation(female)
+        hole_top = np.array(female.position_m) + f_rotation.apply([0, 0, 0.027])
+        self.right.insert(held, hole_top)
+        self.right.home()
+        return True, 'inserted'
+
+    def run_male(self):
+        """Right-arm loop; docks only while the socket is ready, verifies the assembly."""
+        outcome = Outcome(False)
+        for _ in range(MAX_STEPS):
+            images = self.rig.images()
+            check = assembly_check(images, self.cameras, self.config, SOCKET_TARGET_XY,
+                                   self.socket_yaw)
+            found, _ = self.perceive()
+            loose = found.get('male')
+            if loose is not None and np.linalg.norm(np.array(loose.head_center_m[:2])
+                                                    - SOCKET_TARGET_XY) > 0.03:
+                check['assembled'] = False  # the T is seen elsewhere on the mat
+            self.log(f'right: assembly check {({k: (round(v, 3) if isinstance(v, float) else v) for k, v in check.items() if k not in ("xy_m", "cameras")})}')
+            if check.get('assembled'):
+                covered = self.rim_covered(check)
+                self.log(f'right: wrist rim check after insertion: {covered}')
+                if covered is False:
+                    check['assembled'] = False
+            if check.get('assembled'):
+                outcome.success = True
+                outcome.steps.append('assembled (verified: stacked silhouette '
+                                     f'IoU {check["iou_assembled"]:.2f} vs socket '
+                                     f'{check["iou_socket"]:.2f})')
+                return outcome
+            male, female = found.get('male'), found.get('female')
+            if male is None:
+                outcome.steps.append('T not found')
+                continue
+            head = np.array(male.head_center_m)
+            self.log(f'right: T {male.state} head {np.round(head, 3)} leg '
+                     f'{np.round(male.leg_axis, 2)} reach {self.right.reach(head):.3f}')
+            try:
+                if self.male_staged(male):
+                    if female is None or not self.socket_ready(female):
+                        outcome.reason = 'socket not ready'
+                        return outcome
+                    _, message = self.dock(male, female)
+                    if message.startswith('socket not ready'):
+                        outcome.steps.append(message)
+                        outcome.reason = 'socket not ready'
+                        return outcome
+                else:
+                    message = self.male_step(male)
+            except PlanError as error:
+                message = f'plan failed: {error}'
+                self.recover()
+            outcome.steps.append(message)
+            self.log('right: ' + message)
+        outcome.reason = 'step budget exhausted'
+        return outcome
+
+    def run(self):
+        """Socket first, then the T; a socket knocked out of place is fixed and retried."""
+        right = Outcome(False, reason='socket failed')
+        for _ in range(MAX_ROUNDS):
+            left = self.run_socket()
+            if not left.success:
+                return left, right
+            right = self.run_male()
+            if right.success or right.reason != 'socket not ready':
+                return left, right
+            self.log('socket left the docking pose; fixing it and retrying')
+        return left, right

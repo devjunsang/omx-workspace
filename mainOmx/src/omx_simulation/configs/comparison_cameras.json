@@ -1,0 +1,6 @@
+{
+  "wrist_left": "observation.images.rgb.camera1",
+  "wrist_right": "observation.images.rgb.camera2",
+  "camera3": "observation.images.rgb.camera3",
+  "camera4": "observation.images.rgb.camera4"
+}
