@@ -40,6 +40,22 @@ CONTAINER = 'open_manipulator'
 # (Task_5 demos). Left: the guard min 0.078 is within 0.005 rad of holding the U (0.083,
 # Task_6 demos), so a miss cannot be told from the gripper: None = not checked.
 HOLDING_MIN_RAD = {'right': -0.01, 'left': None}
+# Gripper close command = the Leader fully squeezed (Task_6 left / Task_5 right demos).
+# gripper_guard still clamps it to devices.json gripper_limits_rad min.
+GRIPPER_CLOSE_RAD = {'left': -0.181, 'right': -0.199}
+# Wrist view (undistorted px, wrist.block_blob) of the block between the fingers just
+# after they stopped on it in good real demonstrations: median centre, edge angle, area,
+# and the grasp pitch it holds for. Task_6 left socket top-down: 26 holds (cx IQR
+# 452-456, cy IQR 212-247; pad 24-27 mm above the mat, pitch 81-87 deg). Task_5 right T
+# head lean grasp: 9 holds (pitch 27-33 deg, pad ~14 mm). Starting values for
+# Skills.servo_grasp (position only), to be refined on hardware. UNVERIFIED.
+# Source: data/twin_validation/task2-real-20261211/demo_grasp_pixels.py
+GRASP_VIEW_REFERENCE = {
+    ('left', 'female'): {'cx': 454.5, 'cy': 228.0, 'angle': 2.5, 'area': 135312,
+                         'pitch_deg': 84.0},
+    ('right', 'male'): {'cx': 447.0, 'cy': 205.0, 'angle': -1.0, 'area': 72057,
+                        'pitch_deg': 28.0},
+}
 CYCLO_CONTAINER = 'cyclo_intelligence'
 # OMX_BRIDGE_DOMAIN overrides the domain for isolated mock tests only.
 ROS_ENV = ('source /opt/ros/jazzy/setup.bash; source /root/ros2_ws/install/setup.bash; '
@@ -82,6 +98,8 @@ class RealRig:
         self.operator_lock = threading.Lock()
         self.envelope = np.asarray(JOINT_ENVELOPE_RAD, float)
         self.holding_min_rad = dict(HOLDING_MIN_RAD)
+        self.gripper_close_rad = dict(GRIPPER_CLOSE_RAD)
+        self.grasp_view_reference = dict(GRASP_VIEW_REFERENCE)
 
     # -------------------------------------------------------------------- connection
     def start_bridge(self):

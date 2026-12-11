@@ -15,10 +15,15 @@ from .parts import GROUPS
 from .twin_rig import GRIPPER_CLOSE, GRIPPER_OPEN
 
 APPROACH_LIFT_M = 0.06
-# Pre-grasp wrist correction: accept a tight fit; ignore sub-millimetre shifts.
-PRE_GRASP_MIN_IOU = 0.8
-PRE_GRASP_MIN_SHIFT_M = 0.001
-PRE_GRASP_LOOK_LIFT_M = 0.025  # fingertips still above a 27 mm block top
+# Grasp servo at grasp height (open fingers around the block, wrist camera feedback).
+SERVO_STEPS = 8
+SERVO_DONE_PX = 4.0  # a clipped close view moves less than the block: judge in pixels
+SERVO_GAIN = 0.5
+SERVO_YAW = False
+SERVO_PITCH_DEG = 10.0  # the reference view holds near the demonstrations' pitch
+SERVO_DONE_RAD = math.radians(1.5)
+SERVO_STEP_M = 0.006  # per step; the open fingers clear the block by ~8 mm a side
+SERVO_STEP_RAD = math.radians(10)
 CARRY_HEIGHT_M = 0.09
 FINGER_CLEARANCE_M = 0.002
 # Measured gripper value above this (robot frame) means something is between the fingers.
@@ -79,6 +84,7 @@ class Skills:
         self.offset = 0 if side == 'left' else 6
         self.seed = None
         self.grasped_at = None
+        self.close_rad = getattr(rig, 'gripper_close_rad', {}).get(side, GRIPPER_CLOSE)
         # Gravity feedforward through the servo's position gain: a P servo holding a
         # load torque stops short by torque / kp. Gains come from the twin's motor model
         # (configs/scene.json motor_servo, UNVERIFIED on hardware).
@@ -205,28 +211,69 @@ class Skills:
         return self.rig.joints(self.side)[1] > threshold
 
     # ----------------------------------------------------------------------- grasping
-    def pre_grasp_shift(self, part, rotation, origin):
-        """Horizontal correction (3,) from the wrist camera above a grasp, or None."""
+    def servo_grasp(self, part, rotation, origin, point, pitch, closing, q):
+        """Feedback at grasp height with open fingers: move until the wrist view of the block
+        matches the demonstrations' grasp view (rig.grasp_view_reference, real rig only: the
+        twin's wrist camera does not match the real one).
+
+        Pure image comparison on the same camera, so a wrong camera mount does not matter;
+        the camera model only gives the direction and size of each correction step.
+        Returns the corrected (point, origin, rotation, closing, q) in the arm model frame.
+        """
         from . import wrist
-        try:
-            self.rig.step_for(0.2)
-            image = wrist.undistort(self.rig.wrist_image(self.side), self.rig.config,
-                                    self.side)
-            camera = wrist.wrist_camera(self.rig.config, self.side, self.arm, self.current())
-            result = wrist.refine_shift(part, rotation, origin, image, camera)
-        except Exception as error:  # noqa: BLE001 - a failed look keeps the plan
-            self.log(f'{self.side}: pre-grasp wrist look failed ({error})')
-            return None
-        if result is None:
-            self.log(f'{self.side}: pre-grasp wrist look: block not in view')
-            return None
-        dx, dy = result['shift_m']
-        record = f'shift {1000 * dx:+.1f}/{1000 * dy:+.1f} mm iou {result["iou"]:.2f}'
-        if result['iou'] < PRE_GRASP_MIN_IOU or math.hypot(dx, dy) < PRE_GRASP_MIN_SHIFT_M:
-            self.log(f'{self.side}: pre-grasp wrist look {record} (kept)')
-            return None
-        self.log(f'{self.side}: pre-grasp wrist look {record} (applied)')
-        return np.array([dx, dy, 0.0])
+        reference = getattr(self.rig, 'grasp_view_reference', {}).get((self.side, part))
+        if reference is None:
+            return point, origin, rotation, closing, q
+        for step in range(SERVO_STEPS):
+            try:
+                self.rig.step_for(0.2)
+                image = wrist.undistort(self.rig.wrist_image(self.side), self.rig.config,
+                                        self.side)
+                camera = wrist.wrist_camera(self.rig.config, self.side, self.arm,
+                                            self.current())
+            except Exception as error:  # noqa: BLE001 - a failed look keeps the plan
+                self.log(f'{self.side}: grasp servo look failed ({error})')
+                break
+            blob = wrist.block_blob(image)
+            if blob is None:
+                self.log(f'{self.side}: grasp servo: block not in view (kept)')
+                break
+            cx, cy, angle, area = blob
+            error_px = np.array([cx - reference['cx'], cy - reference['cy']])
+            error_angle = math.radians((angle - reference['angle'] + 45) % 90 - 45)
+            jac, gain = wrist.pixel_jacobian(camera, origin, closing)
+            # Moving the fingers by m makes the block appear to move by -jac @ m.
+            move = np.linalg.solve(jac, error_px)
+            # Yaw from a 2D edge in this close, perspective view proved ambiguous in the twin
+            # (the view matched while the block was 20-27 deg off): position only for now.
+            turn_by = (error_angle / gain if SERVO_YAW and abs(gain) > 0.2 else 0.0)
+            record = (f'step {step}: px {error_px[0]:+.0f}/{error_px[1]:+.0f} angle '
+                      f'{math.degrees(error_angle):+.1f} deg area {area / reference["area"]:.2f}'
+                      f' -> move {1000 * move[0]:+.1f}/{1000 * move[1]:+.1f} mm'
+                      f' turn {math.degrees(turn_by):+.1f} deg')
+            if np.hypot(*error_px) < SERVO_DONE_PX and abs(turn_by) < SERVO_DONE_RAD:
+                self.log(f'{self.side}: grasp servo {record} (aligned)')
+                break
+            if not 0.5 < area / reference['area'] < 2.0:
+                self.log(f'{self.side}: grasp servo {record} (view unlike the demos, kept)')
+                break
+            self.log(f'{self.side}: grasp servo {record}')
+            move = SERVO_GAIN * move * min(1.0, SERVO_STEP_M / max(np.hypot(*move), 1e-9))
+            turn_by = float(np.clip(SERVO_GAIN * turn_by, -SERVO_STEP_RAD, SERVO_STEP_RAD))
+            turn = Rotation.from_rotvec([0, 0, turn_by])
+            # The fingers go to the block: in the model frame the block is `move` away
+            # and turned by -turn_by relative to the fingers' new closing axis.
+            point = point + np.r_[move, 0.0]
+            origin = origin + np.r_[move, 0.0]
+            closing = turn.apply(closing)
+            rotation = turn * rotation
+            try:
+                q = self.solve(point, pitch, closing, q[4] + turn_by)
+            except PlanError as error:
+                self.log(f'{self.side}: grasp servo stopped ({error})')
+                break
+            self.go(q, precise=True)
+        return point, origin, rotation, closing, q
 
     def grasp(self, part, rotation, origin, point, pitch, closing, destination=None):
         """Open, approach, close on a block and lift; returns Held or None if empty.
@@ -243,20 +290,12 @@ class Skills:
         pre = point + np.array([0, 0, APPROACH_LIFT_M]) + back
         self.rig.gripper(self.side, GRIPPER_OPEN, 0.3)
         self.go(self.solve(pre, pitch, closing, q[4]))
-        if pitch >= math.radians(70):
-            # Wrist view just above the block (the tilted camera sees it only this low):
-            # shift the rest of the approach by what the arm missed.
-            near = point + np.array([0, 0, PRE_GRASP_LOOK_LIFT_M])
-            self.straight(pre, near, pitch, closing, q[4])
-            pre = near
-            shift = self.pre_grasp_shift(part, rotation, origin)
-            if shift is not None:
-                point, origin = point + shift, np.asarray(origin, float) + shift
-                q = self.solve(point, pitch, closing, q[4])
-                self.straight(pre, pre + shift, pitch, closing, q[4])
-                pre = pre + shift
         self.straight(pre, point, pitch, closing, q[4])
-        self.rig.gripper(self.side, GRIPPER_CLOSE, 0.6)
+        reference = getattr(self.rig, 'grasp_view_reference', {}).get((self.side, part))
+        if reference and abs(math.degrees(pitch) - reference['pitch_deg']) <= SERVO_PITCH_DEG:
+            point, origin, rotation, closing, q = self.servo_grasp(
+                part, rotation, np.asarray(origin, float), point, pitch, closing, q)
+        self.rig.gripper(self.side, self.close_rad, 0.6)
         self.grasped_at = (point.copy(), pitch, np.asarray(closing, float), q[4])
         # Block in the gripper from the measured arm pose. The fingers centre the gripped
         # faces and square them to the closing axis, so remove those components.
@@ -607,7 +646,7 @@ class Skills:
         out = np.r_[radial, 0.0]
         far = max((points - centre)[:, :2] @ radial)
         tangent = np.array([-radial[1], radial[0], 0.0])
-        self.rig.gripper(self.side, GRIPPER_CLOSE, 0.3)
+        self.rig.gripper(self.side, self.close_rad, 0.3)
         last = None
         options = [(d, h) for h in (0.010, 0.013, 0.016) for d in (60, 50, 70, 40)]
         for degrees, height in options:

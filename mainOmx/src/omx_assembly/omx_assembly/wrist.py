@@ -195,3 +195,219 @@ def refine_shift(part, rotation, position, image, camera, max_shift_m=0.012):
                             'xatol': 5e-5, 'fatol': 1e-4, 'maxiter': 200})
     return {'shift_m': fit.x.tolist(), 'iou': -float(fit.fun)}
 
+
+# Grasp-height view: fingers are dark, blocks bright, the mat in between (HSV V, 0-255).
+# Real: fingers ~0, mat 120-145, block 170-190. Twin: fingers 60-77, mat ~122, block ~226.
+FINGER_MAX_V = 90
+BLOCK_MIN_V = 155
+FINGER_MIN_PX = 1500
+
+
+def _fingers(image):
+    """Inner-edge pixels (x, y) of the left and right finger, or None if one is missing."""
+    v = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)[..., 2]
+    dark = np.uint8(v < FINGER_MAX_V)
+    dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(dark)
+    h, w = dark.shape
+    left = np.zeros_like(dark, bool)
+    right = np.zeros_like(dark, bool)
+    for i in range(1, count):
+        x, y, bw, bh, area = stats[i]
+        if area < FINGER_MIN_PX:
+            continue
+        if x == 0:
+            left |= labels == i
+        elif x + bw == w:
+            right |= labels == i
+    rows = np.where(left.any(1) & right.any(1))[0]
+    if len(rows) < 20:
+        return None
+    lx = np.array([np.where(left[r])[0].max() for r in rows])
+    rx = np.array([np.where(right[r])[0].min() for r in rows])
+    keep = rx > lx + 20
+    if keep.sum() < 20:
+        return None
+    rows, lx, rx = rows[keep], lx[keep], rx[keep]
+    return np.c_[lx, rows], np.c_[rx, rows]
+
+
+def grasp_view(part, rotation, origin, image, camera, pad_z, max_shift_m=0.02):
+    """Block pose relative to the open fingers at grasp height (feedback, no mount trust).
+
+    The block (silhouette fit, shift + yaw) and the finger inner edges (projected on the
+    pad plane) are measured through the same camera model, so a wrong camera mount moves
+    both alike and mostly cancels. Returns {'shift_m' (block centre - finger midpoint,
+    World xy), 'dyaw_rad' (block faces vs closing axis, within +-45 deg), 'iou'} or None.
+    """
+    fingers = _fingers(image)
+    if fingers is None:
+        return None
+    left, right = ([camera.pixel_on_plane(p, pad_z)[:2] for p in side] for side in fingers)
+    left, right = np.array(left), np.array(right)
+    middle = np.mean((left + right) / 2, axis=0)
+    closing = np.mean(right - left, axis=0)
+    closing /= np.linalg.norm(closing)
+    v = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)[..., 2]
+    mask = _blob_near(v > BLOCK_MIN_V, camera, np.asarray(origin, float))
+    if mask is None:
+        return None
+    visible = v >= FINGER_MAX_V  # the fingers hide parts of the block: score only the rest
+    origin = np.asarray(origin, float)
+    from scipy.spatial.transform import Rotation
+
+    def pose(d):
+        turn = Rotation.from_rotvec([0, 0, d[2]])
+        return turn * rotation, origin + np.r_[d[0], d[1], 0.0]
+
+    def loss(d):
+        if np.hypot(d[0], d[1]) > max_shift_m or abs(d[2]) > math.radians(30):
+            return 1.0
+        predicted = _render(part, *pose(d), camera, mask.shape) & visible
+        return -np.count_nonzero(predicted & mask) / max(1, np.count_nonzero(predicted | mask))
+
+    best = None
+    for yaw0 in (0.0, math.radians(10), -math.radians(10)):
+        start = np.array([0.0, 0.0, yaw0])
+        fit = minimize(loss, start, method='Nelder-Mead', options={'initial_simplex': np.vstack(
+            [start, start + np.diag([0.003, 0.003, math.radians(4)])]), 'xatol': 5e-5,
+            'fatol': 1e-4, 'maxiter': 300})
+        if best is None or fit.fun < best.fun:
+            best = fit
+    turned, centre = pose(best.x)
+    # Block face direction closest to the closing axis, as a signed angle (mod 90 deg).
+    axis_x = turned.apply([1.0, 0, 0])[:2]
+    angle = math.atan2(closing[0] * axis_x[1] - closing[1] * axis_x[0], closing @ axis_x)
+    dyaw = (angle + math.pi / 4) % (math.pi / 2) - math.pi / 4
+    return {'shift_m': (centre[:2] - middle).tolist(), 'dyaw_rad': float(dyaw),
+            'iou': -float(best.fun), 'middle_xy': middle.tolist()}
+
+
+def block_vs_tool(part, rotation, tool, mat_z, image, camera, closing, max_shift_m=0.025):
+    """Block centre relative to the tool point, in the gripper's closing/across axes.
+
+    Fits the block silhouette (shift + yaw, finger pixels ignored) through the camera model.
+    A wrong camera mount biases this alike for the demonstrations and for our runs, so
+    compare it with a reference measured the same way (SERVO_REFERENCE), not with zero.
+    `rotation` is the block rotation guess (faces square to `closing`), centred under
+    `tool` at its resting height. Returns {'closing_m', 'across_m', 'dyaw_rad', 'iou'}.
+    """
+    from scipy.spatial.transform import Rotation
+    from .parts import resting_height_m
+    v = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)[..., 2]
+    origin = np.r_[np.asarray(tool, float)[:2], mat_z + resting_height_m(part, rotation)]
+    mask = _blob_near(v > BLOCK_MIN_V, camera, origin)
+    if mask is None:
+        return None
+    visible = v >= FINGER_MAX_V
+
+    def pose(d):
+        turn = Rotation.from_rotvec([0, 0, d[2]])
+        return turn * rotation, origin + np.r_[d[0], d[1], 0.0]
+
+    def loss(d):
+        if np.hypot(d[0], d[1]) > max_shift_m or abs(d[2]) > math.radians(35):
+            return 1.0
+        predicted = _render(part, *pose(d), camera, mask.shape) & visible
+        return -np.count_nonzero(predicted & mask) / max(1, np.count_nonzero(predicted | mask))
+
+    best = None
+    for start in ([0, 0, 0], [0, 0, math.radians(12)], [0, 0, -math.radians(12)],
+                  [0.008, 0, 0], [-0.008, 0, 0], [0, 0.008, 0], [0, -0.008, 0]):
+        start = np.asarray(start, float)
+        fit = minimize(loss, start, method='Nelder-Mead', options={'initial_simplex': np.vstack(
+            [start, start + np.diag([0.003, 0.003, math.radians(4)])]), 'xatol': 5e-5,
+            'fatol': 1e-4, 'maxiter': 300})
+        if best is None or fit.fun < best.fun:
+            best = fit
+    c = np.asarray(closing, float)[:2]
+    c = c / np.linalg.norm(c)
+    across = np.array([-c[1], c[0]])
+    d = best.x[:2]
+    dyaw = (best.x[2] + math.pi / 4) % (math.pi / 2) - math.pi / 4
+    return {'closing_m': float(d @ c), 'across_m': float(d @ across), 'dyaw_rad': float(dyaw),
+            'iou': -float(best.fun)}
+
+
+def segment(image):
+    """(block, finger, mat) masks of a close wrist view by colour, robust to the gripper's
+    shadow: the mat is teal, blocks are pale (white PLA; pink in the twin), fingers dark.
+    Real, measured 2026-12-11 under the gripper: mat H~89 S~72 V~112, block S 25-36
+    V 130-162, finger V~45.
+    """
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    h, s, v = (hsv[..., k].astype(np.int16) for k in range(3))
+    finger = v < 70
+    mat = (h >= 70) & (h <= 110) & (s > 45) & ~finger
+    block = (v >= 100) & ((s < 60) | (v > 200)) & ~mat
+    return block, finger, mat
+
+
+def block_blob(image):
+    """Largest pale blob of an (undistorted) wrist view: (cx, cy, angle_deg, area_px).
+
+    angle_deg is the block's edge direction vs the image x axis, folded into [-45, 45),
+    from the outline where it borders the mat (the image border and the fingers cut it).
+    Pure image measurement, compared with the demonstrations' grasp views.
+    """
+    block, _, mat = segment(image)
+    mask = cv2.morphologyEx(np.uint8(block), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    count, labels, stats, centres = cv2.connectedComponentsWithStats(mask)
+    if count < 2:
+        return None
+    i = 1 + int(np.argmax(stats[1:, 4]))
+    if stats[i, 4] < 5000:
+        return None
+    blob = np.uint8(labels == i)
+    contours, _ = cv2.findContours(blob, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    edge = max(contours, key=len)[:, 0, :]
+    rows, cols = blob.shape
+    near_mat = cv2.dilate(np.uint8(mat), np.ones((7, 7), np.uint8)).astype(bool)
+    inside = ((edge[:, 0] > 3) & (edge[:, 0] < cols - 4) & (edge[:, 1] > 3)
+              & (edge[:, 1] < rows - 4))
+    own = edge[inside & near_mat[edge[:, 1], edge[:, 0]]]
+    if len(own) < 40:
+        return None
+    return (float(centres[i][0]), float(centres[i][1]), float(_edge_angle(own)),
+            int(stats[i, 4]))
+
+
+def _edge_angle(points):
+    """Dominant edge direction of an outline (deg, folded into [-45, 45)): histogram of
+    the local tangent directions, weighted by length, mod 90 deg (box edges)."""
+    p = points.astype(float)
+    d = np.roll(p, -15, axis=0) - p  # 15 px spans: pixel steps would quantise the angle
+    keep = (np.hypot(d[:, 0], d[:, 1]) > 12.0) & (np.hypot(d[:, 0], d[:, 1]) < 16.0)
+    theta = np.degrees(np.arctan2(d[keep, 1], d[keep, 0])) % 90.0
+    hist, bins = np.histogram(theta, bins=90, range=(0, 90))
+    hist = np.convolve(np.r_[hist[-2:], hist, hist[:2]], np.ones(5), 'valid')
+    k = int(np.argmax(hist))
+    window = (theta - (k + 0.5) + 45) % 90 - 45
+    near = np.abs(window) < 6
+    angle = (k + 0.5) + (np.mean(window[near]) if near.any() else 0.0)
+    return (angle + 45) % 90 - 45
+
+
+def pixel_jacobian(camera, point, closing, step=0.002):
+    """Image motion of a World point under small World moves (2x2, px per m) and the image
+    rotation of a closing-axis edge per rad of World yaw (sign and gain)."""
+    point = np.asarray(point, float)
+    base = camera.project(point[None])[0]
+    jac = np.zeros((2, 2))
+    for k in range(2):
+        d = np.zeros(3); d[k] = step
+        jac[:, k] = (camera.project((point + d)[None])[0] - base) / step
+    c = np.r_[np.asarray(closing, float)[:2], 0.0]
+    c /= np.linalg.norm(c)
+
+    def edge_angle(direction):
+        a, b = camera.project(np.vstack([point - 0.01 * direction, point + 0.01 * direction]))
+        return math.atan2(b[1] - a[1], b[0] - a[0])
+
+    turn = 0.05
+    rotated = np.array([c[0] * math.cos(turn) - c[1] * math.sin(turn),
+                        c[0] * math.sin(turn) + c[1] * math.cos(turn), 0.0])
+    gain = (edge_angle(rotated) - edge_angle(c)) / turn
+    return jac, gain
+

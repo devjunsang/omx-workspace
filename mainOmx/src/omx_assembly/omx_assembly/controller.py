@@ -38,6 +38,10 @@ SPOT_TRIALS = 24  # free spots tried for a reachable destination roll
 MAX_ROUNDS = 3
 WRIST_MIN_IOU = 0.85  # accept a wrist refinement only with a tight silhouette fit
 WRIST_MAX_SHIFT_M = 0.015
+# Socket top-down grasp as in the real Task_6 demonstrations (median of 24 good holds):
+# approach pitched 84 deg, finger-pad centre 2 mm below the socket top. UNVERIFIED.
+SOCKET_GRASP_PITCH = math.radians(84.0)
+SOCKET_PAD_BELOW_TOP_M = 0.002
 RIM_UP_DARK = 0.3  # wrist look-down: dark rim fraction of an upward opening (~0.6)
 RIM_NOT_UP_DARK = 0.1
 RIM_COVERED_DARK = 0.15  # after insertion the T head hides the socket rim  # socket fix-up and docking rounds
@@ -142,6 +146,11 @@ class Assembly:
     def _vertical_grasp_point(self, part, rotation, origin, centre):
         point = np.array(centre, float)
         top = _top_z(part, rotation, origin)
+        if part == 'female':
+            # Real Task_6 demonstrations: finger-pad centre 24-27 mm above the mat on the
+            # 27 mm socket, i.e. about 2 mm below its top (starting value, UNVERIFIED).
+            point[2] = max(top - SOCKET_PAD_BELOW_TOP_M, self.mat_z + 0.012)
+            return point
         point[2] = max(min(point[2] + 0.004, top - 0.009), self.mat_z + 0.012)
         return point
 
@@ -200,7 +209,8 @@ class Assembly:
             destination = self.left.aligned_destination(SOCKET_TARGET_XY, choices)
         else:
             outward = None if direction[2] < -0.9 else rotation.inv().apply(direction)
-            grasp = ('female', rotation, origin, point, VERTICAL, np.array(pair['closing_axis']))
+            grasp = ('female', rotation, origin, point, SOCKET_GRASP_PITCH,
+                     np.array(pair['closing_axis']))
             try:
                 station, destination = self.spot_with_roll(
                     self.left, TURN_STATION_BEARING_RAD, 'female', grasp,
@@ -221,7 +231,7 @@ class Assembly:
                 self.left.place_aligned_any(held, station, choices)
                 self.left.home()
                 return 'turned the socket opening sideways (regrasp to turn)'
-        held = self.left.grasp('female', rotation, origin, point, VERTICAL,
+        held = self.left.grasp('female', rotation, origin, point, SOCKET_GRASP_PITCH,
                                np.array(pair['closing_axis']), destination)
         if held is None:
             self.left.home()
@@ -332,7 +342,8 @@ class Assembly:
             # Any quarter yaw will do (the owner re-plans); four choices keep a roll in range.
             choices = [(axis, world), (axis, -world), (axis, side), (axis, -side)]
             destination = helper.aligned_destination(HANDOVER_XY[block.kind], choices)
-            held = helper.grasp(block.kind, rotation, origin, point, VERTICAL, closing,
+            pitch = SOCKET_GRASP_PITCH if block.kind == 'female' else VERTICAL
+            held = helper.grasp(block.kind, rotation, origin, point, pitch, closing,
                                 destination)
             if held is None:
                 helper.home()
