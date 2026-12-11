@@ -13,6 +13,12 @@ from urllib.parse import unquote, urlparse
 from urllib.request import Request, urlopen
 
 
+CAMERA_NAMES = {"hand.mp4": "핸드", "top.mp4": "탑뷰", "hand_right.mp4": "오른쪽 핸드"}
+DASHBOARD = "종합 보고"
+LEGACY_DASHBOARD = "시간 탐색"
+TIMELINE_SOURCE = "시간축 데이터"
+
+
 def office_program():
     return next((p for p in sorted(Path("/opt").glob("libreoffice*/program"), reverse=True)
                  if (p / "soffice").is_file() and (p / "python").is_file()), None)
@@ -28,13 +34,14 @@ def local_video(argument):
 
 
 def associated_report(video):
-    if video is None or video.name not in ("hand.mp4", "top.mp4", "hand_right.mp4"):
+    if video is None or video.name not in CAMERA_NAMES:
         return None
     for ancestor in video.parents:
         if ancestor.name == "부하 영상":
             session = video.relative_to(ancestor).parent
             return ancestor.parent / session.parent / (session.name + ".xlsx")
-    return None
+    bundled = video.with_name("report.xlsx")
+    return bundled if bundled.is_file() else None
 
 
 def connect_calc(pipe, attempts=40):
@@ -60,6 +67,42 @@ def workbook(desktop, report):
     if doc is None:
         raise RuntimeError("Calc에서 보고서를 열 수 없습니다")
     return doc
+
+
+def report_started(doc):
+    sheets = doc.Sheets
+    if sheets.hasByName(TIMELINE_SOURCE):
+        started = sheets.getByName(TIMELINE_SOURCE).getCellRangeByName("Y1").String
+        if started:
+            return started
+    if sheets.hasByName("요약"):
+        return sheets.getByName("요약").getCellRangeByName("D2").String
+    return ""
+
+
+def is_active_report_copy(active, report, doc):
+    active_url = getattr(active, "URL", "")
+    active_path = local_video(active_url) if active_url else None
+    sheets = getattr(active, "Sheets", None)
+    if sheets is None or not active_path or not active_path.stem.startswith(report.stem + "_"):
+        return False
+    if not (sheets.hasByName(DASHBOARD) or sheets.hasByName(LEGACY_DASHBOARD)):
+        return False
+    started = report_started(doc)
+    return bool(started and report_started(active) == started)
+
+
+def timeline_control(doc):
+    if doc.Sheets.hasByName(DASHBOARD):
+        return doc.Sheets.getByName(DASHBOARD), "E5", True
+    if doc.Sheets.hasByName(LEGACY_DASHBOARD):
+        return doc.Sheets.getByName(LEGACY_DASHBOARD), "B3", False
+    raise RuntimeError("이 보고서에는 시간 탐색 시트가 없습니다")
+
+
+def seek_value(elapsed, duration, steps, uses_seconds):
+    step = max(0, min(steps, round(steps * elapsed / duration)))
+    return step * duration / steps if uses_seconds else step
 
 
 def frame_mapping(sheet, camera, first_column=0):
@@ -148,21 +191,17 @@ def follow(program, report, video, lock_path):
         desktop = connect_calc(pipe)
     active = desktop.CurrentComponent
     doc = workbook(desktop, report)
-    active_path = local_video(getattr(active, "URL", ""))
-    if (active_path and active_path.stem.startswith(report.stem + "_")
-            and active.Sheets.hasByName("시간 탐색")
-            and active.Sheets.getByName("요약").getCellRangeByName("D2").String
-            == doc.Sheets.getByName("요약").getCellRangeByName("D2").String):
+    if is_active_report_copy(active, report, doc):
         doc = active
-    sheet = doc.Sheets.getByName("시간 탐색")
-    source = doc.Sheets.getByName("시간축 데이터")
+    sheet, control_address, uses_seconds = timeline_control(doc)
+    source = doc.Sheets.getByName(TIMELINE_SOURCE)
     cursor = source.createCursor()
     cursor.gotoEndOfUsedArea(False)
     steps = int(source.getCellRangeByName("Z1").Value) or cursor.RangeAddress.EndRow - 1
     duration = source.getCellByPosition(0, steps + 1).Value
     if steps <= 0 or duration <= 0:
         raise RuntimeError("이 보고서에는 탐색 가능한 녹화 시간이 없습니다")
-    camera = {"hand.mp4": "핸드", "top.mp4": "탑뷰", "hand_right.mp4": "오른쪽 핸드"}[video.name]
+    camera = CAMERA_NAMES[video.name]
     if doc.Sheets.hasByName("카메라 프레임"):
         mapping = frame_mapping(doc.Sheets.getByName("카메라 프레임"), camera)
     else:
@@ -173,7 +212,7 @@ def follow(program, report, video, lock_path):
     controller.select(sheet.getCellRangeByName("A1"))
     controller.setFirstVisibleRow(0)
     controller.setFirstVisibleColumn(0)
-    cell = sheet.getCellRangeByName("B3")
+    cell = sheet.getCellRangeByName(control_address)
     process, request = start_vlc(video)
     clock = PlaybackClock()
     next_status = 0
@@ -195,11 +234,11 @@ def follow(program, report, video, lock_path):
             time.sleep(0.03)
             continue
         elapsed = recording_time(mapping, clock.time_at(time.monotonic()))
-        step = max(0, min(steps, round(steps * elapsed / duration)))
+        value = seek_value(elapsed, duration, steps, uses_seconds)
         try:
-            if cell.Value != step:
+            if cell.Value != value:
                 modified = doc.isModified()
-                cell.Value = step
+                cell.Value = value
                 if not modified:
                     doc.setModified(False)
         except Exception:
