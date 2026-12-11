@@ -75,6 +75,10 @@ class Assembly:
         right_base = self.right.arm.base_xy
         bearing = math.atan2(*(SOCKET_TARGET_XY - right_base)[::-1])
         self.socket_yaw = bearing  # mod pi/2 matters (square hole)
+        # The T head (28 x 24) must sit square on the socket body (28 x 24) as in the
+        # demonstrations (52/53 real Task_5 ends). At insertion the gripped head axis is
+        # tangential, so the socket's same local axis must be tangential too.
+        self.socket_x_radial = True
 
     def free_spot(self, skills, bearing, moving, avoid_target=True):
         """Mat spot near (bearing, 0.2 m) from an arm, clear of the other blocks."""
@@ -127,6 +131,12 @@ class Assembly:
         for block in blocks:
             found.setdefault(block.kind, block)
         self.found = found
+        male = found.get('male')
+        wanted = None if male is None else self.head_axis_wants_x_radial(male)
+        if wanted is not None and wanted != self.socket_x_radial:
+            self.socket_x_radial = wanted
+            self.log(f'socket body turned to match the T head grasp '
+                     f'({"x" if wanted else "y"} axis radial)')
         return found, diagnostics
 
     def _vertical_grasp_point(self, part, rotation, origin, centre):
@@ -136,14 +146,29 @@ class Assembly:
         return point
 
     # ------------------------------------------------------------------------ socket
+    def socket_target_yaw(self):
+        """Yaw of the socket's local x axis at the docking pose (mod pi)."""
+        return self.socket_yaw + (0.0 if self.socket_x_radial else math.pi / 2)
+
+    def head_axis_wants_x_radial(self, male):
+        """Socket orientation that matches the T head grasp; None if the T is not lying."""
+        if not male.state.startswith('lying'):
+            return None
+        pair = self._head_pair(male)
+        if pair is None:
+            return None
+        local = _rotation(male).inv().apply(np.array(pair['closing_axis']))
+        gripped_y = abs(local[1]) > abs(local[0])
+        return bool(gripped_y)  # gripped y tangential -> socket y tangential, x radial
+
     def socket_ready(self, female):
         """Opening seen facing up, inside the docking region, yaw within the tolerance."""
         opening = female.opening
         if opening.get('status') != 'seen' or not opening.get('up'):
             return False
         xy_error = np.linalg.norm(np.array(female.position_m[:2]) - SOCKET_TARGET_XY)
-        yaw_error = abs((female.yaw_rad - self.socket_yaw + math.pi / 4) % (math.pi / 2)
-                        - math.pi / 4)
+        yaw_error = abs((female.yaw_rad - self.socket_target_yaw() + math.pi / 2) % math.pi
+                        - math.pi / 2)
         return xy_error <= SOCKET_XY_TOLERANCE_M and yaw_error <= SOCKET_YAW_TOLERANCE_RAD
 
     def socket_step(self, female):
@@ -168,9 +193,10 @@ class Assembly:
         point = self._vertical_grasp_point('female', rotation, origin, pair['center_m'])
         # Plan the destination first so the grasp roll keeps its joint5 roll reachable.
         if up:
+            axis = [1.0, 0, 0] if self.socket_x_radial else [0, 1.0, 0]
             choices = [(axis, sign * np.array([math.cos(self.socket_yaw),
                                                math.sin(self.socket_yaw), 0.0]))
-                       for sign in (1, -1) for axis in ([1.0, 0, 0], [0, 1.0, 0])]
+                       for sign in (1, -1)]
             destination = self.left.aligned_destination(SOCKET_TARGET_XY, choices)
         else:
             outward = None if direction[2] < -0.9 else rotation.inv().apply(direction)
@@ -472,7 +498,7 @@ class Assembly:
         for _ in range(MAX_STEPS):
             images = self.rig.images()
             check = assembly_check(images, self.cameras, self.config, SOCKET_TARGET_XY,
-                                   self.socket_yaw)
+                                   self.socket_target_yaw())
             found, _ = self.perceive()
             loose = found.get('male')
             if loose is not None and np.linalg.norm(np.array(loose.head_center_m[:2])
