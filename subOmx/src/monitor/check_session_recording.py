@@ -38,6 +38,49 @@ def wait_for(check, timeout=12):
     raise AssertionError(f"Timed out waiting for {check}")
 
 
+def check_workbook(workbook, dual=False):
+    assert workbook.testzip() is None
+    ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+          "c": "http://schemas.openxmlformats.org/drawingml/2006/chart"}
+    structure = ElementTree.fromstring(workbook.read("xl/workbook.xml"))
+    sheets = {sheet.get("name"): sheet for sheet in structure.findall("s:sheets/s:sheet", ns)}
+    assert next(iter(sheets)) == "종합 보고" and "모터 요약" in sheets
+    assert {"요약", "시간 탐색"}.isdisjoint(sheets)
+    assert sheets["시간축 데이터"].get("state") == "hidden"
+    dashboard_xml = workbook.read("xl/worksheets/sheet1.xml")
+    dashboard = ElementTree.fromstring(dashboard_xml)
+    assert "탐색 시간 (초)" in dashboard_xml.decode()
+    assert dashboard.find('.//s:c[@r="E5"]/s:v', ns) is not None
+    assert "$W$5" in dashboard.find('.//s:c[@r="I5"]/s:f', ns).text
+    assert dashboard.find("s:dataValidations", ns) is None
+    assert dashboard.find("s:legacyDrawing", ns) is None
+    assert workbook.read("xl/worksheets/sheet2.xml").count(b'<pane') == 1
+    chart_names = [name for name in workbook.namelist() if name.startswith("xl/charts/chart")]
+    charts = [workbook.read(name) for name in chart_names]
+    assert 2 <= len(charts) <= 3
+    current = next(chart for chart in charts if "모터 전류".encode() in chart)
+    load = next(chart for chart in charts if "모터 부하 크기".encode() in chart)
+    if dual:
+        assert all(label in dashboard_xml.decode() for label in ("Left", "Right", "joint4"))
+        plot = next(chart for chart in charts if "팔 끝 좌표".encode() in chart)
+        assert all(label in plot for label in (b"L X", b"R X"))
+        assert all(label in current for label in (b"L joint4", b"R joint4"))
+    else:
+        load_tree = ElementTree.fromstring(load)
+        values = [float(value.text) for value in load_tree.findall(".//c:yVal//c:pt/c:v", ns)]
+        assert 42.5 in values and min(values) >= 0
+        assert b"-42.5" in dashboard_xml
+        current_tree = ElementTree.fromstring(current)
+        current_values = [float(value.text) for value in current_tree.findall(".//c:yVal//c:pt/c:v", ns)]
+        assert {-500, 0, 500} <= set(current_values)
+    for chart in charts:
+        assert "선택 시점".encode() in chart and "종합 보고".encode() in chart
+    assert len([name for name in workbook.namelist() if name.startswith("xl/media/image")]) == (3 if dual else 2)
+    drawing = workbook.read("xl/drawings/_rels/drawing1.xml.rels")
+    for name in ((b"hand.mp4", b"top.mp4", b"hand_right.mp4") if dual else (b"hand.mp4", b"top.mp4")):
+        assert name in drawing
+
+
 def check_artifacts(bundle, temp):
     with ZipFile(BytesIO(bundle)) as archive:
         assert archive.testzip() is None
@@ -56,45 +99,7 @@ def check_artifacts(bundle, temp):
                     "joint4": 500.0, "joint5": -500.0, "gripper_joint_1": 0.0,
                 }
         with ZipFile(BytesIO(archive.read("report.xlsx"))) as workbook:
-            assert workbook.testzip() is None
-            assert "모터 요약" in workbook.read("xl/workbook.xml").decode()
-            assert "최대 전류 (mA)" in workbook.read("xl/worksheets/sheet1.xml").decode()
-            replay = workbook.read("xl/worksheets/sheet2.xml").decode()
-            assert "모터 전류 (mA)" in replay and "gripper_joint_1" in replay
-            assert "A52" in replay and "R16" in replay
-            grid = ElementTree.fromstring(replay)
-            ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
-            for column in ("L", "N", "P"):
-                for row in (13, 14):
-                    endpoint = grid.find(f'.//s:c[@r="{column}{row}"]/s:f', ns)
-                    assert endpoint is not None and endpoint.text == "$B$4", (column, row)
-            assert "팔 끝 위치 XYZ (mm)" in replay
-            assert "conditionalFormatting" in replay
-            assert "conditionalFormatting" in workbook.read("xl/worksheets/sheet1.xml").decode()
-            assert "모터 부하 크기 (%)" in replay
-            namespace = {"c": "http://schemas.openxmlformats.org/drawingml/2006/chart"}
-            for name in workbook.namelist():
-                if not name.startswith("xl/charts/chart"):
-                    continue
-                xml = workbook.read(name)
-                if "모터 부하 크기".encode() in xml:
-                    chart = ElementTree.fromstring(xml)
-                    values = [float(value.text) for value in chart.findall(".//c:yVal//c:pt/c:v", namespace)]
-                    assert 42.5 in values and min(values) >= 0
-                    assert chart.find(".//c:valAx/c:majorUnit", namespace).attrib["val"] == "10"
-                    break
-            else:
-                raise AssertionError("Missing replay load magnitude chart")
-            assert any("XL330 관절별 전류 크기" in workbook.read(name).decode()
-                       for name in workbook.namelist() if name.startswith("xl/charts/chart"))
-            assert b'ObjectType="Scroll"' in workbook.read("xl/drawings/omx-scrollbar.vml")
-            assert len([name for name in workbook.namelist() if name.startswith("xl/media/image")]) == 2
-            assert b"42.5" in workbook.read("xl/worksheets/sheet1.xml")
-            assert b"hand.mp4" in workbook.read("xl/drawings/_rels/drawing2.xml.rels")
-            assert b"top.mp4" in workbook.read("xl/drawings/_rels/drawing2.xml.rels")
-            chart = next(workbook.read(name).decode() for name in workbook.namelist()
-                         if name.startswith("xl/charts/chart") and "최고 부하" in workbook.read(name).decode())
-            assert "최고 부하" in chart and "관절별 부하 크기" in chart
+            check_workbook(workbook)
         for name in ("hand.mp4", "top.mp4"):
             path = temp / name
             path.write_bytes(archive.read(name))
@@ -237,13 +242,9 @@ def main(dual=False):
                                     if sample["joint"] == "joint4" and sample["source_interface"] == "Present Current"}
                         assert {("follower_left", 100.0), ("follower_right", 500.0)} <= currents
                         with ZipFile(BytesIO(bundle.read("report.xlsx"))) as report:
-                            summary = report.read("xl/worksheets/sheet1.xml").decode()
-                            replay = report.read("xl/worksheets/sheet2.xml").decode()
-                            assert all(label in summary for label in ("Left", "Right", "joint4"))
-                            assert all(label in replay for label in ("L X", "R X", "L joint4", "R joint4"))
-                            assert b'ObjectType="Scroll"' in report.read("xl/drawings/omx-scrollbar.vml")
+                            check_workbook(report, dual=True)
                     assert request(data["files"]["right"])[4:8] == b"ftyp"
-                    print("PASS dual ROS recording, independent motor values, both hands, XLSX and scrollbar")
+                    print("PASS dual ROS recording, independent motor values, both hands and consolidated XLSX")
                 else:
                     check_artifacts(request(data["archive"]), temp)
                 saved = library / data["saved_report"]

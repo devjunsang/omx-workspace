@@ -229,7 +229,15 @@ def create_app(monitor, cameras, isaac=None, shutdown_file=None, recording_unava
             if request.headers.get("origin") != f"http://{request.headers.get('host')}":
                 return Response(status_code=403)
             if action == "arm" and (shutdown_file is None or not shutdown_file.exists()):
-                state = monitor.session_recorder.arm(immediate=bool(monitor.single_role))
+                if monitor.mode == "Isaac Sim":
+                    sources = monitor.snapshot()["sources"]
+                    missing = [side for side in ("follower_left", "follower_right")
+                               if sources[side]["state"] != "receiving"]
+                    missing += [view for view in VIEWS if cameras.frame(view) is None]
+                    if missing:
+                        return JSONResponse({"error": "Isaac Sim 관절 또는 카메라 수신 대기: " + ", ".join(missing)},
+                                            status_code=409)
+                state = monitor.session_recorder.arm(immediate=bool(monitor.single_role) or monitor.mode == "Isaac Sim")
             elif action == "stop":
                 state = monitor.session_recorder.stop()
             else:
@@ -242,7 +250,7 @@ def create_app(monitor, cameras, isaac=None, shutdown_file=None, recording_unava
             if path is None:
                 return Response(status_code=404)
             if kind in {"report", "archive"}:
-                return FileResponse(path, filename=path.name)
+                return FileResponse(path, filename=monitor.session_recorder.download_name(session, kind))
             return FileResponse(path, media_type="video/mp4")
 
     if isaac is not None:
@@ -337,6 +345,7 @@ def main():
     parser.add_argument("--stale-seconds", type=float, default=1.0)
     parser.add_argument("--record-dir", type=Path)
     parser.add_argument("--report-dir", type=Path)
+    parser.add_argument("--isaac-recording", action="store_true")
     parser.add_argument("--mock-cameras", action="store_true")
     parser.add_argument("--port-file", type=Path)
     parser.add_argument("--isaac-launcher", type=Path)
@@ -348,7 +357,7 @@ def main():
                                    help="Open the monitor without Excel/MP4 recording")
     parser.add_argument("--report-library", type=Path)
     args = parser.parse_args()
-    default_recording = (args.dual or os.environ.get("OMX_MONITOR_DEFAULT_RECORDING") == "1")
+    default_recording = (args.isaac_recording or args.dual or os.environ.get("OMX_MONITOR_DEFAULT_RECORDING") == "1")
     use_default_recording = default_recording and args.session_record_dir is None and not args.no_session_recording
     if use_default_recording:
         if args.report_library is None:
@@ -359,6 +368,11 @@ def main():
     camera_topics = {view: topic for view, topic in (
         ("front", args.left_hand_topic), ("right", args.right_hand_topic)
     ) if topic}
+    if args.isaac_recording:
+        if args.mock_cameras or os.environ.get("ROS_DOMAIN_ID") != "177":
+            parser.error("Isaac recording requires isolated ROS domain 177 and simulated cameras")
+        args.dual = True
+        camera_topics = {view: f"/omx_sim/camera/{view}" for view in VIEWS}
     if len(set(camera_topics.values())) != len(camera_topics):
         parser.error("Left and right hand cameras require separate ROS topics")
     if args.report_library is not None and args.session_record_dir is None:
@@ -387,7 +401,7 @@ def main():
         except ImportError:
             parser.error("Install requirements-report.txt to enable Excel reports")
     mock_domain = os.environ.get("OMX_MONITOR_MOCK") == "1" and os.environ.get("ROS_DOMAIN_ID") in {"176", "178"}
-    mode = "mock" if mock_domain else "live"
+    mode = "Isaac Sim" if args.isaac_recording else "mock" if mock_domain else "live"
     if args.mock_cameras and not mock_domain:
         parser.error("--mock-cameras is available through the isolated Mock launcher")
     recording_unavailable = None
@@ -414,7 +428,7 @@ def main():
                 except OSError as error:
                     recording_unavailable = f"보고서 저장 폴더를 만들 수 없습니다: {error}"
                     print(recording_unavailable, flush=True)
-        cameras = Cameras(args.mock_cameras, os.environ.get("OMX_CAMERAS", ""),
+        cameras = Cameras(args.mock_cameras, "" if args.isaac_recording else os.environ.get("OMX_CAMERAS", ""),
                           session_recorder.frame if session_recorder else None,
                           ros_views=camera_topics)
     except (ValueError, ImportError) as error:

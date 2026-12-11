@@ -22,13 +22,13 @@ def initialize_library(root):
     (root / VIDEO_FOLDER).mkdir(parents=True, exist_ok=True)
 
 
-def reserve_report(root, started_at):
+def reserve_report(root, started_at, prefix=""):
     """Claim an act number across processes using an exclusive file in its date folder."""
     day = Path(started_at.astimezone(REPORT_ZONE).strftime("%y/%m/%d"))
     directory = root / day
     directory.mkdir(parents=True, exist_ok=True)
     for number in range(1, 100_000):
-        name = f"act_{number}"
+        name = f"{prefix}act_{number}"
         booking = ReportDestination(root, day, name)
         if booking.exists():
             continue
