@@ -1,0 +1,411 @@
+{
+  "dataset_contract": {
+    "codebase_version": "v3.0",
+    "fps": 20,
+    "total_episodes": 60,
+    "total_frames": 40967,
+    "features": {
+      "timestamp": {
+        "dtype": "float32",
+        "shape": [
+          1
+        ],
+        "names": null,
+        "fps": 20
+      },
+      "frame_index": {
+        "dtype": "int64",
+        "shape": [
+          1
+        ],
+        "names": null,
+        "fps": 20
+      },
+      "episode_index": {
+        "dtype": "int64",
+        "shape": [
+          1
+        ],
+        "names": null,
+        "fps": 20
+      },
+      "index": {
+        "dtype": "int64",
+        "shape": [
+          1
+        ],
+        "names": null,
+        "fps": 20
+      },
+      "task_index": {
+        "dtype": "int64",
+        "shape": [
+          1
+        ],
+        "names": null,
+        "fps": 20
+      },
+      "subtask_index": {
+        "dtype": "int64",
+        "shape": [
+          1
+        ],
+        "names": null,
+        "fps": 20
+      },
+      "observation.state": {
+        "dtype": "float32",
+        "shape": [
+          12
+        ],
+        "names": [
+          "left.joint1",
+          "left.joint2",
+          "left.joint3",
+          "left.joint4",
+          "left.joint5",
+          "left.gripper_joint_1",
+          "right.joint1",
+          "right.joint2",
+          "right.joint3",
+          "right.joint4",
+          "right.joint5",
+          "right.gripper_joint_1"
+        ],
+        "fps": 20
+      },
+      "action": {
+        "dtype": "float32",
+        "shape": [
+          12
+        ],
+        "names": [
+          "left.joint1",
+          "left.joint2",
+          "left.joint3",
+          "left.joint4",
+          "left.joint5",
+          "left.gripper_joint_1",
+          "right.joint1",
+          "right.joint2",
+          "right.joint3",
+          "right.joint4",
+          "right.joint5",
+          "right.gripper_joint_1"
+        ],
+        "fps": 20
+      },
+      "observation.images.rgb.camera1": {
+        "dtype": "video",
+        "shape": [
+          3,
+          480,
+          640
+        ],
+        "names": [
+          "channels",
+          "height",
+          "width"
+        ],
+        "info": {
+          "video.fps": 20.0,
+          "video.height": 480,
+          "video.width": 640,
+          "video.channels": 3,
+          "video.codec": "h264",
+          "video.pix_fmt": "yuv420p",
+          "video.is_depth_map": false,
+          "has_audio": false
+        }
+      },
+      "observation.images.rgb.camera2": {
+        "dtype": "video",
+        "shape": [
+          3,
+          480,
+          640
+        ],
+        "names": [
+          "channels",
+          "height",
+          "width"
+        ],
+        "info": {
+          "video.fps": 20.0,
+          "video.height": 480,
+          "video.width": 640,
+          "video.channels": 3,
+          "video.codec": "h264",
+          "video.pix_fmt": "yuv420p",
+          "video.is_depth_map": false,
+          "has_audio": false
+        }
+      },
+      "observation.images.rgb.camera3": {
+        "dtype": "video",
+        "shape": [
+          3,
+          480,
+          640
+        ],
+        "names": [
+          "channels",
+          "height",
+          "width"
+        ],
+        "info": {
+          "video.fps": 20.0,
+          "video.height": 480,
+          "video.width": 640,
+          "video.channels": 3,
+          "video.codec": "h264",
+          "video.pix_fmt": "yuv420p",
+          "video.is_depth_map": false,
+          "has_audio": false
+        }
+      },
+      "observation.images.rgb.camera4": {
+        "dtype": "video",
+        "shape": [
+          3,
+          480,
+          640
+        ],
+        "names": [
+          "channels",
+          "height",
+          "width"
+        ],
+        "info": {
+          "video.fps": 20.0,
+          "video.height": 480,
+          "video.width": 640,
+          "video.channels": 3,
+          "video.codec": "h264",
+          "video.pix_fmt": "yuv420p",
+          "video.is_depth_map": false,
+          "has_audio": false
+        }
+      }
+    }
+  },
+  "train": {
+    "dataset": {
+      "repo_id": "omx-workspace/Task_3_task_sobin_03_MCAP_lerobot_v30_20fps",
+      "root": null,
+      "episodes": null,
+      "image_transforms": {
+        "enable": false,
+        "max_num_transforms": 3,
+        "random_order": false,
+        "tfs": {
+          "brightness": {
+            "weight": 1.0,
+            "type": "ColorJitter",
+            "kwargs": {
+              "brightness": [
+                0.8,
+                1.2
+              ]
+            }
+          },
+          "contrast": {
+            "weight": 1.0,
+            "type": "ColorJitter",
+            "kwargs": {
+              "contrast": [
+                0.8,
+                1.2
+              ]
+            }
+          },
+          "saturation": {
+            "weight": 1.0,
+            "type": "ColorJitter",
+            "kwargs": {
+              "saturation": [
+                0.5,
+                1.5
+              ]
+            }
+          },
+          "hue": {
+            "weight": 1.0,
+            "type": "ColorJitter",
+            "kwargs": {
+              "hue": [
+                -0.05,
+                0.05
+              ]
+            }
+          },
+          "sharpness": {
+            "weight": 1.0,
+            "type": "SharpnessJitter",
+            "kwargs": {
+              "sharpness": [
+                0.5,
+                1.5
+              ]
+            }
+          },
+          "affine": {
+            "weight": 1.0,
+            "type": "RandomAffine",
+            "kwargs": {
+              "degrees": [
+                -5.0,
+                5.0
+              ],
+              "translate": [
+                0.05,
+                0.05
+              ]
+            }
+          }
+        }
+      },
+      "revision": "f7e416d9352aa3a505d08d9863421462a2d67169",
+      "use_imagenet_stats": true,
+      "video_backend": "torchcodec",
+      "return_uint8": false,
+      "depth_output_unit": "mm",
+      "streaming": false,
+      "eval_split": 0.0
+    },
+    "env": null,
+    "policy": {
+      "type": "act",
+      "n_obs_steps": 1,
+      "input_features": {
+        "observation.state": {
+          "type": "STATE",
+          "shape": [
+            12
+          ]
+        },
+        "observation.images.rgb.camera1": {
+          "type": "VISUAL",
+          "shape": [
+            3,
+            480,
+            640
+          ]
+        },
+        "observation.images.rgb.camera2": {
+          "type": "VISUAL",
+          "shape": [
+            3,
+            480,
+            640
+          ]
+        },
+        "observation.images.rgb.camera3": {
+          "type": "VISUAL",
+          "shape": [
+            3,
+            480,
+            640
+          ]
+        },
+        "observation.images.rgb.camera4": {
+          "type": "VISUAL",
+          "shape": [
+            3,
+            480,
+            640
+          ]
+        }
+      },
+      "output_features": {
+        "action": {
+          "type": "ACTION",
+          "shape": [
+            12
+          ]
+        }
+      },
+      "device": "cuda",
+      "use_amp": true,
+      "use_peft": false,
+      "push_to_hub": false,
+      "repo_id": null,
+      "private": null,
+      "tags": null,
+      "license": null,
+      "pretrained_path": null,
+      "pretrained_revision": null,
+      "chunk_size": 50,
+      "n_action_steps": 50,
+      "normalization_mapping": {
+        "VISUAL": "MEAN_STD",
+        "STATE": "MEAN_STD",
+        "ACTION": "MEAN_STD"
+      },
+      "vision_backbone": "resnet18",
+      "pretrained_backbone_weights": "ResNet18_Weights.IMAGENET1K_V1",
+      "replace_final_stride_with_dilation": false,
+      "pre_norm": false,
+      "dim_model": 512,
+      "n_heads": 8,
+      "dim_feedforward": 3200,
+      "feedforward_activation": "relu",
+      "n_encoder_layers": 4,
+      "n_decoder_layers": 1,
+      "use_vae": true,
+      "latent_dim": 32,
+      "n_vae_encoder_layers": 4,
+      "temporal_ensemble_coeff": null,
+      "dropout": 0.1,
+      "kl_weight": 10.0,
+      "optimizer_lr": 1e-05,
+      "optimizer_weight_decay": 0.0001,
+      "optimizer_lr_backbone": 1e-05
+    },
+    "reward_model": null,
+    "output_dir": null,
+    "job_name": null,
+    "resume": false,
+    "seed": 1000,
+    "cudnn_deterministic": false,
+    "num_workers": 0,
+    "batch_size": 4,
+    "prefetch_factor": 4,
+    "persistent_workers": true,
+    "steps": 60000,
+    "env_eval_freq": 20000,
+    "log_freq": 100,
+    "eval_steps": 0,
+    "max_eval_samples": 0,
+    "tolerance_s": 0.0001,
+    "save_checkpoint": true,
+    "save_freq": 5000,
+    "use_policy_training_preset": true,
+    "optimizer": {
+      "type": "adamw",
+      "lr": 1e-05,
+      "weight_decay": 0.0001,
+      "grad_clip_norm": 10.0,
+      "betas": [
+        0.9,
+        0.999
+      ],
+      "eps": 1e-08
+    },
+    "scheduler": null,
+    "eval": {
+      "n_episodes": 50,
+      "batch_size": 11,
+      "use_async_envs": true,
+      "recording": false,
+      "recording_repo_id": null,
+      "recording_private": false
+    },
+    "peft": null,
+    "save_checkpoint_to_hub": false,
+    "sample_weighting": null,
+    "rename_map": {},
+    "training_adapter": null,
+    "checkpoint_path": null
+  }
+}
