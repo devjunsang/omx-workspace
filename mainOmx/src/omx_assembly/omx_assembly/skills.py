@@ -300,7 +300,10 @@ class Skills:
         self.go(self.solve(pre, pitch, closing, q[4]))
         self.straight(pre, point, pitch, closing, q[4])
         reference = getattr(self.rig, 'grasp_view_reference', {}).get((self.side, part))
-        if reference and abs(math.degrees(pitch) - reference['pitch_deg']) <= SERVO_PITCH_DEG:
+        if reference and abs(math.degrees(pitch) - reference['pitch_deg']) > SERVO_PITCH_DEG:
+            self.log(f'{self.side}: grasp servo skipped: pitch {math.degrees(pitch):.0f} deg vs '
+                     f'reference {reference["pitch_deg"]:.0f} +- {SERVO_PITCH_DEG:.0f}')
+        elif reference:
             point, origin, rotation, closing, q = self.servo_grasp(
                 part, rotation, np.asarray(origin, float), point, pitch, closing, q)
         self.rig.gripper(self.side, self.close_rad, 0.6)
