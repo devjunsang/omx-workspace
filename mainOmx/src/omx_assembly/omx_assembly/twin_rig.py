@@ -24,6 +24,38 @@ GRIPPER_OPEN = 0.3  # ~43 mm between the finger tips
 HOME = {'left': np.array([-0.03, -1.6, 1.49, 1.5, -0.11]),
         'right': np.array([0.0, -1.6, 1.49, 1.5, 0.0])}
 MAX_JOINT_SPEED_RAD_S = 1.0  # SIM_ONLY pacing, UNVERIFIED for hardware
+MIN_MOVE_S = 0.4
+RAMP_S = 0.35  # smooth speed-up / slow-down time of every move (SIM_ONLY pacing)
+ARM_INDICES = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10]
+
+
+def _paced(span, duration):
+    """Move time keeping the peak joint speed at most MAX_JOINT_SPEED_RAD_S.
+
+    With the cruise profile the peak speed is span / (T - RAMP_S). A requested duration
+    can only slow a move down, so every motion keeps the same pace.
+    """
+    limit = span / MAX_JOINT_SPEED_RAD_S + RAMP_S
+    return max(limit, duration) if duration is not None else max(MIN_MOVE_S, limit)
+
+
+def _cruise_profile(duration, dt):
+    """Progress 0..1 at each control tick: smooth ramp up, constant speed, ramp down.
+
+    The speed ramps follow 10u^3 - 15u^4 + 6u^5 over RAMP_S (or half the move when
+    shorter), so acceleration is continuous and the middle runs at constant speed.
+    """
+    steps = max(1, int(round(duration / dt)))
+    t = np.arange(1, steps + 1) * (duration / steps)
+    ramp = min(RAMP_S, duration / 2)
+
+    def shape(u):
+        return 10 * u ** 3 - 15 * u ** 4 + 6 * u ** 5
+
+    speed = np.minimum(shape(np.clip(t / ramp, 0, 1)),
+                       shape(np.clip((duration - t) / ramp, 0, 1)))
+    progress = np.cumsum(speed)
+    return progress / progress[-1] if progress[-1] > 0 else np.ones(steps)
 
 
 class TwinRig:
@@ -77,7 +109,7 @@ class TwinRig:
     settle = step_for
 
     def move(self, targets, duration=None, grippers=None):
-        """Move arms to robot-frame joint targets {side: q5} along a min-jerk path."""
+        """Move arms to robot-frame joint targets {side: q5} with a smooth cruise profile."""
         start = self.command.copy()
         goal = start.copy()
         for side, q in targets.items():
@@ -85,14 +117,33 @@ class TwinRig:
             goal[i:i + 5] = q
         for side, g in (grippers or {}).items():
             goal[SIDES.index(side) * 6 + 5] = g
-        if duration is None:
-            span = np.max(np.abs(goal - start)[[0, 1, 2, 3, 4, 6, 7, 8, 9, 10]])
-            duration = max(0.4, span / MAX_JOINT_SPEED_RAD_S * 1.875)
-        steps = max(1, int(round(duration / self.sim.model.opt.timestep)))
-        for k in range(1, steps + 1):
-            s = k / steps
-            blend = 10 * s ** 3 - 15 * s ** 4 + 6 * s ** 5
+        span = np.max(np.abs(goal - start)[ARM_INDICES])
+        duration = _paced(span, duration)
+        for blend in _cruise_profile(duration, self.sim.model.opt.timestep):
             self.command = start + (goal - start) * blend
+            self.sim.set_action(self.to_sim(self.command))
+            self.sim.step()
+            self._maybe_record()
+        self.step_for(0.15)
+
+    def move_path(self, side, waypoints, duration=None):
+        """Move one arm through robot-frame joint waypoints without stopping.
+
+        One cruise time scaling runs along the whole polyline (arc length in the
+        max-joint metric), so the arm accelerates once, cruises and decelerates once
+        instead of stopping at every waypoint.
+        """
+        i = SIDES.index(side) * 6
+        points = np.vstack([self.command[i:i + 5]] + [np.asarray(w, float) for w in waypoints])
+        lengths = np.max(np.abs(np.diff(points, axis=0)), axis=1)
+        total = float(lengths.sum())
+        cumulative = np.r_[0.0, np.cumsum(lengths)]
+        duration = _paced(total, duration)
+        for blend in _cruise_profile(duration, self.sim.model.opt.timestep):
+            arc = blend * total
+            j = min(int(np.searchsorted(cumulative, arc, side='right')) - 1, len(lengths) - 1)
+            f = 1.0 if lengths[j] < 1e-12 else min(1.0, (arc - cumulative[j]) / lengths[j])
+            self.command[i:i + 5] = points[j] + (points[j + 1] - points[j]) * f
             self.sim.set_action(self.to_sim(self.command))
             self.sim.step()
             self._maybe_record()

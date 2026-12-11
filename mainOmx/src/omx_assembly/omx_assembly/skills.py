@@ -31,6 +31,15 @@ PRECISE_ITERATIONS = 4
 PRECISE_TOLERANCE_RAD = 0.002
 PRECISE_STEP_S = 0.3
 DRAG_TO_RADIUS_M = 0.21
+# The servos stop about this far short of a target (static friction / deadband), on the
+# side they come from. Adding it along the motion lets a move end on target instead of
+# needing a visible correction nudge. SIM_ONLY (measured in the twin), UNVERIFIED on hardware.
+FRICTION_COMP_RAD = 0.015
+PRECISE_BLOCKED_RAD = 0.0005  # a correction moving the joints less than this is blocked
+ENTRY_ABOVE_M = 0.003  # insert: stop and align this far above the rim, then go in slowly
+ENTRY_SPEED_M_S = 0.01  # insert: average speed into the hole
+STRAIGHT_WAYPOINT_M = 0.003  # Cartesian waypoint spacing of straight moves
+STRAIGHT_SPEED_M_S = 0.06  # average tool speed of straight moves (SIM_ONLY pacing)
 
 
 @dataclass
@@ -120,24 +129,62 @@ class Skills:
         The servos stop short under gravity and friction (several mm at the tool). The
         correction only uses measured joint positions, so it applies to hardware as well.
         """
-        command = np.asarray(q, float) + self.feedforward(q)
+        start = self.current()
+        command = np.asarray(q, float) + self.feedforward(q) + self._friction(start, q, q)
         self.rig.move({self.side: self._robot(command)}, duration)
         if precise:
-            for _ in range(PRECISE_ITERATIONS):
-                error = q - self.current()
-                if np.max(np.abs(error)) < PRECISE_TOLERANCE_RAD:
-                    break
-                command = command + error
-                self.rig.move({self.side: self._robot(command)}, PRECISE_STEP_S)
+            self._correct(q, command)
         self.seed = q
+
+    def _correct(self, q, command):
+        """Re-command by the measured joint error until the encoders agree with q."""
+        for _ in range(PRECISE_ITERATIONS):
+            before = self.current()
+            error = q - before
+            if np.max(np.abs(error)) < PRECISE_TOLERANCE_RAD:
+                break
+            command = command + error
+            self.rig.move({self.side: self._robot(command)}, PRECISE_STEP_S)
+            if np.max(np.abs(self.current() - before)) < PRECISE_BLOCKED_RAD:
+                break  # held by contact (e.g. a bottomed-out leg): do not push further
+
+    @staticmethod
+    def _friction(start, end, q):
+        """Friction compensation at waypoint q of a move start -> end.
+
+        Points along each joint's net motion and grows with the distance already
+        covered (full after FRICTION_COMP_RAD), so it adds no step to the command.
+        """
+        direction = np.sign(np.asarray(end) - np.asarray(start))
+        covered = np.abs(np.asarray(q) - np.asarray(start))
+        return direction * np.minimum(covered, FRICTION_COMP_RAD)
+
+    def go_path(self, qs, duration=None, precise=False):
+        """Move through sim joint waypoints in one continuous motion (no stops)."""
+        start = self.current()
+        commands = [np.asarray(q, float) + self.feedforward(q) + self._friction(start, qs[-1], q)
+                    for q in qs]
+        self.rig.move_path(self.side, [self._robot(c) for c in commands], duration)
+        if precise:
+            self._correct(qs[-1], commands[-1])
+        self.seed = qs[-1]
 
     def straight(self, start_point, end_point, pitch, closing, roll, steps=4,
                  duration=0.8, precise=True):
-        """Move the tool along a straight segment at constant pitch and roll."""
-        for k in range(1, steps + 1):
-            p = start_point + (end_point - start_point) * k / steps
+        """Move the tool along a straight segment at constant pitch and roll.
+
+        Waypoints every STRAIGHT_WAYPOINT_M are followed in one continuous motion, at
+        most STRAIGHT_SPEED_M_S on average; only the end point is corrected.
+        """
+        distance = float(np.linalg.norm(np.subtract(end_point, start_point)))
+        n = max(steps, int(math.ceil(distance / STRAIGHT_WAYPOINT_M)))
+        qs = []
+        for k in range(1, n + 1):
+            p = start_point + (end_point - start_point) * k / n
             q = self.solve(p, pitch, closing, roll, clearance=False)
-            self.go(q, duration / steps, precise=precise and k == steps)
+            self.seed = q
+            qs.append(q)
+        self.go_path(qs, max(duration, distance / STRAIGHT_SPEED_M_S), precise)
 
     def home(self):
         """Return to the demonstrations' resting pose."""
@@ -483,13 +530,23 @@ class Skills:
         lift = joints_for(approach_m + 0.04, [above] + seeds)
         self.carry_height()
         self.go(lift)
-        self.go(above, 0.8, precise=True)
-        steps = 8
+        self.go(above, precise=True)
         q = above
-        for k in range(1, steps + 1):
-            z = approach_m - (approach_m + depth_m) * k / steps
-            q = joints_for(z, [q, above])
-            self.go(q, speed_s / steps, precise=k == steps)
+
+        def descend(z_from, z_to, duration, precise):
+            nonlocal q
+            steps = max(4, int(math.ceil(abs(z_from - z_to) / STRAIGHT_WAYPOINT_M)))
+            qs = []
+            for k in range(1, steps + 1):
+                q = joints_for(z_from + (z_to - z_from) * k / steps, [q, above])
+                qs.append(q)
+            self.go_path(qs, duration, precise=precise)
+
+        # Smoothly down to just above the rim, settle the lateral error there (clearance
+        # is 0.25 mm a side), then slide in slowly so the leg does not catch and drop.
+        entry = approach_m - ENTRY_ABOVE_M
+        descend(approach_m, ENTRY_ABOVE_M, speed_s * entry / (approach_m + depth_m), True)
+        descend(ENTRY_ABOVE_M, -depth_m, (ENTRY_ABOVE_M + depth_m) / ENTRY_SPEED_M_S, True)
         self.rig.step_for(0.3)
         self.release(self.arm.pitch_of(q), retreat=0.0)
         return q
