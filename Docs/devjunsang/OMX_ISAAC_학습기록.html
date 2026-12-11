@@ -130,6 +130,8 @@ svg text{font-family:inherit}
 <!-- ============================================================ -->
 <h2 id="s1">1. 한눈에 보기 (현재 상태)</h2>
 
+<div class="warn"><b>"강화학습"이라는 말에 주의.</b> 이 문서의 "강화학습"은 <b>"강화학습"이라는 이름의 서브 에이전트가 Isaac Sim에서 돌린 CEM 탐색</b>입니다. 재생 옵션 몇 개를 점수로 고른 것이고, 신경망 정책을 보상으로 학습한 것이 아닙니다. 실물에 올린 SmolVLA(학습 A·B)는 사람 시연을 따라 하는 <b>모방 학습</b>으로 만들었고, CEM 결과와 시뮬 증강 데이터는 하나도 들어가지 않았습니다(<a href="#c-cem">3.5</a>).</div>
+
 <div class="grid">
   <div class="stat"><b>8 / 51</b><span>Ubuntu 시뮬 검증: 두 팔 시연 중 성공한 수 (2, 5, 8, 18, 38, 40, 42, 52)</span></div>
   <div class="stat"><b>2, 8, 18, 38</b><span>학습에 쓰는 "깨끗한" 시연. 5, 40, 42, 52는 뚜껑이 먼저 쓰러져서 제외</span></div>
@@ -338,6 +340,15 @@ clean = dz ≤ 10 mm                                     # 넘어지면 약 14.3
 <p>같은 구간의 xy 최대 이동량(<code>top_xy_max_mm</code>)도 참고로 적습니다. 실제로 쓰러진 run은 모두 정확히 14.3 mm였습니다. 뚜껑이 옆으로 넘어질 때의 높이 차이로 보입니다.</p>
 
 <h3 id="c-cem">3.5 CEM 탐색 = 이 프로젝트의 "강화학습"</h3>
+<div class="note"><b>무엇이 무엇인지 (2026-12-11 정리)</b>
+<table>
+<tr><th></th><th>CEM 탐색 (이 문서의 "강화학습")</th><th>SmolVLA 학습 A·B (실물에 올린 모델)</th><th>일반적인 강화학습 (예: PPO)</th></tr>
+<tr><td>바꾸는 대상</td><td>재생 옵션 값 몇 개 (잡는 높이, 그립 힘, 이동 프레임 등)</td><td>신경망 가중치</td><td>신경망 정책의 가중치</td></tr>
+<tr><td>학습 신호</td><td>시뮬 결과 점수 (아래 식, v2는 <a href="#c-score">3.10</a>)</td><td>시연 동작과의 차이(손실). 보상 없음</td><td>환경이 주는 보상</td></tr>
+<tr><td>결과물</td><td>시뮬에서 성공한 재생 궤적 = <b>학습 데이터 후보</b></td><td>카메라·관절을 보고 동작을 내는 <b>정책</b></td><td>스스로 움직이는 정책</td></tr>
+<tr><td>실물 모델에 반영</td><td>아니요 (학습 C 예정, 카메라 보정이 먼저)</td><td>예 (학습 B 10k = <code>robot_default</code>)</td><td>해당 없음 (이 프로젝트에서 하지 않음)</td></tr>
+</table>
+"강화학습"이라는 이름은 CEM이 점수를 보상처럼 쓰는 탐색 기법이라 붙인 것입니다. 정확한 이름은 "CEM 재생 옵션 탐색"입니다.</div>
 <p>이 프로젝트에서 "강화학습"이라고 부르는 것은 정책을 학습하는 PPO 같은 RL이 아닙니다. <b>재생 옵션 값을 블랙박스로 찾는 CEM(Cross-Entropy Method)</b>입니다. <code>tune_search.py</code>가 <code>mimic_replay.py</code>를 헤드리스로 실행하고 <code>report.json</code>만 읽어 점수를 매깁니다.</p>
 <ol>
 <li>각 옵션(예: <code>--top-grasp-dz</code> [−0.014, 0], <code>--grip-effort</code> [0.4, 1.5], <code>--move-frames</code> [120, 360] …)에 평균과 표준편차를 둡니다.</li>
@@ -878,6 +889,8 @@ cd C:\omx-workspace; claude --continue     # 이 폴더의 마지막 대화 이�
 <tr><td><code>top_dropped_s</code></td><td>뚜껑이 손끝에서 5 cm(<code>HELD_MAX</code>) 넘게 멀어진 시각</td></tr>
 <tr><td><code>t1_bottom</code>, <code>t1_top</code></td><td>상자(아래 부품), 뚜껑(위 부품)</td></tr>
 <tr><td>설정 A / B</td><td><a href="#c-mimic">3.1</a>의 표 참고</td></tr>
+<tr><td>"강화학습"</td><td>이 문서에서는 CEM 재생 옵션 탐색(서브 에이전트 이름). 정책을 보상으로 학습하는 RL이 아님. <a href="#c-cem">3.5</a> 참고</td></tr>
+<tr><td>모방 학습</td><td>사람 시연의 (영상, 관절) → 동작을 그대로 따라 하도록 학습. SmolVLA 학습 A·B의 방식</td></tr>
 <tr><td>Tier 1 / 2 / 3</td><td>CEM 대상 우선순위 (Ubuntu에서 빗나간 거리 기준)</td></tr>
 <tr><td>헤드리스</td><td>창 없이 실행. <code>--gui</code>가 없을 때</td></tr>
 <tr><td>fc-74 / fc-d8 / fc-20</td><td>시기별 Ubuntu Claude 세션의 이름</td></tr>
@@ -898,6 +911,7 @@ cd C:\omx-workspace; claude --continue     # 이 폴더의 마지막 대화 이�
 <tr><td>2026-12-10 02:20</td><td>갱신 방식 변경(사용자 요청): 사건을 모두 기록하지 않고, 5분에 한 번 개념 위주로 정리. 새 개념 3.10 "점수 설계와 규칙의 빈틈", 3.11 "다른 PC에서 다시 검증해야 하는 이유" 추가. CEM v2 표에 시연 29 성공 후보(Windows, dz 2.6 mm, 하강 0.57 mm, 기록관 확인)와 CEM의 Ubuntu 이전을 반영.</td></tr>
 <tr><td>2026-12-10 02:3x</td><td>새 개념 3.12 "과적합과 기준선": 학습 A 오프라인 평가(Ubuntu 전달 수치, 스크립트는 Ubuntu에만 있음). 학습 A 상태를 완료로 고침. Windows 막힌 점(가상 머신 플랫폼 기능 꺼짐, dism + 재부팅)과 사용자의 마무리 계획(노트북만 가져감, 체크포인트 LAN 전달, main 푸시, 두 PC 종료)을 한눈에 보기·7장에 반영.</td></tr>
 <tr><td>2026-12-10 08:1x</td><td>재부팅 뒤 새 세션이 갱신: 타임라인 2.7(WSL 해결, 1.4.2 이미지 LAN 전달, 시험 학습, 학습 B 완료, 체크포인트 전달)과 "배운 점". 3.8 표를 B의 실제 설정(이미지 변형, 배치 8)으로 고치고 학습 C 계획 추가. 한눈에 보기·7장 갱신.</td></tr>
+<tr><td>2026-12-11</td><td>"강화학습" 용어 정리: 1장 경고 상자, 3.5에 CEM·모방 학습·일반 RL 비교 표, 8장 용어 2개 추가. 실물 시험(12/11)에서 사용자가 실물 모델에 강화학습이 들어갔는지 물어 혼동을 바로잡음.</td></tr>
 </table>
 
 <p class="small" style="margin-top:40px">이 문서는 git에 커밋하지 않습니다. 숫자는 작성 시점 기준이며 다음 갱신에서 바뀔 수 있습니다.</p>
