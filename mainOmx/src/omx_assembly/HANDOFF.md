@@ -43,6 +43,16 @@
 - 정밀 보정은 관절이 더 안 움직이면(접촉·바닥) 중단(`PRECISE_BLOCKED_RAD`).
 - 실시간 보기: `data/twin_validation/task2-controller-20261211/view_twin.py <seed> --speed 1` (`MUJOCO_GL=glfw`). data/는 git 미추적.
 
+## 실물 실행 (2026-12-11 추가, 실물 동작 NOT RUN)
+사용자 결정: 프로젝트 안전 규칙 통과 확인됨 → 실물 실행 환경 구성, 정지(연결 끊기) 버튼 필수.
+- 구조: 호스트(`real_app` UI + 제어기 + `RealRig`, MuJoCo는 기구학만) ↔ 로컬 소켓 ↔ 컨테이너 `open_manipulator` 안의 `real_bridge.py`(rclpy, `docker exec -i`로 stdin 전달, 설치 없음). 호스트에 rmw_zenoh가 없고 컨테이너에 MuJoCo/SciPy가 없어서 분리.
+- 명령: `/omx/<side>/follower/arm_controller/joint_trajectory`에 단일점 setpoint 100 Hz(리더 스트림과 같은 형태, `header.frame_id=omx_assembly`). 최고 관절속도 기본 0.5 rad/s(`--max-speed`). 중력 FF는 기본 끔(`--gravity-ff`).
+- 안전: 시작 전 점검(follower-only arm_controller, joint_states 신선, 리더 없음, 다른 명령 없음) / 틱마다 STOP 래치, joint_states 0.25 s 지연, 외부 명령, 추종오차 0.35 rad, setpoint 점프, 관절 envelope, 제어기 연결 끊김(이동 중 포함) → 측정 자세 0.5 s 유지 후 명령 거부. 자동 재개 없음(다시 '연결 · 점검'). 소프트 STOP은 물리 E-Stop 대체 아님.
+- 기록: `data/raw/assembly_runs/assembly_real_<UTC>_NNNN/`(controller.log, frames/ = 제어기가 본 영상, run.json, bridge.log) + `ros/` → 컨테이너 `/workspace/assembly_runs/...`(MCAP: joint_states, 명령, 카메라 4대 JPEG, camera_info / ticks.csv: 명령·위치·속도·effort / events.csv). effort는 현재 follower가 position·velocity만 내보내서 NaN(토크 미측정, `torque_source` 기록).
+- 실행: 라우터·카메라·양팔 follower-only 기동 후 `PYTHONPATH=src/omx_simulation:src/omx_assembly python3 -m omx_assembly.real_app` → 연결 · 점검 → 시작. 정지: 빨간 버튼 / Space / Esc.
+- 검증(실제 실행): 실 ROS 그래프 읽기 전용 점검(팔·카메라 꺼짐 → BLOCKED 정상 보고). MOCK_ONLY(도메인 77 가짜 follower): 홈 이동, 30 mm 직선(29.9 mm), 그리퍼, STOP 1.0 s 내 정지·이후 거부, 제어기 강제종료 시 즉시 정지·유지, joint_states 끊김 0.5 s 내 정지, MCAP/CSV 기록. 실물 동작·실영상 인식·손목 영상 보정은 NOT RUN.
+- UNVERIFIED(실물): 마찰 보상 15 mrad, 중력 FF gain, 그리퍼 열림/닫힘·잡힘 판정값, 손목 카메라 장착, 관절 envelope, 오늘의 고정 카메라 보정.
+
 ## 남은 실패 원인 / 할 일
 1. 작업공간 밖(양팔 0.37 m 초과, 매트 위쪽 중앙): 물리적 한계(seed 22).
 2. (해결) 삽입 시 다리–구멍 yaw 44° 어긋남: roll 한계에서 잘린 배치(±18° 허용)가 원인 → `ALIGN_MIN_COS`(4°), `LEG_OUTWARD_MIN_COS`(5°)로 강화.

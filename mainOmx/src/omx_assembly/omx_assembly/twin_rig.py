@@ -1,9 +1,8 @@
 """Run the scripted controller on the MuJoCo twin (SIM_ONLY).
 
 The rig exposes the same small surface a hardware rig would need (joint state, timed
-joint moves, gripper commands, fixed-camera images), all in the robot joint frame. There
-is deliberately no hardware implementation here: real motion must go through the
-project's approved Control Manager and safety layer.
+joint moves, gripper commands, fixed-camera images), all in the robot joint frame. The
+hardware counterpart is `real_rig.RealRig` (operator window: `real_app`).
 """
 import json
 
