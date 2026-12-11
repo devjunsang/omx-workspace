@@ -22,7 +22,8 @@
 | `omx_assembly/skills.py` | 잡기/놓기/90° 회전/끌어오기/기울여 잡기/삽입, 엔코더 보정+중력 피드포워드, roll 계획 |
 | `omx_assembly/controller.py` | 양팔 상태기계, 인계(handover), 빈 자리 선택, 라운드 재시도 |
 | `omx_assembly/twin_rig.py` | MuJoCo 트윈 실행기(SIM_ONLY). `close()` 필수(GL 컨텍스트) |
-| `data/twin_validation/task2-controller-20261211/run_twin.py` | 랜덤 배치 일괄 평가(정답 비교) |
+| `omx_assembly/twin_layouts.py` | MuJoCo 기준 양팔 공통 도달 영역의 랜덤 배치 생성 |
+| `data/twin_validation/task2-controller-20261211/run_twin.py` | 랜덤 배치 일괄 평가(정답 비교), 기존 배치는 `--legacy` |
 | `data/twin_validation/task2-perception-20261211/` | 인식 검증(실데이터 156프레임, 시뮬 80장면) |
 
 ## 검증 결과 (실제 실행)
@@ -65,7 +66,7 @@
   - `Skills.servo_grasp`: 잡는 높이에서 손가락 연 채로 손목 영상의 블록 중심(px)을 데모 기준에 맞춤. 위치만 보정(`SERVO_YAW=False`), 최대 8회, 이득 0.5, 회당 ≤6 mm, 4 px 이내면 종료, 면적비 0.5~2 밖이면 보정 안 함. 이미지끼리 비교하므로 장착 오차와 무관하고, 카메라 모델은 보정 방향·크기 추정에만 사용.
   - `wrist.segment`/`block_blob`: 그리퍼 그늘에서도 되도록 색으로 분할(매트 청록 H 70~110 S>45, 손가락 V<70, 블록 옅은 색). 각도는 매트와 맞닿은 윤곽에서만 측정.
   - 기준값은 `real_rig.GRASP_VIEW_REFERENCE`에 있고 실물에서만 사용(시뮬 손목 카메라는 실물과 시야가 다름). 잡기 pitch가 기준 ±10° 안일 때만 적용.
-  - 소켓 잡기 자세를 데모와 같게: `controller.SOCKET_GRASP_PITCH` 84°, `SOCKET_PAD_BELOW_TOP_M` 2 mm. 트윈 전체 seed 0~27 27/28(실패 seed 22는 작업공간 밖 배치 → 평가 세트에서 제외, `run_twin.py` excluded) = 평가 세트 27/27, 삽입 깊이 17.0 mm, 오프셋 ≤ 0.3 mm, 머리 어긋남 ≤ 1.2°.
+  - 소켓 잡기 자세를 데모와 같게: `controller.SOCKET_GRASP_PITCH` 84°, `SOCKET_PAD_BELOW_TOP_M` 2 mm. 기존 배치(`--legacy`) seed 0~27 27/28(실패 seed 22는 작업공간 밖 배치 → 당시 평가 세트에서 제외) = 평가 세트 27/27, 삽입 깊이 17.0 mm, 오프셋 ≤ 0.3 mm, 머리 어긋남 ≤ 1.2°.
   - 쥐는 명령은 리더를 끝까지 쥔 값(`real_rig.GRIPPER_CLOSE_RAD` 왼팔 −0.181 / 오른팔 −0.199). 단 gripper_guard가 왼팔을 0.078에서 자름 → 더 세게 쥐려면 `devices.json` 왼팔 min 변경이 필요하며 사용자 결정 사항.
   - 이전의 25 mm 위 모델 기반 보정(`pre_grasp_shift`)은 장착 오차에 취약해서 제거함.
 - 트윈 폐루프 시험(기준 = 트윈의 정확한 잡기 영상, 6.4 mm 어긋나게 시작): 최종 1.5~2.0 mm와 4.4 mm. 정확한 잡기의 영상도 블록 상태·팔 자세에 따라 달라져 고정 기준 하나로는 수 mm 남음. 영상 각도(yaw) 보정은 원근 때문에 모호(영상은 맞는데 실제 20~27° 틀어짐) → 꺼 둠.
@@ -92,11 +93,17 @@
 10. 실물 대비: 삽입은 16 mm까지 명령 후 놓음(다리 17 mm). 명령 경로 마지막 수 mm가 바닥 접촉 뒤에도 이어져 서보가 잠깐 약하게 누름 → 접촉 시 하강 중단 검토(미구현).
 
 ## 실행
+
+랜덤 평가와 뷰어는 블록 원점과 파지 중심을 양쪽 `joint1` 중심 기준 265 mm 원의 교집합에서 뽑는다(`SIM_ONLY`, 기존 `TOP_DOWN_REACH_M`). 두 블록 원점은 70 mm 넘게 띄우고, 안정 자세와 yaw도 시드로 뽑는다. 이 조건은 평면 도달 거리 필터이며 개별 파지의 역기구학이나 충돌 검사 결과는 실행 로그에서 확인한다.
+
 ```bash
 cd mainOmx
 export PYTHONPATH=src/omx_simulation:src/omx_assembly
 TWIN_WORKERS=2 python3 data/twin_validation/task2-controller-20261211/run_twin.py 0 28 2   # seed 0..27, 앞 2개 영상
 ```
+새 평가 결과와 영상은 매 실행의 별도 폴더 `shared_reach_*/`에 저장한다. 기존 배치와 비교할 때는 평가나 `view_twin.py` 명령에 `--legacy`를 붙인다. 기존 평가에서만 seed 22를 제외한다.
+
+2026-12-12 검증. 새 방식에서 시드 0~999를 생성했다. MuJoCo 조립 회귀는 시드 21과 22 모두 성공했다(각 삽입 깊이 약 17.0 mm, 오프셋 약 0.2 mm). 나머지 시드의 전체 조립 회귀와 실물 시험은 NOT RUN이다.
 주의: 한 프로세스에서 TwinRig 여러 개 만들면 `close()` 안 하면 렌더가 깨짐.
 주의: GL 렌더러를 동시에 많이 띄우면(워커 14) GPU hang → 시스템 재부팅(`nvidia-modeset: Error while waiting for GPU progress`). `TWIN_WORKERS=2` 사용.
 디버그: `trace_seed.py <seed>`(삽입 추적), `debug_stage.py`, `debug_roll.py`(roll 계획 추적).

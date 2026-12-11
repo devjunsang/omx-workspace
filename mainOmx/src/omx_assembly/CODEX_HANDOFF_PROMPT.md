@@ -69,7 +69,7 @@
 
 ## 4. 도구와 스크립트 (`mainOmx/data/twin_validation/`, gitignore라 커밋 안 됨)
 - `task2-controller-20261211/run_twin.py <start> <stop> [videos]`: 트윈 회귀(seed 22 제외). 예:
-  `TWIN_WORKERS=2 PYTHONPATH=src/omx_simulation:src/omx_assembly python3 data/twin_validation/task2-controller-20261211/run_twin.py 0 28 0`
+  `TWIN_WORKERS=2 PYTHONPATH=src/omx_simulation:src/omx_assembly python3 data/twin_validation/task2-controller-20261211/run_twin.py 0 28 0 --legacy`
 - `task2-real-20261211/`:
   - `demo_grasp_pixels.py`: 데모/실행의 잡기 영상 기준 추출. ROS 환경이 필요하다: `source /opt/ros/jazzy/setup.bash`
   - `reference/`: 데모 영상 timestamp json, 추출 결과 csv
