@@ -180,15 +180,8 @@ class Assembly:
                         - math.pi / 2)
         return xy_error <= SOCKET_XY_TOLERANCE_M and yaw_error <= SOCKET_YAW_TOLERANCE_RAD
 
-    def socket_step(self, female):
-        """One action on the socket; returns a short description."""
-        message = self.bring_within_reach(female, self.left, self.right)
-        if message:
-            return message
-        female, _ = self.close_look(self.left, female)
-        if self.socket_ready(female):
-            self.left.home()
-            return 'socket confirmed ready by the wrist camera'
+    def _socket_grasp(self, female):
+        """Select the top-down socket grasp used by both assembly and the grasp test."""
         rotation, origin = _rotation(female), np.array(female.position_m)
         opening = female.opening
         direction = np.array(opening['direction'])
@@ -200,6 +193,50 @@ class Assembly:
             raise PlanError('no top-down grasp pair on the socket')
         pair = min(pairs, key=lambda g: g['width_m'])
         point = self._vertical_grasp_point('female', rotation, origin, pair['center_m'])
+        grasp = ('female', rotation, origin, point, SOCKET_GRASP_PITCH,
+                 np.array(pair['closing_axis']))
+        return grasp, direction, up
+
+    def run_left_grasp(self):
+        """Make one left-arm socket grasp and record two seconds at the lift pose."""
+        found, _ = self.perceive()
+        female = found.get('female')
+        if female is None:
+            return Outcome(False, reason='socket not found')
+        if self.left.reach(self._grasp_point(female)) > TOP_DOWN_REACH_M:
+            return Outcome(False, reason='socket is outside left-arm grasp reach')
+        female, _ = self.close_look(self.left, female)
+        if self.left.reach(self._grasp_point(female)) > TOP_DOWN_REACH_M:
+            return Outcome(False, reason='refined socket is outside left-arm grasp reach')
+        grasp, _, _ = self._socket_grasp(female)
+        self.log('left: starting one socket grasp and lift')
+        held = self.left.grasp(*grasp)
+        steps = ['grasp and lift attempted']
+        if held is None:
+            return Outcome(False, steps, 'grasp not detected after lift')
+        started = self.rig.time()
+        for sample in range(3):
+            remaining = started + sample - self.rig.time()
+            if remaining > 0:
+                self.rig.step_for(remaining)
+            _, gripper_rad = self.rig.joints('left')
+            self.rig.wrist_image('left')
+            self.log(f'left: lift sample {sample + 1}/3, '
+                     f't={self.rig.time() - started:.2f} s, gripper={gripper_rad:.4f} rad')
+        steps.append('left-wrist lift observations recorded')
+        return Outcome(True, steps, 'grasp detected; depth and slip require review')
+
+    def socket_step(self, female):
+        """One action on the socket; returns a short description."""
+        message = self.bring_within_reach(female, self.left, self.right)
+        if message:
+            return message
+        female, _ = self.close_look(self.left, female)
+        if self.socket_ready(female):
+            self.left.home()
+            return 'socket confirmed ready by the wrist camera'
+        grasp, direction, up = self._socket_grasp(female)
+        opening = female.opening
         # Plan the destination first so the grasp roll keeps its joint5 roll reachable.
         if up:
             axis = [1.0, 0, 0] if self.socket_x_radial else [0, 1.0, 0]
@@ -208,9 +245,7 @@ class Assembly:
                        for sign in (1, -1)]
             destination = self.left.aligned_destination(SOCKET_TARGET_XY, choices)
         else:
-            outward = None if direction[2] < -0.9 else rotation.inv().apply(direction)
-            grasp = ('female', rotation, origin, point, SOCKET_GRASP_PITCH,
-                     np.array(pair['closing_axis']))
+            outward = None if direction[2] < -0.9 else grasp[1].inv().apply(direction)
             try:
                 station, destination = self.spot_with_roll(
                     self.left, TURN_STATION_BEARING_RAD, 'female', grasp,
@@ -231,8 +266,7 @@ class Assembly:
                 self.left.place_aligned_any(held, station, choices)
                 self.left.home()
                 return 'turned the socket opening sideways (regrasp to turn)'
-        held = self.left.grasp('female', rotation, origin, point, SOCKET_GRASP_PITCH,
-                               np.array(pair['closing_axis']), destination)
+        held = self.left.grasp(*grasp, destination)
         if held is None:
             self.left.home()
             return 'grasp missed'

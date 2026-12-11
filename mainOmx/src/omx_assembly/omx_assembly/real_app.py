@@ -9,7 +9,7 @@ policy inference.
 
 Buttons
 - Check: starts the ROS bridge in the open_manipulator container, checks the graph and,
-  after a confirmation, moves both arms slowly to the initial pose.
+  after a confirmation, homes the arms selected for the run.
 - Start: starts the recording and runs the controller (perception -> motions).
 - STOP / disconnect (also Space or Esc): latches a STOP in the bridge, holds the measured
   pose, ends the run and closes the connection. Restart needs Check again.
@@ -74,6 +74,7 @@ class App:
         self.root, self.args = root, args
         self.rig = None
         self.worker = None
+        self.left_grasp_only = False
         self.messages = queue.Queue()
         self.actions = queue.Queue()
         root.title('OMX 조립 - 실물')
@@ -87,6 +88,14 @@ class App:
         self.start_button.pack(side='left', padx=8)
         self.status = tk.Label(top, text='연결 안 됨', anchor='w')
         self.status.pack(side='left', fill='x', expand=True)
+        modes = tk.Frame(root)
+        modes.pack(fill='x', padx=8, pady=(0, 8))
+        self.grasp_mode = tk.BooleanVar(root, value=False)
+        self.mode_buttons = []
+        for label, value in (('전체 조립', False), ('왼팔 U 파지만', True)):
+            button = tk.Radiobutton(modes, text=label, variable=self.grasp_mode, value=value)
+            button.pack(side='left')
+            self.mode_buttons.append(button)
         self.stop_button = tk.Button(root, text='정지 · 연결 끊기  (Space / Esc)',
                                      bg='#c62828', fg='white', activebackground='#8e0000',
                                      activeforeground='white', font=('', 20, 'bold'),
@@ -172,23 +181,29 @@ class App:
             return
         self.write(f'ROS 그래프 확인: {self.rig.graph}')
         self.config = config
-        if not messagebox.askokcancel('초기 위치', '양팔이 초기 위치로 천천히 이동합니다. '
+        self.left_grasp_only = self.grasp_mode.get()
+        arms = '왼팔만' if self.left_grasp_only else '양팔이'
+        if not messagebox.askokcancel('초기 위치', f'{arms} 초기 위치로 천천히 이동합니다. '
                                       '작업공간을 비우고 전원 차단/E-Stop을 손 닿는 곳에 두었나요?'):
             self.disconnect()
             return
+        for button in self.mode_buttons:
+            button.config(state='disabled')
         self.check_button.config(state='disabled')
         self.status.config(text='초기 위치로 이동 중')
         self.worker = threading.Thread(target=self.home, daemon=True)
         self.worker.start()
 
     def home(self):
-        """Slow move of both arms to the initial pose; Start is enabled once there."""
+        """Move the selected arms slowly to the initial pose before enabling Start."""
         rig = self.rig
+        sides = ('left',) if self.left_grasp_only else ('left', 'right')
         try:
             self.write(f'초기 위치로 천천히 이동 ({HOME_SPEED_RAD_S} rad/s)')
-            rig.move({'left': HOME['left'], 'right': HOME['right']}, None,
-                     {'left': GRIPPER_OPEN, 'right': GRIPPER_OPEN}, max_speed=HOME_SPEED_RAD_S)
-            self.write('초기 위치 도착 - [시작]을 누르면 조립을 시작합니다')
+            rig.move({side: HOME[side] for side in sides}, None,
+                     {side: GRIPPER_OPEN for side in sides}, max_speed=HOME_SPEED_RAD_S)
+            activity = '왼팔 U 파지 시험' if self.left_grasp_only else '전체 조립'
+            self.write(f'초기 위치 도착. [시작]을 누르면 {activity} 시작.')
             self.ui(lambda: (self.status.config(text='초기 위치 - 시작 가능'),
                              self.start_button.config(state='normal'),
                              self.check_button.config(state='normal')))
@@ -203,7 +218,14 @@ class App:
     def start(self):
         if self.rig is None or (self.worker is not None and self.worker.is_alive()):
             return
-        if not messagebox.askokcancel('조립 시작', '조립(잡기·돌리기·꽂기)을 시작합니다.'):
+        if self.left_grasp_only:
+            title = '왼팔 U 파지 시험'
+            detail = ('왼팔로 U를 한 번 집어 들어 올리고 정지합니다. '
+                      '그리퍼는 자동으로 열리지 않습니다.')
+        else:
+            title = '조립 시작'
+            detail = '조립(잡기·돌리기·꽂기)을 시작합니다.'
+        if not messagebox.askokcancel(title, detail):
             return
         self.start_button.config(state='disabled')
         self.check_button.config(state='disabled')
@@ -213,16 +235,26 @@ class App:
     def run(self):
         rig, started = self.rig, time.time()
         outcome, reason = None, ''
+        task_name = self.args.task_name
+        instruction = 'T-U assembly by the scripted controller'
+        if self.left_grasp_only:
+            task_name = f'{task_name}_left_grasp'
+            instruction = 'Single left-arm U grasp and lift observation'
         try:
-            if rig.start_recording(self.args.task_num, self.args.task_name,
-                                   'T-U assembly by the scripted controller'):
-                self.controller_log(f'Cyclo 녹화 시작: Task_{self.args.task_num}_'
-                                    f'{self.args.task_name}_MCAP')
+            if rig.start_recording(self.args.task_num, task_name, instruction):
+                self.controller_log(f'Cyclo 녹화 시작: Task_{self.args.task_num}_{task_name}_MCAP')
             assembly = Assembly(rig, self.config, log=self.controller_log)
-            left, right = assembly.run()
-            outcome = {'left': repr(left), 'right': repr(right)}
+            if self.left_grasp_only:
+                left = assembly.run_left_grasp()
+                rig.stop('left grasp test finished')
+                right_outcome = 'not run'
+                self.controller_log('왼팔 U 파지 시험 종료. 깊이와 미끄러짐은 기록에서 확인하세요.')
+            else:
+                left, right = assembly.run()
+                right_outcome = repr(right)
+            outcome = {'left': repr(left), 'right': right_outcome}
             reason = 'completed'
-            self.controller_log(f'끝: 왼팔 {left} / 오른팔 {right}')
+            self.controller_log(f'끝: 왼팔 {left} / 오른팔 {right_outcome}')
         except Stopped as error:
             reason = f'stopped: {error}'
             self.controller_log(f'정지: {error}')
@@ -274,6 +306,8 @@ class App:
         self.status.config(text='연결 안 됨')
         self.start_button.config(state='disabled')
         self.check_button.config(state='normal')
+        for button in self.mode_buttons:
+            button.config(state='normal')
 
     def close(self):
         self.stop()
