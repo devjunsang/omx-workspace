@@ -243,7 +243,14 @@ class Skills:
             error_angle = math.radians((angle - reference['angle'] + 45) % 90 - 45)
             jac, gain = wrist.pixel_jacobian(camera, origin, closing)
             # Moving the fingers by m makes the block appear to move by -jac @ m.
-            move = np.linalg.solve(jac, error_px)
+            try:
+                move = np.linalg.solve(jac, error_px)
+            except np.linalg.LinAlgError:
+                self.log(f'{self.side}: grasp servo: singular pixel Jacobian (kept)')
+                break
+            if not np.all(np.isfinite(move)):
+                self.log(f'{self.side}: grasp servo: invalid pixel correction (kept)')
+                break
             # Yaw from a 2D edge in this close, perspective view proved ambiguous in the twin
             # (the view matched while the block was 20-27 deg off): position only for now.
             turn_by = (error_angle / gain if SERVO_YAW and abs(gain) > 0.2 else 0.0)
@@ -263,16 +270,17 @@ class Skills:
             turn = Rotation.from_rotvec([0, 0, turn_by])
             # The fingers go to the block: in the model frame the block is `move` away
             # and turned by -turn_by relative to the fingers' new closing axis.
-            point = point + np.r_[move, 0.0]
-            origin = origin + np.r_[move, 0.0]
-            closing = turn.apply(closing)
-            rotation = turn * rotation
+            shift = np.r_[move, 0.0]
+            next_point = point + shift
+            next_closing = turn.apply(closing)
             try:
-                q = self.solve(point, pitch, closing, q[4] + turn_by)
+                next_q = self.solve(next_point, pitch, next_closing, q[4] + turn_by)
             except PlanError as error:
                 self.log(f'{self.side}: grasp servo stopped ({error})')
                 break
-            self.go(q, precise=True)
+            self.go(next_q, precise=True)
+            point, origin = next_point, origin + shift
+            closing, rotation, q = next_closing, turn * rotation, next_q
         return point, origin, rotation, closing, q
 
     def grasp(self, part, rotation, origin, point, pitch, closing, destination=None):
