@@ -24,6 +24,9 @@ VERTICAL = math.pi / 2
 TOP_DOWN_REACH_M = 0.265
 # joint5 stays this far inside its envelope, so the roll a later step needs is reachable.
 ROLL_MARGIN_RAD = 0.25
+# Aligned places must land within 4 deg: a clamped joint5 roll that only gets within
+# ~15 deg skews the later lean grasp and the leg then misses the square hole by ~45 deg.
+ALIGN_MIN_COS = math.cos(math.radians(4.0))
 PRECISE_ITERATIONS = 4
 PRECISE_TOLERANCE_RAD = 0.002
 PRECISE_STEP_S = 0.3
@@ -306,7 +309,7 @@ class Skills:
                        for local_dir, world_dir in choices]
             top = max(score for score, _, _ in options)
             good = [value for score, _, value in options
-                    if score >= 0.95 and score >= top - 1e-3]
+                    if score >= ALIGN_MIN_COS and score >= top - 1e-3]
             return min(good, key=lambda value: abs(value - near)) if good else None
         return roll
 
@@ -317,7 +320,7 @@ class Skills:
                 return near  # either finger sign works for the turn
             out = np.r_[self.arm.radial(xy), 0.0]
             score, _, value = self.roll_mapping(held, xy, VERTICAL, outward_local, out, near)
-            return value if score >= 0.95 else None
+            return value if score >= ALIGN_MIN_COS else None
         return roll
 
     def choose_roll(self, part, rotation, origin, point, pitch, closing, destination):
@@ -352,7 +355,7 @@ class Skills:
         """Top-down place at xy turning a block axis (local) onto a horizontal World dir."""
         score, closing, roll = self.roll_mapping(held, xy, VERTICAL, local_dir, world_dir,
                                                  self.current()[4])
-        if score < 0.95:
+        if score < ALIGN_MIN_COS:
             raise PlanError(f'{self.side}: cannot align block (best cos {score:.2f})')
         self.carry_height()
         self.place(held, xy, VERTICAL, closing, roll)
@@ -365,7 +368,7 @@ class Skills:
                    for local_dir, world_dir in choices]
         top = max(score for score, _, _ in options)
         good = [(closing, roll) for score, closing, roll in options
-                if score >= 0.95 and score >= top - 1e-3]
+                if score >= ALIGN_MIN_COS and score >= top - 1e-3]
         best = min(good, key=lambda item: abs(item[1] - near)) if good else None
         if best is None:
             raise PlanError(f'{self.side}: no alignment choice is reachable')
@@ -386,7 +389,7 @@ class Skills:
         if outward_local is not None:
             score, closing, roll = self.roll_mapping(held, xy, VERTICAL, outward_local, out,
                                                      self.current()[4])
-            if score < 0.95:
+            if score < ALIGN_MIN_COS:
                 raise PlanError(f'{self.side}: held block axis is not normal to the fingers')
         else:
             closing, roll = tangent, self.current()[4]

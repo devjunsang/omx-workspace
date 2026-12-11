@@ -29,14 +29,15 @@
 - 인식(실데이터): 두 블록 154/156, 테이프 오검출 0. 시뮬 80/80.
 - 손목 보정(시뮬): 위치 오차 < 0.1 mm, yaw < 0.3°, IoU 0.995. 림: 위 0.59 / 그 외 0.0.
 - 조립 검증: 조립 IoU 0.98 vs 소켓만 0.85(분리 명확). 컨트롤러 성공 판정의 거짓양성 0(28회).
-- 전체 제어(시뮬, 랜덤 28배치): 24/28 성공(손목 보정 적용 후). 성공 시 삽입 깊이 17.0 mm, 오프셋 ≤ 0.3 mm.
+- 전체 제어(시뮬, 랜덤 28배치, 워커 2): **26/28** 성공 → 이후 seed 14 수정 단독 재실행 성공 ⇒ 27/28. 실패 1건은 seed 22(양팔 작업공간 밖, 물리적 한계). 성공 시 삽입 깊이 17.0 mm, 오프셋 ≤ 0.3 mm, 거짓 성공 0.
+- 조립 판정(실데이터 Task_5): 종료 프레임 53/53 조립, 시작 프레임 0/53(임계 IoU 0.84, gain 0.04 + 손목 림 가림 검사).
 - 로봇 실루엣 기반 카메라 보정: 오히려 악화(갭 2.6→6.3 mm) → 폐기.
 
 ## 남은 실패 원인 / 할 일
 1. 작업공간 밖(양팔 0.37 m 초과, 매트 위쪽 중앙): 물리적 한계(seed 22).
-2. T가 목표 근처면 소켓 배치 시 블롭 병합 → 대응 코드 추가(`BLOCKING_T_M`), 재검증 필요.
-3. 조립 후 판정 실패(seed 16: 실제 성공) → `assembly check` 로그로 원인 확인 필요.
-4. roll 계획(`choose_roll`) 추가 직후 — 전체 배치 재검증 필요.
+2. (해결) 삽입 시 다리–구멍 yaw 44° 어긋남: roll 한계에서 잘린 배치(±18° 허용)가 원인 → `ALIGN_MIN_COS`(4°), `LEG_OUTWARD_MIN_COS`(5°)로 강화.
+3. (해결) 반바퀴 roll이 필요한 경우(T 다리/소켓 구멍이 팔 쪽): 상단 배치에서 yaw = joint1 + roll 이라 위치를 바꿔도 안 됨 → 90°씩 두 번(옆으로 → 재파지). 회전 스테이션은 `spot_with_roll`로 roll 가능한 자리 탐색. 인계는 90° 단위 4방향 허용.
+4. seed 14 수정(소켓 2단계 회전) 이후 28배치 전체 재실행은 아직(NOT RUN) — 예외 경로만 바뀜.
 5. 속도 단계 상향(현재 느림: 최대 1 rad/s, 정밀 보정 반복) — 도킹 외 구간부터.
 6. 실데이터 검증: `assembly_check`를 Task_5 종료 프레임에 적용, 손목 카메라 실영상 보정 확인.
 7. 실물 실행: 승인된 Control Manager/안전 계층 경유 필요. 관절 한계 `JOINT_ENVELOPE_RAD`, 서보 gain(중력 FF)은 UNVERIFIED.
@@ -46,6 +47,8 @@
 ```bash
 cd mainOmx
 export PYTHONPATH=src/omx_simulation:src/omx_assembly
-python3 data/twin_validation/task2-controller-20261211/run_twin.py 0 28 2   # seed 0..27, 앞 2개 영상
+TWIN_WORKERS=2 python3 data/twin_validation/task2-controller-20261211/run_twin.py 0 28 2   # seed 0..27, 앞 2개 영상
 ```
 주의: 한 프로세스에서 TwinRig 여러 개 만들면 `close()` 안 하면 렌더가 깨짐.
+주의: GL 렌더러를 동시에 많이 띄우면(워커 14) GPU hang → 시스템 재부팅(`nvidia-modeset: Error while waiting for GPU progress`). `TWIN_WORKERS=2` 사용.
+디버그: `trace_seed.py <seed>`(삽입 추적), `debug_stage.py`, `debug_roll.py`(roll 계획 추적).

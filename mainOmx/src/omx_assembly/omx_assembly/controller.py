@@ -32,8 +32,9 @@ CLEARANCE_M = 0.075  # free spots keep this from other blocks (centres)
 TARGET_CLEARANCE_M = 0.07
 BLOCKING_T_M = 0.065  # a T this close to the docking spot is moved before the socket
 MAT_SPOT_AREA = ((-0.25, 0.25), (-0.16, 0.12))
-LEG_OUTWARD_MIN_COS = 0.95
+LEG_OUTWARD_MIN_COS = math.cos(math.radians(5.0))  # lean grasp needs the leg radial
 MAX_STEPS = 12
+SPOT_TRIALS = 24  # free spots tried for a reachable destination roll
 MAX_ROUNDS = 3
 WRIST_MIN_IOU = 0.85  # accept a wrist refinement only with a tight silhouette fit
 WRIST_MAX_SHIFT_M = 0.015
@@ -77,10 +78,14 @@ class Assembly:
 
     def free_spot(self, skills, bearing, moving, avoid_target=True):
         """Mat spot near (bearing, 0.2 m) from an arm, clear of the other blocks."""
+        return self.free_spots(skills, bearing, moving, avoid_target)[0]
+
+    def free_spots(self, skills, bearing, moving, avoid_target=True):
+        """All clear mat spots around (bearing, 0.2 m), cheapest first."""
         others = [self._grasp_point(b)[:2] for kind, b in self.found.items() if kind != moving]
         if avoid_target:
             others.append(SOCKET_TARGET_XY)
-        best = None
+        spots = []
         for d_bearing in np.radians(np.arange(-45, 46, 5)):
             for radius in (0.2, 0.19, 0.21, 0.18, 0.22, 0.17, 0.23):
                 angle = bearing + d_bearing
@@ -93,12 +98,26 @@ class Assembly:
                           else CLEARANCE_M for k in range(len(others))]
                 if any(g < n for g, n in zip(gaps, needed)):
                     continue
-                cost = abs(d_bearing) + 3 * abs(radius - STATION_RADIUS_M)
-                if best is None or cost < best[0]:
-                    best = (cost, xy)
-        if best is None:
+                spots.append((abs(d_bearing) + 3 * abs(radius - STATION_RADIUS_M), xy))
+        if not spots:
             raise PlanError(f'no free spot for the {moving} near the {skills.side} arm')
-        return best[1]
+        return [xy for _, xy in sorted(spots, key=lambda item: item[0])]
+
+    def spot_with_roll(self, skills, bearing, moving, grasp, make_destination):
+        """First free spot whose destination roll a grasp roll can reach.
+
+        `grasp` is (part, rotation, origin, point, pitch, closing); `make_destination(xy)`
+        builds the destination function. The required joint5 roll follows the spot's
+        bearing, so moving the spot along the arc brings a clamped roll back in range.
+        """
+        for xy in self.free_spots(skills, bearing, moving)[:SPOT_TRIALS]:
+            destination = make_destination(xy)
+            try:
+                skills.choose_roll(*grasp, destination)
+            except PlanError:
+                continue
+            return xy, destination
+        raise PlanError(f'{skills.side}: no free spot keeps the {moving} roll reachable')
 
     # ------------------------------------------------------------------- perception
     def perceive(self):
@@ -155,8 +174,27 @@ class Assembly:
             destination = self.left.aligned_destination(SOCKET_TARGET_XY, choices)
         else:
             outward = None if direction[2] < -0.9 else rotation.inv().apply(direction)
-            station = self.free_spot(self.left, TURN_STATION_BEARING_RAD, 'female')
-            destination = self.left.turned_destination(station, outward)
+            grasp = ('female', rotation, origin, point, VERTICAL, np.array(pair['closing_axis']))
+            try:
+                station, destination = self.spot_with_roll(
+                    self.left, TURN_STATION_BEARING_RAD, 'female', grasp,
+                    lambda xy: self.left.turned_destination(xy, outward))
+            except PlanError:
+                if outward is None:
+                    raise
+                # The opening points back at the arm (about a half turn of joint5):
+                # yaw it a quarter first, the turn follows after the next regrasp.
+                station = self.free_spot(self.left, TURN_STATION_BEARING_RAD, 'female')
+                radial = self.left.arm.radial(station)
+                tangent = np.array([-radial[1], radial[0], 0.0])
+                choices = [(outward, tangent), (outward, -tangent)]
+                held = self.left.grasp(*grasp, self.left.aligned_destination(station, choices))
+                if held is None:
+                    self.left.home()
+                    return 'grasp missed'
+                self.left.place_aligned_any(held, station, choices)
+                self.left.home()
+                return 'turned the socket opening sideways (regrasp to turn)'
         held = self.left.grasp('female', rotation, origin, point, VERTICAL,
                                np.array(pair['closing_axis']), destination)
         if held is None:
@@ -264,7 +302,9 @@ class Assembly:
                         if abs(rotation.apply(a)[2]) < 0.5)
             world = rotation.apply(axis)
             world = np.r_[world[:2], 0.0] / np.linalg.norm(world[:2])
-            choices = [(axis, world), (axis, -world)]
+            side = np.array([-world[1], world[0], 0.0])
+            # Any quarter yaw will do (the owner re-plans); four choices keep a roll in range.
+            choices = [(axis, world), (axis, -world), (axis, side), (axis, -side)]
             destination = helper.aligned_destination(HANDOVER_XY[block.kind], choices)
             held = helper.grasp(block.kind, rotation, origin, point, VERTICAL, closing,
                                 destination)
@@ -364,11 +404,32 @@ class Assembly:
         if pair is None:
             raise PlanError('no top-down head grasp')
         point = self._vertical_grasp_point('male', rotation, origin, pair['center_m'])
-        out = np.r_[self.right.arm.radial(staging), 0.0]
         if male.state == 'leg_down':
             destination = self.right.turned_destination(staging, None)
         else:
-            destination = self.right.aligned_destination(staging, [([0.0, 0.0, 1.0], out)])
+            def leg_outward(xy):
+                out = np.r_[self.right.arm.radial(xy), 0.0]
+                return self.right.aligned_destination(xy, [([0.0, 0.0, 1.0], out)])
+            grasp = ('male', rotation, origin, point, VERTICAL, np.array(pair['closing_axis']))
+            try:
+                staging, destination = self.spot_with_roll(
+                    self.right, STAGING_BEARING_RAD, 'male', grasp, leg_outward)
+            except PlanError:
+                # A top-down place sets the leg yaw to joint1 + roll, so a leg pointing
+                # back at the arm needs about a half turn of joint5: do it as two quarter
+                # turns (leg tangential now, outward after the next regrasp).
+                tangent = np.r_[-self.right.arm.radial(staging)[1],
+                                self.right.arm.radial(staging)[0], 0.0]
+                choices = [([0.0, 0.0, 1.0], tangent), ([0.0, 0.0, 1.0], -tangent)]
+                destination = self.right.aligned_destination(staging, choices)
+                held = self.right.grasp(*grasp, destination)
+                if held is None:
+                    self.right.home()
+                    return 'grasp missed'
+                self.right.place_aligned_any(held, staging, choices)
+                self.right.home()
+                return 'turned the T leg sideways (regrasp to finish)'
+        out = np.r_[self.right.arm.radial(staging), 0.0]
         held = self.right.grasp('male', rotation, origin, point, VERTICAL,
                                 np.array(pair['closing_axis']), destination)
         if held is None:
