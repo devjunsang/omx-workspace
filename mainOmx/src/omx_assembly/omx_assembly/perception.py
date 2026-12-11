@@ -274,15 +274,12 @@ def _dark_mask(image, blob_mask):
     return (gray < RIM_DARK_RATIO * white) & inner
 
 
-def find_rim(image, blob_mask):
-    """Detect the socket's dark square rim inside a block blob, independent of any pose.
-
-    Returns (centroid_px, size_px) of a thin closed dark ring, or None.
-    """
+def rim_hull(image, blob_mask):
+    """Return the hull of a thin dark rim inside the block, or None."""
     dark = np.uint8(_dark_mask(image, blob_mask))
     count, labels, stats, _ = cv2.connectedComponentsWithStats(dark, connectivity=8)
     blob_area = float(blob_mask.sum())
-    best = None
+    best, largest = None, 0.0
     for i in range(1, count):
         if stats[i, cv2.CC_STAT_AREA] < 15:
             continue
@@ -294,11 +291,19 @@ def find_rim(image, blob_mask):
         fill = stats[i, cv2.CC_STAT_AREA] / max(hull_area, 1.0)
         if fill > RIM_MAX_FILL:
             continue  # solid shadow or dark face, not a ring
-        moments = cv2.moments(hull)
-        centroid = (moments['m10'] / moments['m00'], moments['m01'] / moments['m00'])
-        if best is None or hull_area > best[1] ** 2:
-            best = (centroid, float(np.sqrt(hull_area)))
+        if hull_area > largest:
+            best, largest = hull, hull_area
     return best
+
+
+def find_rim(image, blob_mask):
+    """Return (centroid_px, size_px) of a thin dark rim, or None."""
+    hull = rim_hull(image, blob_mask)
+    if hull is None:
+        return None
+    moments = cv2.moments(hull)
+    centroid = (moments['m10'] / moments['m00'], moments['m01'] / moments['m00'])
+    return centroid, float(np.sqrt(cv2.contourArea(hull)))
 
 
 def opening_evidence(rims, cameras, rotation, position):

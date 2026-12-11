@@ -39,6 +39,7 @@ class GraspBlock:
     quat_wxyz: np.ndarray
     opening: dict
     grasp_faces: list
+    kind: str = 'female'
 
 
 def oracle_block(rig):

@@ -1,0 +1,346 @@
+"""Fit the U socket's projected planes and aperture to oriented wrist-image edges."""
+
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+from scipy.ndimage import map_coordinates
+from scipy.optimize import minimize
+
+from .parts import FACES, OPENING_FACE, SOCKET_HALF_MM
+from .perception import rim_hull
+from .wrist import segment
+
+DIRECTIONS = 8
+EDGE_SAMPLES = np.linspace(0.10, 0.90, 17)
+EDGE_TOLERANCE_PX = 4.0
+UNMATCHED_COST_PX = 12.0
+
+
+@dataclass(frozen=True)
+class Projection:
+    faces: dict
+    aperture: np.ndarray | None
+
+
+@dataclass(frozen=True)
+class FaceFit:
+    projection: Projection
+    white_outline: np.ndarray | None
+    outline_clipped: bool
+    support: dict
+    observed_segments: dict
+    shift: np.ndarray
+    aperture_status: str
+    aperture_center_px: np.ndarray | None
+
+
+def project_socket(camera, rotation, origin):
+    """Project visible CAD planes and the opening rim in the undistorted image."""
+    faces = {}
+    aperture = None
+    for face in FACES['female']:
+        normal = np.asarray(face.normal)
+        center = np.asarray(face.center)
+        world_center = rotation.apply(center / 1000) + origin
+        if not camera.faces_camera(world_center, rotation.apply(normal), min_cos=0.08):
+            continue
+        axes = np.eye(3)[normal == 0]
+        signs = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
+        corners = center + (signs * (np.asarray(face.size) / 2)) @ axes
+        vertices = camera.project(rotation.apply(corners / 1000) + origin)
+        if not np.isfinite(vertices).all():
+            continue
+        faces[face.name] = vertices
+        if face.name == OPENING_FACE:
+            square = center + (signs * SOCKET_HALF_MM) @ axes
+            rim = camera.project(rotation.apply(square / 1000) + origin)
+            if np.isfinite(rim).all():
+                aperture = rim
+    return Projection(faces, aperture)
+
+
+def _distance_fields(image):
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    gray = cv2.GaussianBlur(gray, (5, 5), 0)
+    edges = cv2.Canny(gray, 26, 74) > 0
+    dx = cv2.Sobel(gray, cv2.CV_32F, 1, 0)
+    dy = cv2.Sobel(gray, cv2.CV_32F, 0, 1)
+    tangent = (np.arctan2(dy, dx) + np.pi / 2) % np.pi
+    fields = []
+    for k in range(DIRECTIONS):
+        angle = k * np.pi / DIRECTIONS
+        deviation = abs((tangent - angle + np.pi / 2) % np.pi - np.pi / 2)
+        samples = edges & (deviation <= np.pi / 8)
+        fields.append(cv2.distanceTransform((~samples).astype(np.uint8), cv2.DIST_L2, 5))
+    return np.stack(fields)
+
+
+def _points(projection):
+    polygons = dict(projection.faces)
+    if projection.aperture is not None:
+        polygons['aperture'] = projection.aperture
+    return polygons
+
+
+def _transform(projection, pivot, parameters):
+    dx, dy, radians, log_scale = parameters
+    c, s = np.cos(radians), np.sin(radians)
+    linear = np.exp(log_scale) * np.array([[c, -s], [s, c]])
+
+    def warp(vertices):
+        return (vertices - pivot) @ linear.T + pivot + [dx, dy]
+
+    faces = {label: warp(vertices) for label, vertices in projection.faces.items()}
+    aperture = warp(projection.aperture) if projection.aperture is not None else None
+    return Projection(faces, aperture)
+
+
+def _sample_evidence(projection, fields):
+    names, polygons = zip(*_points(projection).items())
+    start = np.stack(polygons)
+    end = np.roll(start, -1, axis=1)
+    delta = end - start
+    direction = np.arctan2(delta[:, :, 1], delta[:, :, 0]) % np.pi
+    orientation = np.broadcast_to(np.rint(direction * DIRECTIONS / np.pi).astype(int)[:, :, None]
+                                  % DIRECTIONS, (len(names), 4, len(EDGE_SAMPLES)))
+    samples = start[:, :, None, :] + delta[:, :, None, :] * EDGE_SAMPLES[None, None, :, None]
+    x, y = samples[..., 0], samples[..., 1]
+    _, height, width = fields.shape
+    visible = (x >= 3) & (x < width - 3) & (y >= 3) & (y < height - 3)
+    distance = map_coordinates(fields, [orientation, y, x], order=1, mode='constant',
+                               cval=UNMATCHED_COST_PX, prefilter=False)
+    return names, visible, distance
+
+
+def _intersect_diagonals(corners):
+    a, b, c, d = corners
+    try:
+        t, _ = np.linalg.solve(np.column_stack((c - a, b - d)), b - a)
+        return a + t * (c - a)
+    except np.linalg.LinAlgError:
+        return corners.mean(axis=0)
+
+
+def _refine_dark_rim(image, corners):
+    """Match the dark stripe along each projected rim edge, excluding solid shadows."""
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    height, width = gray.shape
+    center = corners.mean(axis=0)
+    shifted_lines, matched = [], []
+    for start, end in zip(corners, np.roll(corners, -1, axis=0)):
+        delta = end - start
+        length = np.linalg.norm(delta)
+        if length < 12:
+            return corners, np.zeros((4, len(EDGE_SAMPLES)), dtype=bool)
+        normal = np.array([-delta[1], delta[0]]) / length
+        normal *= np.sign((center - start) @ normal)
+        offsets = np.linspace(-min(48, 0.21 * length), min(48, 0.21 * length), 31)
+        points = start + offsets[:, None, None] * normal + EDGE_SAMPLES[None, :, None] * delta
+        sample_width = np.clip(length * 0.065, 5.0, 15.0)
+        across = points[:, :, None, :] + np.array([-sample_width, 0, sample_width])[None, None, :, None] * normal
+        x, y = across[..., 0], across[..., 1]
+        valid = ((x >= 2) & (x < width - 2) & (y >= 2) & (y < height - 2)).all(axis=-1)
+        outside, ridge, inside = np.moveaxis(map_coordinates(gray, [y, x], order=1,
+                                                             prefilter=False), -1, 0)
+        contrast = np.minimum(outside - ridge, inside - ridge)
+        hits = valid & (outside - ridge >= 18) & (inside - ridge >= 11)
+        quality = np.sum(np.where(hits, np.minimum(contrast, 45), 0), axis=1)
+        quality -= np.abs(offsets) * 1.6
+        index = int(np.argmax(quality))
+        credible = hits[index].sum() >= 5
+        shift = offsets[index] * normal if credible else np.zeros(2)
+        shifted_lines.append((start + shift, end + shift))
+        matched.append(hits[index] if credible else np.zeros(len(EDGE_SAMPLES), dtype=bool))
+    adjusted = []
+    for (a, b), (c, d) in zip(shifted_lines[-1:] + shifted_lines[:-1], shifted_lines):
+        try:
+            t, _ = np.linalg.solve(np.column_stack((b - a, c - d)), c - a)
+        except np.linalg.LinAlgError:
+            return corners, np.zeros((4, len(EDGE_SAMPLES)), dtype=bool)
+        adjusted.append(a + t * (b - a))
+    points = np.stack(adjusted)
+    old_area = cv2.contourArea(corners.astype(np.float32))
+    new_area = cv2.contourArea(points.astype(np.float32))
+    if (not cv2.isContourConvex(points.astype(np.float32))
+            or new_area < 0.45 * old_area or new_area > 1.9 * old_area):
+        return corners, np.zeros((4, len(EDGE_SAMPLES)), dtype=bool)
+    return points, np.stack(matched)
+
+
+def _white_outline(image, silhouette):
+    """Find the pale outline near the predicted block and mark truncated contours."""
+    candidates, _, _ = segment(image)
+    # The real teal mat can become desaturated in the wrist view. A small
+    # blue-red difference still distinguishes it from white and pink plastic.
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    hue, value = hsv[..., 0], hsv[..., 2]
+    blue_minus_red = image[..., 0].astype(np.int16) - image[..., 2]
+    shadowed_mat = (hue >= 70) & (hue <= 110) & (value < 180) & (blue_minus_red > 10)
+    candidates &= ~shadowed_mat
+    expected = np.zeros(candidates.shape, dtype=np.uint8)
+    cv2.fillConvexPoly(expected, np.rint(silhouette).astype(np.int32), 1)
+    radius = int(np.clip(0.28 * np.sqrt(cv2.contourArea(silhouette)), 32, 110))
+    neighborhood = cv2.dilate(expected, cv2.getStructuringElement(cv2.MORPH_ELLIPSE,
+                                                                 (2 * radius + 1, 2 * radius + 1)))
+    candidates = (candidates & (neighborhood != 0)).astype(np.uint8)
+    candidates = cv2.morphologyEx(candidates, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    candidates = cv2.morphologyEx(candidates, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(candidates)
+    if count < 2:
+        return None, None, False
+    overlap = np.bincount(labels[expected != 0], minlength=count)
+    index = 1 + np.argmax(overlap[1:] + 0.25 * stats[1:, cv2.CC_STAT_AREA])
+    mask = labels == index
+    if stats[index, cv2.CC_STAT_AREA] < 2000:
+        return None, None, False
+    contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL,
+                                   cv2.CHAIN_APPROX_SIMPLE)
+    hull = cv2.convexHull(max(contours, key=cv2.contourArea))
+    polygon = cv2.approxPolyDP(hull, 0.021 * cv2.arcLength(hull, True), True).reshape(-1, 2)
+    height, width = mask.shape
+    near_roi_edge = cv2.erode(neighborhood, np.ones((5, 5), np.uint8))
+    clipped = bool(((polygon <= 3) | (polygon >= [width - 4, height - 4])).any()
+                   or np.any(near_roi_edge[polygon[:, 1], polygon[:, 0]] == 0))
+    return mask, polygon, clipped
+
+
+def _observed_rim(image, expected, block_mask):
+    """Recover a directly observed quadrilateral when the thin closed rim is visible."""
+    if block_mask is None:
+        return None
+    hull = rim_hull(image, block_mask)
+    if hull is None:
+        return None
+    perimeter = cv2.arcLength(hull, True)
+    for fraction in (0.015, 0.025, 0.04):
+        quad = cv2.approxPolyDP(hull, fraction * perimeter, True).reshape(-1, 2)
+        if len(quad) == 4 and cv2.isContourConvex(quad):
+            break
+    else:
+        return None
+    area = cv2.contourArea(quad)
+    expected_area = cv2.contourArea(expected.astype(np.float32))
+    if expected_area < 40 or not 0.45 <= area / expected_area <= 4.0:
+        return None
+    scale = np.sqrt(area)
+    if np.linalg.norm(_intersect_diagonals(quad) - _intersect_diagonals(expected)) > 0.40 * scale:
+        return None
+    model = (expected - expected.mean(axis=0)) / np.sqrt(expected_area)
+    options = [np.roll(order, i, axis=0) for order in (quad, quad[::-1]) for i in range(4)]
+    ordered = min(options, key=lambda q: np.linalg.norm((q - q.mean(axis=0)) / scale - model))
+    if np.linalg.norm((ordered - ordered.mean(axis=0)) / scale - model) > 0.55:
+        return None
+    return ordered.astype(float)
+
+
+def _silhouette_distance(faces, white_distance):
+    points = cv2.convexHull(np.vstack(list(faces.values())).astype(np.float32)).reshape(-1, 2)
+    delta = np.roll(points, -1, axis=0) - points
+    along = points[:, None, :] + delta[:, None, :] * EDGE_SAMPLES[None, :, None]
+    x, y = along[..., 0], along[..., 1]
+    height, width = white_distance.shape
+    on_screen = (x >= 3) & (x < width - 3) & (y >= 3) & (y < height - 3)
+    if not on_screen.any():
+        return UNMATCHED_COST_PX
+    offsets = map_coordinates(white_distance, [y[on_screen], x[on_screen]],
+                              order=1, prefilter=False)
+    return np.minimum(offsets, UNMATCHED_COST_PX).mean()
+
+
+def fit_socket_faces(image, prior, previous=None):
+    """Match oriented edges and label the unmatched geometry as inferred."""
+    if not prior.faces:
+        return None
+    fields = _distance_fields(image)
+    silhouette = cv2.convexHull(np.vstack(list(prior.faces.values())).astype(np.float32)).reshape(-1, 2)
+    mask, white, outline_clipped = _white_outline(image, silhouette)
+    pivot = silhouette.mean(axis=0)
+    white_distance = None
+    if white is not None and len(white) >= 3:
+        outline_image = np.ones(fields.shape[1:], dtype=np.uint8)
+        cv2.polylines(outline_image, [white], True, 0, 1)
+        white_distance = cv2.distanceTransform(outline_image, cv2.DIST_L2, 5)
+    prior_parameters = np.zeros(4) if previous is None else np.asarray(previous, dtype=float)
+    # A dark gripper can have its own nearly square edges. Anchor alignment in the
+    # visible planes; the aperture must then agree with the independently aligned model.
+    weights = np.array([0.20 if name == 'aperture' else 1.0 for name in _points(prior)])[:, None, None]
+
+    def loss(parameters):
+        projected = _transform(prior, pivot, parameters)
+        _, visible, distance = _sample_evidence(projected, fields)
+        if visible.sum() < 20:
+            return 40.0
+        error = np.minimum(distance, UNMATCHED_COST_PX)
+        # Clipped and unmatched edges give weak evidence, not an invented alignment.
+        cost = (error * visible * weights).sum() / (visible * weights).sum()
+        if white_distance is not None:
+            cost += 0.5 * _silhouette_distance(projected.faces, white_distance)
+        regularization = np.linalg.norm((parameters - prior_parameters) * [0.035, 0.035, 4, 5])
+        return cost + regularization - min(visible.sum(), 100) * 0.012
+
+    offsets = [(x, y) for x in (-64, -32, 0, 32, 64) for y in (-48, -24, 0, 24, 48)]
+    if previous is not None:
+        offsets = [(x, y) for x in (-24, 0, 24) for y in (-18, 0, 18)]
+    bounds = [(-128, 128), (-110, 110), (-0.35, 0.35), (-0.4, 0.4)]
+    low, high = np.array(bounds).T
+    starts = [np.clip(prior_parameters + [x, y, 0, 0], low, high) for x, y in offsets]
+    if white is not None and not outline_clipped and len(white) in (4, 5, 6):
+        area = cv2.contourArea(silhouette)
+        if area > 0 and cv2.contourArea(white) > 0:
+            scale = 0.5 * np.log(cv2.contourArea(white) / area)
+            starts.append(np.clip(np.r_[white.mean(axis=0) - pivot, 0.0, scale], low, high))
+    best = min(starts, key=loss)
+    simplex = np.vstack((best, best + np.diag([8, 8, 0.035, 0.035])))
+    fit = minimize(loss, best, method='Nelder-Mead',
+                   bounds=bounds,
+                   options={'maxiter': 110, 'xatol': 0.06, 'fatol': 0.005,
+                            'initial_simplex': simplex})
+    projection = _transform(prior, pivot, fit.x)
+    names, visible, distance = _sample_evidence(projection, fields)
+    matches = visible & (distance <= EDGE_TOLERANCE_PX)
+    # A tiny visible fragment is insufficient to mark a complete edge as observed.
+    support = {name: tuple(np.count_nonzero(mask) >= 5 and np.count_nonzero(hit) >= max(
+        4, 0.55 * np.count_nonzero(mask)) for mask, hit in zip(masks, hits))
+        for name, masks, hits in zip(names, visible, matches)}
+    rim_with_stripe, rim_clipped = False, False
+    if projection.aperture is not None:
+        index = names.index('aperture')
+        rim = _observed_rim(image, projection.aperture, mask)
+        if rim is not None:
+            _, usable, distances = _sample_evidence(Projection({}, rim), fields)
+            rim_hits = usable[0] & (distances[0] <= EDGE_TOLERANCE_PX)
+            height, width = image.shape[:2]
+            rim_clipped = bool(((rim <= 3) | (rim >= [width - 4, height - 4])).any())
+            if rim_clipped:
+                refined_rim, stripe_hits = _refine_dark_rim(image, rim)
+                stripe_edges = stripe_hits.sum(axis=1) >= 5
+                if np.any(stripe_edges & np.roll(stripe_edges, 1)):
+                    rim, rim_hits = refined_rim, stripe_hits
+            projection = Projection(projection.faces, rim)
+            support['aperture'] = tuple(row.sum() >= 5 for row in rim_hits)
+            matches[index] = rim_hits
+            rim_with_stripe = True
+        else:
+            rim, rim_hits = _refine_dark_rim(image, projection.aperture)
+            edges = rim_hits.sum(axis=1) >= 5
+            if np.any(edges & np.roll(edges, 1)):
+                rim_with_stripe = True
+                projection = Projection(projection.faces, rim)
+                support['aperture'] = tuple(edges)
+                matches[index] = rim_hits
+    edge_support = support.get('aperture', ())
+    observed = sum(edge_support)
+    adjacent = observed and any(a and b for a, b in zip(edge_support, np.roll(edge_support, 1)))
+    if projection.aperture is None:
+        status = 'hidden'
+    elif observed >= 3 and not rim_clipped:
+        status = 'observed'
+    elif adjacent and (rim_with_stripe or sum(support.get(OPENING_FACE, ())) >= 2):
+        status = 'partial'
+    else:
+        status = 'inferred'
+    center = (_intersect_diagonals(projection.aperture)
+              if status in ('observed', 'partial') else None)
+    return FaceFit(projection, white, outline_clipped, support, dict(zip(names, matches)),
+                   fit.x, status, center)

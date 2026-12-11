@@ -101,6 +101,25 @@
 - 이동 검토에서 전 구간 `fast`는 시드 9·22를 모두 삽입했지만 두 시드에서 소켓이 더 크게 움직였다. 후속 `guarded`는 이송을 빠르게 하고 소켓 위로 내려갈 때 기존 정밀 속도 프로파일을 다시 사용한다. 별도 검토 시드 15·23에서 2/2 삽입, 작업 시간 중앙값 122.92→110.33 s(고정 초기화 1 s 제외), 최대 평면 변위 중앙값 1.91→0.34 mm, 최대 회전 중앙값 4.15→1.30°. 시드 23은 평면 변위가 0.25→0.33 mm로 늘었다. 검토용 자세 모두에서 무진동이나 무접촉이 검증된 상태는 아니다. 결과는 `data/twin_validation/task2-motion-guarded-20261211T194028Z/results.json`에 있다.
 - 기존 로컬 평가·뷰어의 공통 도달 영역 모드는 `guarded`를 사용하고, `--legacy` 모드는 기존 속도를 사용한다. `--grasp-reference <results.json>`와 `--motion-profile <baseline|moderate|fast|guarded>`를 명시해 시뮬 결과를 비교할 수 있다. 실험 영상을 보려면 `view_twin.py`에 동일 옵션을 준다. 시뮬의 모터 무부하 사양 출처는 [ROBOTIS XL430](https://emanual.robotis.com/docs/en/dxl/x/xl430-w250/)과 [ROBOTIS XL330](https://emanual.robotis.com/docs/en/dxl/x/xl330-m288/)이다.
 
+## U 소켓의 면과 구멍 인식 (2026-12-12)
+
+- `face_vision.py`는 손목 영상에서 옅은 색의 플라스틱 외곽을 찾고, 고정 카메라와 측정 관절로 투영한 CAD 면을 영상의 방향성 엣지에 맞춘다. 사각형과 육각형 외곽은 초기 정렬에 쓰이며, 가려진 경계는 CAD 투영으로 이어 그린다.
+- 구멍 후보는 투영된 구멍 면 안쪽의 닫힌 사각 림과 림의 양쪽보다 어두운 선 조각을 이용해 검증한다. 중심은 림 사각형의 대각선 교점이다. 결과에서 `observed`는 림 변 3개 이상이 확인된 경우이고, `partial`은 인접한 두 변 등의 근거로 일부를 추정한 경우다. `inferred`와 `hidden`은 중심을 반환하지 않는다.
+- 첫 실물 에피소드의 왼팔 7회 파지를 사전 손목 확인부터 들어 올린 뒤까지 8장씩 검토했다. `camera1_timestamps.parquet`의 `recv_ns`로 영상과 제어 틱을 맞췄다. 그림의 흰 선은 옅은 색 윤곽 후보, 면마다 다른 색은 CAD 면, 분홍색은 구멍 림이다. 색 있는 실선은 영상 엣지 근거, 점선은 모델 추정이다.
+- 실물 56장 중 구멍 림을 3장에서 확인했다. 모두 사전 손목 확인·접근 중이었다. 나머지는 추정 40장·가림 13장이었으며, 하강과 닫기 직전 각각 7/7에서 흰 윤곽의 잘림을 감지했다. MuJoCo는 시드 11에서 네 단계의 구멍 중심 오차가 최대 0.40 px였고, 옆으로 열린 시드 22에서는 네 단계 모두 중심을 보류했다. 두 시드는 모두 전문가 파지로 들어 올렸다. 삽입은 이 시험에서 NOT RUN.
+- 관련 세 패키지의 `colcon build`와 `omx_assembly` pytest 19건을 통과했다. 별도의 린트와 실물 제어 시험은 NOT RUN.
+- 실물 폐루프 적용은 NOT RUN. 조립 제어기의 기존 영상 서보는 이번 검출 결과를 소비하지 않는다. 다음 단계는 하강 전에 림 양쪽이 보이는 시점에서 중심 오차를 측정하고, 클로즈업에서 가려질 때 마지막 관측을 사용할 수 있는 범위를 따로 검증하는 것이다.
+
+오프라인 실험은 `mainOmx/`에서 아래처럼 재현한다. `camera1_frames.csv`는 기존 결과에서 복사하거나 기존 Cyclo의 PyArrow로 원본 Parquet에서 `frame_index,recv_ns` 두 열을 내보낸다. 시뮬레이션의 정답 CAD 자세는 전문가 파지와 오차 채점에 사용한다.
+
+```bash
+export PYTHONPATH=src/omx_simulation:src/omx_assembly
+episode=data/cyclo/workspace/rosbag2/Task_scripted_TU_assembly_MCAP/0
+out=data/twin_validation/task2-face-rim-20261212/review
+python3 src/omx_assembly/experiments/wrist_face_review.py "$episode" "$out"
+MUJOCO_GL=egl python3 src/omx_assembly/experiments/sim_wrist_face_review.py "$out"
+```
+
 ## 실행
 
 랜덤 평가와 뷰어는 블록 원점과 파지 중심을 양쪽 `joint1` 중심 기준 265 mm 원의 교집합에서 뽑는다(`SIM_ONLY`, 기존 `TOP_DOWN_REACH_M`). 두 블록 원점은 70 mm 넘게 띄우고, 안정 자세와 yaw도 시드로 뽑는다. 이 조건은 평면 도달 거리 필터이며 개별 파지의 역기구학이나 충돌 검사 결과는 실행 로그에서 확인한다.
