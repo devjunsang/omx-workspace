@@ -217,9 +217,10 @@ def router_ready():
         return False
 
 
-def start(unit):
+def start(unit, smooth=False):
+    extra = ' --smooth' if smooth and unit.endswith('-follower') else ''
     run('docker', 'exec', '-d', CONTAINER, 'bash', '-c', SOURCE +
-        f'exec python3 -B {TARGET}/session.py run {unit}')
+        f'exec python3 -B {TARGET}/session.py run {unit}{extra}')
     time.sleep(0.6)
     session('status', unit)
 
@@ -256,6 +257,7 @@ def main():
     parser.add_argument('unit', nargs='?',
                         choices=UNITS + ['both', 'mock-both', 'followers', 'mock-followers', 'all'])
     parser.add_argument('--armed', action='store_true', help='Physical safety preparation confirmed for this hardware start')
+    parser.add_argument('--smooth', action='store_true', help='followers: smooth policy commands (velocity/acceleration limits, slow sync)')
     parser.add_argument('--seconds', type=float, default=15)
     parser.add_argument('--path', help='camera-snapshot: /dev/v4l/by-path/... capture node')
     parser.add_argument('--mapping', help='assign-cameras: JSON {"camera1": "/dev/v4l/by-path/...", ...}')
@@ -338,7 +340,7 @@ def main():
                     if '"alive": true' in state: raise SystemExit(f'Stop {other} before starting {u}')
         ensure_router()
         if units == ['router']: return
-        for unit in units: start(unit)
+        for unit in units: start(unit, smooth=args.smooth)
     elif args.action == 'stop':
         # Router is last; it is stopped only if this tool owns it.
         for unit in units: session('stop', unit)

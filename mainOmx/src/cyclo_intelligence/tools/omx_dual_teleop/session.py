@@ -13,6 +13,14 @@ STATE = Path('/tmp/omx_dual_teleop_state')
 ROOT = Path(__file__).resolve().parent
 
 
+# Policy inference smoothing (omx.py start followers --smooth). UNVERIFIED test
+# values: tracking at 0.7 x the motor position profile (about 0.84 rad/s,
+# 6.6 rad/s^2), 0.08 s input low-pass against jitter, 0.3 rad/s slow sync from
+# the measured pose at every run start.
+FOLLOWER_SMOOTH = {'smooth': 'true', 'smooth_track_ratio': '0.7',
+                   'smooth_filter_tau': '0.08', 'smooth_sync_vel': '0.3'}
+
+
 def birth(pid):
     return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
 
@@ -23,6 +31,8 @@ def main():
     parser.add_argument('unit', choices=['left', 'right', 'mock-left', 'mock-right', 'cameras', 'router',
                                          'left-follower', 'right-follower',
                                          'mock-left-follower', 'mock-right-follower'])
+    parser.add_argument('--smooth', action='store_true',
+                        help='follower units: policy -> smoother.py -> Follower (FOLLOWER_SMOOTH limits)')
     args = parser.parse_args()
     STATE.mkdir(exist_ok=True)
     record = STATE / f'{args.unit}.json'
@@ -60,6 +70,10 @@ def main():
         command = ['ros2', 'launch', str(ROOT / 'dual.launch.py'), f'side:={side}',
                    'mock:=' + ('true' if args.unit.startswith('mock-') else 'false'),
                    'leader:=' + ('false' if args.unit.endswith('-follower') else 'true')]
+        if args.smooth:
+            if not args.unit.endswith('-follower'):
+                raise SystemExit('--smooth here is for follower units; teleop uses dual.launch.py smooth:=true')
+            command += [f'{k}:={v}' for k, v in FOLLOWER_SMOOTH.items()]
     stopped = False
 
     def stop(_sig, _frame):
