@@ -7,7 +7,7 @@ import os
 
 import xlsxwriter
 
-from excel_timeline import CURRENT, GRID, LOAD, POSITION, REPORT, Replay
+from excel_timeline import CURRENT, GRID, JOINT_ANGLE, JOINT_TORQUE, LOAD, POSITION, REPORT, Replay
 from motor_telemetry import MOTORS, primary_interface
 from report_details import ReportDetails
 from session_recording import VIDEO_NAMES
@@ -104,6 +104,7 @@ def camera_preview(directory, cv, view, frame):
 
 def write_dashboard(book, sheet, directory, cv, mode, started, duration, grid, peak, peaks,
                     dual, cards, dropped, camera_errors, recording_error):
+    simulated = mode == "Isaac Sim"
     navy, ink, muted, pale = "#233B50", "#172536", "#41566C", "#EDF3F8"
 
     def style(**kw):
@@ -201,8 +202,8 @@ def write_dashboard(book, sheet, directory, cv, mode, started, duration, grid, p
         write(7, 7, 10, "오른쪽 (Right)", header)
         write(8, 1, 2, "관절", section_mid)
         for cols in ((3, 4, 5, 6), (7, 8, 9, 10)):
-            write(8, cols[0], cols[0], "탐색값", section_mid)
-            write(8, cols[1], cols[1], "피크 값", section_mid)
+            write(8, cols[0], cols[0], "각도 (rad)" if simulated else "탐색값", section_mid)
+            write(8, cols[1], cols[1], "피크 토크" if simulated else "피크 값", section_mid)
             write(8, cols[2], cols[3], "피크 (초)", section_mid)
     else:
         write(7, 1, 3, "모터", header)
@@ -235,6 +236,10 @@ def write_dashboard(book, sheet, directory, cv, mode, started, duration, grid, p
     for i, (motor_id, joint, _) in enumerate(MOTORS.values()):
         row, fill = first_row + i, stripes[i % 2]
         group, unit, code = (LOAD, "%", "0.0") if motor_id <= 13 else (CURRENT, "mA", "0")
+        if simulated and motor_id >= 16:
+            break
+        if simulated:
+            group, unit, code = JOINT_ANGLE, "rad", "0.000"
         label = joint.replace("gripper_joint_1", "그리퍼")
         write(row, 1, 2 if dual else 3, f"{label} ({unit})", labels[i % 2])
         for j, role in enumerate(roles):
@@ -251,9 +256,11 @@ def write_dashboard(book, sheet, directory, cv, mode, started, duration, grid, p
             write(row, *ranges[2], record.time if record else "", number_styles[fill, "0.000"])
         if row in (12, 13, 14):
             write_cameras(row)
-    if not dual:
+    if not dual or simulated:
         write_cameras(14)
-    write(first_row + 6, 1, 10, "탐색값은 부하 크기와 부호 포함 전류입니다. 피크에는 원본 부호가 표시됩니다.", meta)
+    note = ("피크 토크는 PhysX 추정값(N·m)입니다. 실물 부하율과 전류는 기록하지 않습니다."
+            if simulated else "탐색값은 부하 크기와 부호 포함 전류입니다. 피크에는 원본 부호가 표시됩니다.")
+    write(first_row + 6, 1, 10, note, meta)
     for view, (first, last) in zip(video_views, spans):
         preview = previews.get(view)
         if preview is None:
@@ -294,6 +301,11 @@ def _write_report(path, directory, cv, dropped, camera_errors, recording_error):
             dual |= role in ARM_LABELS or (kind == "joint_state" and any(
                 sample["source"] in ARM_LABELS for sample in event["samples"]
             ))
+            if kind == "joint_state" and mode == "Isaac Sim":
+                for sample in event["samples"]:
+                    joint = sample["joint"]
+                    if joint in ("joint1", "joint2", "joint3", "joint4", "joint5") and sample.get("effort_validity") == "valid":
+                        update_peak(peaks, (sample["source"], 10 + int(joint[-1])), sample["effort"], seconds)
             if kind == "start":
                 mode, started = event["mode"], event["utc"]
             elif kind == "load":
@@ -316,7 +328,7 @@ def _write_report(path, directory, cv, dropped, camera_errors, recording_error):
                 key = role, motor_id
                 if motor_id <= 13 and key not in peaks and (role, joint) in loads:
                     peaks[key] = loads[role, joint]
-                record = peaks.get(key)
+                record = None if mode == "Isaac Sim" else peaks.get(key)
                 count = valid_counts.get(key, 0)
                 prefix = [ARM_LABELS[role]] if dual else []
                 summary.append([*prefix, motor_id, joint, model, primary_interface(motor_id),
@@ -325,7 +337,7 @@ def _write_report(path, directory, cv, dropped, camera_errors, recording_error):
                                 count if event_counts[role] else None,
                                 event_counts[role] - count if event_counts[role] else None])
         details.write_motor_summary(summary, dual)
-        peak = max((peak for (_, motor_id), peak in peaks.items() if motor_id <= 13),
+        peak = max((peak for (_, motor_id), peak in peaks.items() if mode == "Isaac Sim" or motor_id <= 13),
                    key=lambda p: p.magnitude, default=None)
         cards, frames = read_cameras(directory, peak)
         grid = replay.write_grid(book, peak.time if peak else 0, started, frames)

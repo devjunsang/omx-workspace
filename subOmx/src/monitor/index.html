@@ -135,8 +135,11 @@ async function changeSessionRecording(action) {
   recordArm.disabled = recordStop.disabled = true;
   try {
     const response = await fetch(`/api/recording/${action}`, {method:"POST", signal:AbortSignal.timeout(4000)});
-    if (!response.ok) throw new Error("Recording unavailable");
     const state = await response.json();
+    if (!response.ok) {
+      window.alert(state.error || "레코딩을 시작할 수 없습니다.");
+      return;
+    }
     recordingActionPending = false;
     showSessionRecording(state);
   } catch {

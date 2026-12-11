@@ -41,7 +41,10 @@ def associated_report(video):
             session = video.relative_to(ancestor).parent
             return ancestor.parent / session.parent / (session.name + ".xlsx")
     bundled = video.with_name("report.xlsx")
-    return bundled if bundled.is_file() else None
+    if bundled.is_file():
+        return bundled
+    reports = list(video.parent.glob("(아이작심)act_*.xlsx"))
+    return reports[0] if len(reports) == 1 else None
 
 
 def connect_calc(pipe, attempts=40):

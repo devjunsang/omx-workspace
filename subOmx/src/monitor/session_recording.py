@@ -304,6 +304,11 @@ class SessionRecorder:
         state = "ready"
         try:
             directory = active.finish()
+            if self.mode == "Isaac Sim":
+                for view, name in VIDEO_NAMES.items():
+                    if not (directory / name).is_file():
+                        active.camera_errors.setdefault(view, "수신된 영상 프레임 없음")
+                errors.extend(f"{view}: {error}" for view, error in active.camera_errors.items())
             if active.destination:
                 try:
                     saved_videos = active.destination.publish_videos(directory)
@@ -317,13 +322,15 @@ class SessionRecorder:
                 except OSError:
                     logging.exception("OMX workbook could not be saved in the local report folder")
                     errors.append("로컬 보고서 저장 실패")
+            if saved_report is not None:
+                (directory / "published_report_name.txt").write_text(saved_report.name, encoding="utf-8")
             pending = directory / "recording.tmp.zip"
             try:
                 with ZipFile(pending, "w") as archive:
                     for name in ("report.xlsx", "telemetry.jsonl", "frames.jsonl", *VIDEO_NAMES.values()):
                         path = directory / name
                         if path.is_file():
-                            archive.write(path, name, compress_type=ZIP_DEFLATED if name.endswith(".jsonl") else ZIP_STORED)
+                            archive.write(path, self.download_name(directory.name, "report") if name == "report.xlsx" and self.mode == "Isaac Sim" else name, compress_type=ZIP_DEFLATED if name.endswith(".jsonl") else ZIP_STORED)
                 pending.replace(directory / "recording.zip")
                 completed_at = time.time()
                 for video_directory in (directory, saved_videos):
@@ -349,6 +356,14 @@ class SessionRecorder:
                 self.saved_videos = str(saved_videos.relative_to(self.library)) if saved_videos else None
                 self.state = state
                 self.error = " · ".join(filter(None, errors)) or None
+
+    def download_name(self, session_name, kind):
+        directory = self.root / session_name
+        named = directory / "published_report_name.txt"
+        if not named.is_file():
+            return "report.xlsx" if kind == "report" else "recording.zip"
+        name = named.read_text(encoding="utf-8").strip()
+        return name if kind == "report" else Path(name).with_suffix(".zip").name
 
     def file(self, session_name, kind):
         if Path(session_name).name != session_name or not session_name.startswith("session_"):

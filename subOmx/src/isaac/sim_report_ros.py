@@ -25,7 +25,7 @@ def main():
             frame = json.loads(line)
             stamp = node.get_clock().now().to_msg()
             for side, row in frame["joints"].items():
-                message = JointState(name=row["names"], position=row["position"], velocity=row["velocity"])
+                message = JointState(name=row["names"], position=row["position"], velocity=row["velocity"], effort=row.get("effort", []))
                 message.header.stamp = stamp
                 joints[side].publish(message)
             for view, image in frame["images"].items():

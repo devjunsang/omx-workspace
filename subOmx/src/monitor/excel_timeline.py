@@ -2,7 +2,7 @@
 from bisect import bisect_right
 from collections import defaultdict
 from itertools import zip_longest
-from math import ceil, floor, isfinite
+from math import ceil, floor, isfinite, log10
 
 from xlsxwriter.utility import xl_col_to_name
 
@@ -14,14 +14,19 @@ GRID = "시간축 데이터"
 LOAD = "모터 부하 크기"
 POSITION = "팔 끝 좌표"
 CURRENT = "모터 전류"
-PLOTS = ((LOAD, "%"), (POSITION, "mm"), (CURRENT, "mA, 부호 포함"))
+JOINT_ANGLE = "시뮬레이션 관절 각도"
+JOINT_TORQUE = "PhysX 추정 관절 토크"
+PLOTS = ((LOAD, "%"), (POSITION, "mm"), (CURRENT, "mA, 부호 포함"),
+         (JOINT_ANGLE, "rad"), (JOINT_TORQUE, "N·m"))
 COLORS = ("#187485", "#A74F28", "#62539B", "#387949", "#B84E75", "#596C82")
+ARM_JOINTS = {f"joint{i}" for i in range(1, 6)}
 ARMS = {"follower_left": "L ", "follower_right": "R "}
 MAX_ROWS = 1_048_576
 
 
 class Replay:
     def __init__(self):
+        self.simulated = False
         self.duration = 0
         self.series = defaultdict(lambda: defaultdict(dict))
 
@@ -29,7 +34,9 @@ class Replay:
         self.duration = max(self.duration, time)
         source = event.get("source", "follower")
         prefix = ARMS.get(source, "")
-        if event["kind"] == "load":
+        if event["kind"] == "start":
+            self.simulated = event.get("mode") == "Isaac Sim"
+        elif event["kind"] == "load":
             for name, value in event["signed_percent"].items():
                 self.series[LOAD][prefix + name][time] = abs(value) if value is not None else None
         elif event["kind"] == "motor_telemetry":
@@ -43,6 +50,10 @@ class Replay:
             for row in event["samples"]:
                 if row["source"] in ("follower", *ARMS):
                     positions = sources[row["source"]]
+                    if self.simulated and row["joint"] in ARM_JOINTS:
+                        label = ARMS.get(row["source"], "") + row["joint"]
+                        for group, field in ((JOINT_ANGLE, "position"), (JOINT_TORQUE, "effort")):
+                            self.series[group][label][time] = row.get(field) if row.get(f"{field}_validity") == "valid" else None
                     if row["position_validity"] == "valid":
                         positions[row["joint"]] = row["position"]
             for role, positions in sources.items():
@@ -60,6 +71,7 @@ class Replay:
         source.write("A1", "경과 시간 (초)")
         groups = {}
         all_lines = []
+        sim_lines = []
         for group, _ in PLOTS:
             lines = {}
             for name, samples in sorted(self.series[group].items()):
@@ -72,10 +84,11 @@ class Replay:
                 ]
                 if not any(v is not None for v in values):
                     continue
-                column = len(all_lines) + 1
+                storage = sim_lines if group in (JOINT_ANGLE, JOINT_TORQUE) else all_lines
+                column = (29 if storage is sim_lines else 1) + len(storage)
                 source.write(0, column, f"{group} {name}")
                 lines[name] = column, values
-                all_lines.append(values)
+                storage.append(values)
             if lines:
                 groups[group] = lines
         source.write("Y1", started)
@@ -88,6 +101,8 @@ class Replay:
                 source.write_row(index, 0, [time, *(line[index - 1] for line in all_lines)])
             if frame is not None:
                 source.write_row(index, 26, frame)
+            if time is not None and sim_lines:
+                source.write_row(index, 29, [line[index - 1] for line in sim_lines])
         return ReplayGrid(times, groups, selected)
 
 
@@ -119,7 +134,10 @@ class ReplayGrid:
             chart = book.add_chart({"type": "scatter", "subtype": "straight"})
             values_in_plot = [value for _, values in lines.values() for value in values if value is not None]
             low, high = min([0, *values_in_plot]), max([0, *values_in_plot])
-            step = 10 if group == LOAD else 25 if group == CURRENT else 50
+            step = {LOAD: 10, CURRENT: 25, POSITION: 50}.get(group)
+            if step is None:
+                spread = high - low
+                step = 10 ** floor(log10(spread / 4)) if spread > 0 else 0.01
             low, high = floor(low / step) * step, max(step, ceil(high / step) * step)
             for line_index, (name, (column, values)) in enumerate(lines.items()):
                 chart.add_series({
@@ -127,7 +145,8 @@ class ReplayGrid:
                     "categories": [GRID, 1, 0, self.last - 1, 0],
                     "values": [GRID, 1, column, self.last - 1, column],
                     "categories_data": self.times, "values_data": values,
-                    "line": {"color": COLORS[line_index % len(COLORS)], "width": 1.4},
+                    "line": {"color": COLORS[line_index % len(COLORS)], "width": 1.4,
+                             **({"dash_type": "dash"} if name.startswith("R ") else {})},
                 })
             marker_col = 23 + 2 * index
             chart.add_series({
@@ -141,7 +160,7 @@ class ReplayGrid:
             chart.set_x_axis({"min": 0, "max": self.times[-1] or 1, "crossing": "min",
                               "label_position": "low", "num_format": '0.##"초"',
                               "num_font": {"size": 9}})
-            chart.set_y_axis({"min": low, "max": high, "crossing": "min", "num_format": "0",
+            chart.set_y_axis({"min": low, "max": high, "crossing": "min", "num_format": "0.###" if group in (JOINT_ANGLE, JOINT_TORQUE) else "0",
                               "major_unit": max(step, ceil((high - low) / (5 * step)) * step),
                               "num_font": {"size": 9},
                               "major_gridlines": {"visible": True, "line": {"color": "#DFE7EE"}}})

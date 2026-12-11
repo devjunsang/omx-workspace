@@ -229,6 +229,14 @@ def create_app(monitor, cameras, isaac=None, shutdown_file=None, recording_unava
             if request.headers.get("origin") != f"http://{request.headers.get('host')}":
                 return Response(status_code=403)
             if action == "arm" and (shutdown_file is None or not shutdown_file.exists()):
+                if monitor.mode == "Isaac Sim":
+                    sources = monitor.snapshot()["sources"]
+                    missing = [side for side in ("follower_left", "follower_right")
+                               if sources[side]["state"] != "receiving"]
+                    missing += [view for view in VIEWS if cameras.frame(view) is None]
+                    if missing:
+                        return JSONResponse({"error": "Isaac Sim 관절 또는 카메라 수신 대기: " + ", ".join(missing)},
+                                            status_code=409)
                 state = monitor.session_recorder.arm(immediate=bool(monitor.single_role) or monitor.mode == "Isaac Sim")
             elif action == "stop":
                 state = monitor.session_recorder.stop()
@@ -242,7 +250,7 @@ def create_app(monitor, cameras, isaac=None, shutdown_file=None, recording_unava
             if path is None:
                 return Response(status_code=404)
             if kind in {"report", "archive"}:
-                return FileResponse(path, filename=path.name)
+                return FileResponse(path, filename=monitor.session_recorder.download_name(session, kind))
             return FileResponse(path, media_type="video/mp4")
 
     if isaac is not None:

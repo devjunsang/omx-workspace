@@ -36,10 +36,15 @@ async def publish_manual_recording():
     cameras = {}
     with Usd.EditContext(stage, stage.GetSessionLayer()):
         for side, view in (("left", "front"), ("right", "right")):
-            camera = Camera(prim_path=f"{paths[side]}/link5/ReportHand", resolution=(640, 480))
-            camera.set_local_pose(translation=np.array([.03, 0, .045]),
-                                  orientation=np.array([.5, .5, -.5, -.5]), camera_axes="usd")
-            cameras[view] = camera
+            bounds = UsdGeom.BBoxCache(0, ["default", "render"]).ComputeWorldBound(
+                stage.GetPrimAtPath(paths[side])).ComputeAlignedRange()
+            center = bounds.GetMidpoint()
+            offset = Gf.Vec3d(.30 if side == "left" else -.30, -.36, .25)
+            camera_path = f"/World/ReportHand_{side}"
+            prim = UsdGeom.Camera.Define(stage, camera_path)
+            prim.MakeMatrixXform().Set(Gf.Matrix4d().SetLookAt(
+                center + offset, center, Gf.Vec3d(0, 0, 1)).GetInverse())
+            cameras[view] = Camera(prim_path=camera_path, resolution=(640, 480))
         top_path = "/World/ReportTop"
         top = UsdGeom.Camera.Define(stage, top_path)
         top.MakeMatrixXform().Set(Gf.Matrix4d().SetLookAt(
@@ -66,6 +71,7 @@ async def publish_manual_recording():
                                   pending.__setitem__((s, n), m.get_value_as_float()))
     initialized = False
     retry_at = 0
+    announced = False
     next_frame = 0
     try:
         while process.poll() is None and omni.usd.get_context().get_stage() == stage:
@@ -105,17 +111,26 @@ async def publish_manual_recording():
             if now < next_frame:
                 continue
             next_frame = max(next_frame + 1 / 30, now)
-            joints = {side: {"names": arm.dof_names, "position": arm.get_joint_positions().tolist(),
-                             "velocity": arm.get_joint_velocities().tolist()} for side, arm in arms.items()}
+            joints = {}
+            for side, arm in arms.items():
+                names = [f"joint{i}" for i in range(1, 6)]
+                indices = np.array([arm.dof_names.index(name) for name in names])
+                efforts = arm.get_measured_joint_efforts(joint_indices=indices)
+                joints[side] = {"names": names, "position": arm.get_joint_positions()[indices].tolist(),
+                                "velocity": arm.get_joint_velocities()[indices].tolist(),
+                                "effort": efforts.tolist() if efforts is not None and np.isfinite(efforts).all() else []}
             images = {}
             for role, camera in cameras.items():
                 rgba = np.asarray(camera.get_rgba())
-                if rgba.shape == (480, 640, 4):
+                if rgba.shape == (480, 640, 4) and np.any(rgba[:, :, :3]):
                     ok, jpg = cv2.imencode(".jpg", cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGR))
                     if ok:
                         images[role] = base64.b64encode(jpg).decode("ascii")
             process.stdin.write(json.dumps({"joints": joints, "images": images}) + "\n")
             process.stdin.flush()
+            if len(images) == 3 and not announced:
+                print("OMX Sim 녹화 연결: 양팔 관절과 카메라 3개 송신 중")
+                announced = True
     finally:
         panel.destroy()
         process.stdin.close()

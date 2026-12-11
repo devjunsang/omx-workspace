@@ -14,7 +14,7 @@ ELAPSED_NOTE = "경과(s)는 수집 시작부터의 시간입니다."
 STATE_FIELDS = (
     ("position", "위치 (rad)", 18, "reading"),
     ("velocity", "속도 (rad/s)", 18, "reading"),
-    ("effort", "Effort (N·m)", 18, "reading"),
+    ("effort", "관절 노력 (N·m)", 18, "reading"),
 )
 COMMAND_FIELDS = (
     ("positions", "목표 위치 (rad)", 22, "reading"),
