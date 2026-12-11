@@ -181,7 +181,7 @@ def stage():
     # that is being used by an active robot or mock session.
     inside('mkdir', '-p', TARGET)
     for name in ['devices.json', 'dual.launch.py', 'gripper_guard.py', 'trigger_ramp.py', 'smoother.py', 'track_limits.py', 'cameras.launch.py', 'session.py',
-                 'probe_serial.py', 'observe.py', 'camera_settings.py']:
+                 'probe_serial.py', 'observe.py', 'camera_settings.py', 'park.py']:
         old = subprocess.run(['docker', 'exec', CONTAINER, 'sha256sum', f'{TARGET}/{name}'],
                              text=True, capture_output=True)
         # devices.json is staged with this PC's camera overrides merged in.
@@ -258,6 +258,8 @@ def main():
                         choices=UNITS + ['both', 'mock-both', 'followers', 'mock-followers', 'all'])
     parser.add_argument('--armed', action='store_true', help='Physical safety preparation confirmed for this hardware start')
     parser.add_argument('--smooth', action='store_true', help='followers: smooth policy commands (velocity/acceleration limits, slow sync)')
+    parser.add_argument('--release-on-clear', action='store_true',
+                        help='followers + --smooth: after Cyclo Clear, park the arms slowly and cut torque')
     parser.add_argument('--seconds', type=float, default=15)
     parser.add_argument('--path', help='camera-snapshot: /dev/v4l/by-path/... capture node')
     parser.add_argument('--mapping', help='assign-cameras: JSON {"camera1": "/dev/v4l/by-path/...", ...}')
@@ -340,7 +342,14 @@ def main():
                     if '"alive": true' in state: raise SystemExit(f'Stop {other} before starting {u}')
         ensure_router()
         if units == ['router']: return
+        if args.release_on_clear and (units != ['left-follower', 'right-follower'] or not args.smooth):
+            raise SystemExit('--release-on-clear needs: start followers --armed --smooth')
         for unit in units: start(unit, smooth=args.smooth)
+        if args.release_on_clear:
+            log = open(ROOT / 'runtime_release_on_clear.log', 'a')
+            subprocess.Popen([sys.executable, '-B', str(ROOT / 'release_on_clear.py')],
+                             stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            print('release-on-clear watcher started (log: runtime_release_on_clear.log)')
     elif args.action == 'stop':
         # Router is last; it is stopped only if this tool owns it.
         for unit in units: session('stop', unit)

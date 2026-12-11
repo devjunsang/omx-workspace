@@ -413,6 +413,17 @@ Cyclo에서 **Inference → Real Robot Deploy**를 선택하고 Start한다. 정
 
 데이터 수집으로 돌아갈 때는 `stop followers` 후 `start both --armed`로 다시 시작한다.
 
+#### Clear 후 자동 정리 (`--release-on-clear`, 기본 꺼짐)
+
+`python3 tools/omx_dual_teleop/omx.py start followers --armed --smooth --release-on-clear`
+
+Cyclo에서 추론이 INFERENCING까지 갔다가 READY로 돌아오면(Clear 버튼, 세션 종료·오류) 호스트 감시기
+`release_on_clear.py`가 `park.py`로 양팔을 스무더의 느린 SYNC(0.3 rad/s)로 접은 자세(학습 시작 자세 평균,
+UNVERIFIED)까지 옮긴 뒤 Follower 유닛을 종료해 토크를 끕니다. Stop(일시정지)은 토크를 유지합니다.
+모델 로드 실패처럼 INFERENCING에 도달하지 않은 경우에는 동작하지 않습니다. `--smooth` 없이는 거부합니다
+(스무더 없이 자세 명령을 보내면 컨트롤러가 그대로 점프하기 때문). 토크가 꺼질 때 팔이 접힌 자세에서
+처질 수 있으니 받칠 준비를 합니다. 로그: `runtime_release_on_clear.log`.
+
 #### 추론 동작 스무딩 (`--smooth`, 기본 꺼짐)
 
 ```bash
