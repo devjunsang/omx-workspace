@@ -125,7 +125,11 @@ class Smoother(Node):
             self.log(f'STOPPED: {why}. Follower holds its last command; restart to resume.')
 
     def start(self):
-        others = self.count_publishers(CMD_TOPIC) - (1 if self.pub else 0)
+        # Count only foreign publishers: graph discovery can lag behind our own
+        # publisher (zenoh), so subtracting 1 could yield -1 and stop by mistake.
+        me = (self.get_name(), self.get_namespace())
+        others = sum(1 for info in self.get_publishers_info_by_topic(CMD_TOPIC)
+                     if (info.node_name, info.node_namespace) != me)
         if others:
             self.stop(f'{others} other publisher(s) on {CMD_TOPIC} '
                       '(official Leader launch or Cyclo inference still running)')

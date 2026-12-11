@@ -113,6 +113,20 @@ def test_stale_input_returns_to_wait_and_resyncs(smoother):
     node.destroy_node()
 
 
+def test_resync_ignores_lagging_publisher_count(smoother):
+    """Graph discovery may not list our own publisher yet: re-SYNC must not STOP."""
+    clock = [0.0]
+    node = make_node(smoother, clock, resume=True)
+    _, follower = run(node, clock, 3.0, feed_until=2.0)
+    assert node.state == 'WAIT' and node.pub is not None
+    node.get_publishers_info_by_topic = lambda topic: []
+    node.count_publishers = lambda topic: 0
+    out, _ = run(node, clock, 4.0, follower=follower)
+    assert out and out[0][2] == 'SYNC'
+    assert not any('STOPPED' in line for line in node.logs)
+    node.destroy_node()
+
+
 def test_stale_input_latches_without_resume(smoother):
     clock = [0.0]
     node = make_node(smoother, clock, resume=False)
