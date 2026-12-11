@@ -12,6 +12,9 @@ Behaviour
   * Stops publishing when Leader or Follower data is stale, or when the
     Follower stops following the command (jam/overload). The Follower then
     holds its last command. Restart the node to resume.
+    With resume_on_stale:=true (policy inference: the source pauses between
+    runs) stale input instead returns to WAIT; the next fresh input starts a
+    new slow SYNC from the Follower's measured position. Jam still latches.
   * Refuses to start, or stops, when another node publishes the command topic
     (official Leader broadcaster or Cyclo inference); checked every second.
 
@@ -58,6 +61,7 @@ class Smoother(Node):
         self.jam_err_rad = param('jam_err_rad', 0.6)
         self.jam_time_s = param('jam_time_s', 0.25)
         self.csv_path = param('csv_path', '')
+        self.resume_on_stale = bool(param('resume_on_stale', False))
         for name in ('rate_hz', 'max_vel_rad_s', 'max_acc_rad_s2', 'gripper_max_vel_rad_s',
                      'gripper_max_acc_rad_s2', 'sync_vel_rad_s', 'stale_s'):
             if not self.get_parameter(name).value > 0:
@@ -86,7 +90,8 @@ class Smoother(Node):
                               + [f'cmd_{j}' for j in JOINTS]
                               + [f'follower_{j}' for j in JOINTS])
         self.create_timer(1.0 / self.rate_hz, self.tick)
-        self.log(f'limits: vel {self.max_vel} rad/s, acc {self.max_acc} rad/s2, '
+        self.log(f'resume_on_stale {self.resume_on_stale}; '
+                 f'limits: vel {self.max_vel} rad/s, acc {self.max_acc} rad/s2, '
                  f'gripper vel {self.gripper_max_vel}, acc {self.gripper_max_acc}, '
                  f'filter tau {self.filter_tau_s} s, output tau {self.output_tau_s} s, sync {self.sync_vel} rad/s (UNVERIFIED test values)')
 
@@ -120,13 +125,19 @@ class Smoother(Node):
             self.log(f'STOPPED: {why}. Follower holds its last command; restart to resume.')
 
     def start(self):
-        others = self.count_publishers(CMD_TOPIC)
+        # Count only foreign publishers: graph discovery can lag behind our own
+        # publisher (zenoh), so subtracting 1 could yield -1 and stop by mistake.
+        me = (self.get_name(), self.get_namespace())
+        others = sum(1 for info in self.get_publishers_info_by_topic(CMD_TOPIC)
+                     if (info.node_name, info.node_namespace) != me)
         if others:
             self.stop(f'{others} other publisher(s) on {CMD_TOPIC} '
                       '(official Leader launch or Cyclo inference still running)')
             return
-        self.pub = self.create_publisher(
-            JointTrajectory, CMD_TOPIC, QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE))
+        if self.pub is None:
+            self.pub = self.create_publisher(
+                JointTrajectory, CMD_TOPIC, QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE))
+        self.jam_since = None
         self.pos = list(self.follower)
         self.out = list(self.follower)
         self.vel = [0.0] * len(JOINTS)
@@ -142,6 +153,10 @@ class Smoother(Node):
             return
         if not self.fresh(now):
             if self.state == 'WAIT':
+                return
+            if self.resume_on_stale:
+                self.state = 'WAIT'
+                self.log('WAIT: input stale; holding the last command until fresh input')
                 return
             self.stop('Leader or Follower data is stale')
             return

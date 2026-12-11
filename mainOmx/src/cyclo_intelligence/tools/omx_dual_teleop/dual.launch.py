@@ -8,7 +8,7 @@ target. Without it the trigger rests at its closed end and the Follower gripper 
 commanded past its closed stop. Hardware mode still enables controllers and can move: launch
 only after physical identification and consent.
 
-smooth:=true (default) puts smoother.py (copy of scripts/motion_smoothing/smoother.py)
+smooth:=true (default false since 2026-12-07, README) puts smoother.py (copy of scripts/motion_smoothing/smoother.py)
 between the Leader and the Follower: the Follower starts from its measured position and
 moves to the Leader pose (gripper included) at smooth_sync_vel (slow first connection),
 then follows on its own /omx/<side>/smoother/joint_trajectory at smooth_track_ratio
@@ -17,6 +17,10 @@ direct path too (track_limits.py: 1.199 rad/s, 9.363 rad/s^2 with the official p
 with smooth_filter_tau (default 0: no added lag). The stale-data and jam stops stay. Cyclo still
 records the raw /omx/<side>/leader/joint_trajectory as action. smooth:=false restores
 the direct Leader -> Follower remap (no speed limit).
+With leader:=false, smooth:=true puts the same smoother between the policy topic
+(<ns>/arm_controller/joint_trajectory) and gripper_guard, with resume_on_stale:=true:
+a paused policy returns it to WAIT and the next run starts with a slow SYNC again
+(omx.py start followers --smooth; values in session.py FOLLOWER_SMOOTH).
 
 leader:=false starts the Follower alone for policy inference. Commands are then
 taken from its own /omx/<side>/follower/arm_controller/joint_trajectory and no
@@ -48,7 +52,7 @@ def setup(context):
         raise ValueError('side must be left or right')
     mock = LaunchConfiguration('mock').perform(context).lower() == 'true'
     with_leader = LaunchConfiguration('leader').perform(context).lower() == 'true'
-    smooth = with_leader and LaunchConfiguration('smooth').perform(context).lower() == 'true'
+    smooth = LaunchConfiguration('smooth').perform(context).lower() == 'true'
     cfg = json.loads((ROOT / 'devices.json').read_text())
     if not mock and not cfg['mapping_confirmed']:
         raise ValueError('Physical L/R mapping has not been confirmed')
@@ -75,7 +79,9 @@ def setup(context):
                 source = (f'/omx/{side}/smoother/joint_trajectory' if smooth else
                           f'/omx/{side}/leader/joint_trajectory')
             else:
-                source = f'{ns}/arm_controller/joint_trajectory'
+                # Follower-only + smooth:=true: policy -> smoother -> gripper_guard.
+                source = (f'/omx/{side}/smoother/joint_trajectory' if smooth else
+                          f'{ns}/arm_controller/joint_trajectory')
             remaps += [('arm_controller/joint_trajectory', guarded)]
             # Staged files are not executable, so run the script through python3.
             actions.append(Node(executable='python3', arguments=['-B', str(ROOT / 'gripper_guard.py')],
@@ -107,11 +113,11 @@ def setup(context):
         if role == 'follower':
             follower_urdf = urdf
     if smooth:
-        actions.append(smoother_process(side, context, follower_urdf))
+        actions.append(smoother_process(side, context, follower_urdf, with_leader))
     return actions
 
 
-def smoother_process(side, context, follower_urdf):
+def smoother_process(side, context, follower_urdf, with_leader=True):
     sync = float(LaunchConfiguration('smooth_sync_vel').perform(context))
     if not sync > 0:
         raise ValueError('smooth_sync_vel must be > 0')
@@ -124,9 +130,17 @@ def smoother_process(side, context, follower_urdf):
               'gripper_max_vel_rad_s': velocity, 'gripper_max_acc_rad_s2': acceleration,
               'filter_tau_s': tau, 'output_tau_s': tau}
     params = [arg for name, value in values.items() for arg in ('-p', f'{name}:={value:.4f}')]
+    # Teleop: the Leader topic. Follower-only: the policy's command topic (Cyclo
+    # publishes on <ns>/arm_controller/joint_trajectory; the controller itself
+    # listens on guarded_joint_trajectory). The policy pauses between runs, so
+    # stale input returns the smoother to WAIT and the next run starts with a
+    # slow SYNC from the measured pose.
+    source = (f'/omx/{side}/leader/joint_trajectory' if with_leader else
+              f'/omx/{side}/follower/arm_controller/joint_trajectory')
+    params += ['-p', f'resume_on_stale:={str(not with_leader).lower()}']
     return ExecuteProcess(name='smoother', output='screen', cmd=[
         'python3', str(ROOT / 'smoother.py'), '--ros-args', '-r', f'__ns:=/omx/{side}',
-        '-r', f'/leader/raw_joint_trajectory:=/omx/{side}/leader/joint_trajectory',
+        '-r', f'/leader/raw_joint_trajectory:={source}',
         '-r', f'/leader/joint_trajectory:=/omx/{side}/smoother/joint_trajectory',
         '-r', f'/joint_states:=/omx/{side}/follower/joint_states', *params])
 

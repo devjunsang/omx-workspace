@@ -413,6 +413,38 @@ Cyclo에서 **Inference → Real Robot Deploy**를 선택하고 Start한다. 정
 
 데이터 수집으로 돌아갈 때는 `stop followers` 후 `start both --armed`로 다시 시작한다.
 
+#### Clear 후 자동 정리 (`--release-on-clear`, 기본 꺼짐)
+
+`python3 tools/omx_dual_teleop/omx.py start followers --armed --smooth --release-on-clear`
+
+Cyclo에서 추론이 INFERENCING까지 갔다가 READY로 돌아오면(Clear 버튼, 세션 종료·오류) 호스트 감시기
+`release_on_clear.py`가 `park.py`로 양팔을 스무더의 느린 SYNC(0.3 rad/s)로 접은 자세(학습 시작 자세 평균,
+UNVERIFIED)까지 옮긴 뒤 Follower 유닛을 종료해 토크를 끕니다. Stop(일시정지)은 토크를 유지합니다.
+모델 로드 실패처럼 INFERENCING에 도달하지 않은 경우에는 동작하지 않습니다. `--smooth` 없이는 거부합니다
+(스무더 없이 자세 명령을 보내면 컨트롤러가 그대로 점프하기 때문). 토크가 꺼질 때 팔이 접힌 자세에서
+처질 수 있으니 받칠 준비를 합니다. 로그: `runtime_release_on_clear.log`.
+
+#### 추론 동작 스무딩 (`--smooth`, 기본 꺼짐)
+
+```bash
+python3 tools/omx_dual_teleop/omx.py prepare                     # 코드를 바꿨으면 (팔을 끈 상태에서)
+python3 tools/omx_dual_teleop/omx.py start followers --armed --smooth
+```
+
+- 경로: Cyclo → `/omx/<side>/follower/arm_controller/joint_trajectory` → `smoother.py`
+  → `/omx/<side>/smoother/joint_trajectory` → `gripper_guard.py` → `guarded_joint_trajectory` → arm_controller.
+- 값(`session.py`의 `FOLLOWER_SMOOTH`, **UNVERIFIED** 시험값): 모터 위치 프로파일의 0.7배
+  (약 0.84 rad/s, 6.6 rad/s²), 입력·출력 저역 필터 0.08 s, 시작 동기화 0.3 rad/s.
+- 매 실행 시작마다 Follower 실측 자세에서 0.3 rad/s로 첫 명령 자세까지 천천히 맞춘 뒤 따라간다(Cyclo Slow Start와 별개).
+  정책이 멈추면(명령 0.3 s 이상 끊김) 마지막 명령을 유지하고 대기하며, 다음 Start에서 다시 천천히 동기화한다.
+  Follower가 명령에서 0.6 rad 넘게 0.25 s 이상 벗어나면(걸림·과부하) 멈추고 유닛을 다시 켜야 한다.
+- 오프라인 확인(2026-12-11): 그날 실물 기록(시연 31 배치, 46 s)의 명령을 그대로 넣으면 속도 방향 반전이
+  초당 6–12회 → 0회, 가속도 상위 1%가 48–194 → 2–6 rad/s², 최고 속도 7.5 → 0.84 rad/s.
+  원래 명령과의 차이는 평균 0.01–0.04 rad. Mock Follower 양팔에서 SYNC → TRACK → WAIT 전환과 토픽 연결을 확인했다.
+  **실물에서 `--smooth`로 돌린 결과는 NOT RUN.**
+- 느려진 만큼 정책이 학습 때보다 늦게 따라가므로, 성공률이 달라질 수 있다.
+- 끄기(Rollback): `--smooth` 없이 `start followers --armed`로 다시 시작한다.
+
 > 안전 승인 필요: 이 경로의 명령은 AGENTS.md §8의 Control Manager/Arbiter를 거치지 않고
 > Follower 컨트롤러로 직접 전달된다. 저장 자세(Saved Pose)는 양팔 관절 이름이 겹쳐 지원하지 않는다(UNVERIFIED).
 > `verify`/`observe`는 Leader 토픽을 전제로 하므로 Follower 전용 모드에서는 Leader 항목이 실패로 표시된다.
