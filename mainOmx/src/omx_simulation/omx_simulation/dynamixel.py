@@ -22,6 +22,10 @@ class OmxFollowerMotors:
     SERVO_KEYS = {'kp_nm_per_rad', 'kd_nm_s_per_rad', 'frictionloss_nm', 'derivative_on_error',
                   'source', 'status'}
 
+    @property
+    def no_load_speed_rad_s(self):
+        return self._NO_LOAD_RAD_S.copy()
+
     def __init__(self, model, actuators, servo=None):
         self.model = model
         self.actuators = actuators

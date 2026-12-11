@@ -4,7 +4,9 @@ The rig exposes the same small surface a hardware rig would need (joint state, t
 joint moves, gripper commands, fixed-camera images), all in the robot joint frame. The
 hardware counterpart is `real_rig.RealRig` (operator window: `real_app`).
 """
+from contextlib import contextmanager
 import json
+from pathlib import Path
 
 import mujoco
 import numpy as np
@@ -15,6 +17,7 @@ from omx_simulation.replay import joint_mapping, render_camera
 from omx_simulation.scene import Simulation
 
 from .cameras import FIXED_CAMERAS
+from .twin_motion import motor_speed_limits, smooth_setpoints
 
 # Robot-frame gripper commands (rad). Closing is a lower value; -0.18 is the demos' close.
 GRIPPER_CLOSE = -0.18
@@ -60,11 +63,24 @@ def _cruise_profile(duration, dt):
 class TwinRig:
     """In-process twin with min-jerk joint moves for both arms."""
 
-    def __init__(self, config, record=None, record_every_s=0.1):
+    def __init__(self, config, record=None, record_every_s=0.1, motion_profile=None):
         self.config = config
         self.sim = Simulation(config=config)
         self.to_sim, self.to_robot = joint_mapping(config.get('replay_calibration'))
-        start = np.r_[HOME['left'], GRIPPER_OPEN, HOME['right'], GRIPPER_OPEN]
+        self.motion_profile = motion_profile
+        self.gripper_open_rad = GRIPPER_OPEN
+        if motion_profile is not None:
+            mapping_scale = np.abs(self.to_sim(np.ones(12)) - self.to_sim(np.zeros(12)))
+            self.motion_speed_limits = motor_speed_limits(self.sim) / mapping_scale
+            self.gripper_open_rad = motion_profile.gripper_open_rad
+            self.dock_entry_speed_m_s = motion_profile.dock_entry_speed_m_s
+        start = np.r_[HOME['left'], self.gripper_open_rad, HOME['right'], self.gripper_open_rad]
+        if motion_profile is not None:
+            actuators = [self.sim.actuators[i] for i in (5, 11)]
+            limits = self.sim.model.actuator_ctrlrange[actuators]
+            opening = self.to_sim(start)[[5, 11]]
+            if np.any(opening < limits[:, 0]) or np.any(opening > limits[:, 1]):
+                raise ValueError('Gripper opening is outside the twin actuator range')
         self.sim.reset(self.to_sim(start))
         self.command = start.copy()
         self.renderer = mujoco.Renderer(self.sim.model, 480, 640)
@@ -107,6 +123,30 @@ class TwinRig:
 
     settle = step_for
 
+    @contextmanager
+    def docking_motion(self):
+        """Use the original slow pacing near the socket when the profile calls for it."""
+        profile = self.motion_profile
+        if profile is None or not profile.precise_docking:
+            yield
+            return
+        self.motion_profile = None
+        try:
+            yield
+        finally:
+            self.motion_profile = profile
+
+    def _play_smooth(self, columns, points, duration):
+        rows = smooth_setpoints(points, self.motion_speed_limits[columns],
+                                 self.motion_profile.max_acceleration_rad_s2,
+                                 max(duration or 0.0, MIN_MOVE_S), self.sim.model.opt.timestep)
+        for row in rows:
+            self.command[columns] = row
+            self.sim.set_action(self.to_sim(self.command))
+            self.sim.step()
+            self._maybe_record()
+        self.step_for(0.15)
+
     def move(self, targets, duration=None, grippers=None):
         """Move arms to robot-frame joint targets {side: q5} with a smooth cruise profile."""
         start = self.command.copy()
@@ -116,6 +156,9 @@ class TwinRig:
             goal[i:i + 5] = q
         for side, g in (grippers or {}).items():
             goal[SIDES.index(side) * 6 + 5] = g
+        if self.motion_profile is not None:
+            self._play_smooth(slice(None), np.vstack((start, goal)), duration)
+            return
         span = np.max(np.abs(goal - start)[ARM_INDICES])
         duration = _paced(span, duration)
         for blend in _cruise_profile(duration, self.sim.model.opt.timestep):
@@ -134,6 +177,9 @@ class TwinRig:
         """
         i = SIDES.index(side) * 6
         points = np.vstack([self.command[i:i + 5]] + [np.asarray(w, float) for w in waypoints])
+        if self.motion_profile is not None:
+            self._play_smooth(slice(i, i + 5), points, duration)
+            return
         lengths = np.max(np.abs(np.diff(points, axis=0)), axis=1)
         total = float(lengths.sum())
         cumulative = np.r_[0.0, np.cumsum(lengths)]
@@ -202,3 +248,14 @@ def scene_config(base, placements):
     for part, pose in placements.items():
         config['parts'][part] = pose
     return config
+
+
+def simulated_socket_reference(report, pitch_rad):
+    """Load the fixed image reference from the oracle training set, for TwinRig only."""
+    samples = json.loads(Path(report).read_text())['references']
+    features = np.asarray([row['feature'] for row in samples], dtype=float)
+    if not len(features) or features.shape[1:] != (3,) or not np.isfinite(features).all():
+        raise ValueError('The report requires finite (cx, cy, area) training features')
+    cx, cy, area = np.median(features, axis=0)
+    return {('left', 'female'): {'cx': cx, 'cy': cy, 'angle': 0.0,
+                                  'area': area, 'pitch_deg': np.degrees(pitch_rad)}}

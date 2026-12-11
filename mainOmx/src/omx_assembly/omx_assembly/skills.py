@@ -4,6 +4,7 @@ Conventions: World frame (m), mat top at z = mat_z. The gripper frame G has colu
 (approach, closing, approach x closing) at the fingertip-pad midpoint (`kinematics`).
 A held block is described by its rotation and origin in G, fixed at the grasp.
 """
+from contextlib import nullcontext
 from dataclasses import dataclass
 import math
 
@@ -81,6 +82,7 @@ class Skills:
     def __init__(self, rig, side, mat_z, log=print):
         self.rig, self.side, self.mat_z, self.log = rig, side, mat_z, log
         self.arm = Arm(rig.sim, side, rig.to_sim, rig.to_robot)
+        self.open_rad = getattr(rig, 'gripper_open_rad', GRIPPER_OPEN)
         self.offset = 0 if side == 'left' else 6
         self.seed = None
         self.grasped_at = None
@@ -296,7 +298,7 @@ class Skills:
         closing = g[:, 1].copy()  # the finger axis actually used, with its sign
         back = -g[:, 0] * APPROACH_LIFT_M if pitch < math.radians(70) else 0
         pre = point + np.array([0, 0, APPROACH_LIFT_M]) + back
-        self.rig.gripper(self.side, GRIPPER_OPEN, 0.3)
+        self.rig.gripper(self.side, self.open_rad, 0.3)
         self.go(self.solve(pre, pitch, closing, q[4]))
         self.straight(pre, point, pitch, closing, q[4])
         reference = getattr(self.rig, 'grasp_view_reference', {}).get((self.side, part))
@@ -334,7 +336,7 @@ class Skills:
     def put_back(self):
         """After a failed plan: set a held block down where it was picked up, then open."""
         if not self.holding() or self.grasped_at is None:
-            self.rig.gripper(self.side, GRIPPER_OPEN, 0.3)
+            self.rig.gripper(self.side, self.open_rad, 0.3)
             return
         point, pitch, closing, roll = self.grasped_at
         above = point + np.array([0, 0, APPROACH_LIFT_M])
@@ -348,7 +350,7 @@ class Skills:
         """Open the gripper and back away along the approach axis, then up."""
         q = self.current()
         tool, g = frame_matrix(self.arm, q)
-        self.rig.gripper(self.side, GRIPPER_OPEN, 0.4)
+        self.rig.gripper(self.side, self.open_rad, 0.4)
         away = tool - g[:, 0] * retreat + np.array([0, 0, 0.03])
         try:
             self.go(self.solve(away, pitch, g[:, 1], q[4], clearance=False))
@@ -623,7 +625,6 @@ class Skills:
         lift = joints_for(approach_m + 0.04, [above] + seeds)
         self.carry_height()
         self.go(lift)
-        self.go(above, precise=True)
         q = above
 
         def descend(z_from, z_to, duration, precise):
@@ -635,13 +636,20 @@ class Skills:
                 qs.append(q)
             self.go_path(qs, duration, precise=precise)
 
-        # Smoothly down to just above the rim, settle the lateral error there (clearance
-        # is 0.25 mm a side), then slide in slowly so the leg does not catch and drop.
-        entry = approach_m - ENTRY_ABOVE_M
-        descend(approach_m, ENTRY_ABOVE_M, speed_s * entry / (approach_m + depth_m), True)
-        descend(ENTRY_ABOVE_M, -depth_m, (ENTRY_ABOVE_M + depth_m) / ENTRY_SPEED_M_S, True)
-        self.rig.step_for(0.3)
-        self.release(self.arm.pitch_of(q), retreat=0.0)
+        docking_motion = getattr(self.rig, 'docking_motion', nullcontext)
+        with docking_motion():
+            self.go(above, precise=True)
+            # Settle the lateral error just above the rim before entering the tight hole.
+            entry = approach_m - ENTRY_ABOVE_M
+            descend(approach_m, ENTRY_ABOVE_M, speed_s * entry / (approach_m + depth_m), True)
+            entry_speed = getattr(self.rig, 'dock_entry_speed_m_s', ENTRY_SPEED_M_S)
+            if (entry_speed > ENTRY_SPEED_M_S
+                    and np.max(np.abs(self.current() - q)) > PRECISE_TOLERANCE_RAD):
+                self.log(f'{self.side}: settling error at the rim; using the baseline insertion speed')
+                entry_speed = ENTRY_SPEED_M_S
+            descend(ENTRY_ABOVE_M, -depth_m, (ENTRY_ABOVE_M + depth_m) / entry_speed, True)
+            self.rig.step_for(0.3)
+            self.release(self.arm.pitch_of(q), retreat=0.0)
         return q
 
     # ------------------------------------------------------------------------ drag in
