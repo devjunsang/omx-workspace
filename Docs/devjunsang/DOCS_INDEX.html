@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>devjunsang 문서 목차와 요약</title>
+<style>
+:root{
+  --bg:#fbfbfa; --fg:#1d1f22; --muted:#5d636b; --line:#dfe2e6; --card:#ffffff;
+  --accent:#2457a6; --accent-bg:#eaf1fb; --ok:#1f7a43; --ok-bg:#e8f5ec;
+  --warn:#9a5b00; --warn-bg:#fdf3e1; --code-bg:#f1f3f5;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#16181b; --fg:#e4e6e9; --muted:#a0a6ae; --line:#33373d; --card:#1e2125;
+    --accent:#8ab4f8; --accent-bg:#1d2a3d; --ok:#7dd3a0; --ok-bg:#183024;
+    --warn:#f0c070; --warn-bg:#3a2e17; --code-bg:#262a2f;
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font-family:"Pretendard","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  line-height:1.7;font-size:16px}
+.wrap{max-width:980px;margin:0 auto;padding:32px 22px 80px}
+h1{font-size:1.9rem;line-height:1.3;margin:0 0 6px}
+h2{font-size:1.4rem;margin:48px 0 12px;padding-top:12px;border-top:2px solid var(--line)}
+h3{font-size:1.12rem;margin:0 0 4px}
+p{margin:8px 0}
+a{color:var(--accent)}
+code{font-family:"JetBrains Mono","Cascadia Code",Consolas,monospace;font-size:.88em;
+  background:var(--code-bg);padding:1px 5px;border-radius:4px;word-break:break-all}
+.sub{color:var(--muted);margin:0 0 20px}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:.93rem}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:var(--code-bg);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:14px 0}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.tile b{display:block;font-size:1.05rem}
+.tile span{color:var(--muted);font-size:.9rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:14px 0}
+.meta{color:var(--muted);font-size:.88rem;margin:0 0 8px}
+.card ul{margin:6px 0 4px;padding-left:20px}
+.card li{margin:3px 0}
+.tag{display:inline-block;font-size:.78rem;padding:1px 8px;border-radius:99px;margin-right:4px;
+  background:var(--accent-bg);color:var(--accent);font-weight:600}
+.tag.ok{background:var(--ok-bg);color:var(--ok)}
+.tag.warn{background:var(--warn-bg);color:var(--warn)}
+.note{background:var(--warn-bg);border-left:4px solid var(--warn);padding:10px 14px;border-radius:6px;margin:12px 0}
+.info{background:var(--accent-bg);border-left:4px solid var(--accent);padding:10px 14px;border-radius:6px;margin:12px 0}
+nav ol{padding-left:20px;margin:6px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>devjunsang 문서 목차와 요약</h1>
+<p class="sub"><code>Docs/devjunsang/</code>에 있는 문서 7개를 주제별로 묶고, 각 문서의 핵심만 추렸습니다. 원본 문서는 바꾸지 않았습니다. 정리 기준일: 2026-12-11 (KST). 아래 날짜는 문서에 적힌 작성일 또는 마지막 커밋 날짜입니다.</p>
+
+<div class="grid">
+  <div class="tile"><b>7개 문서</b><span>HTML 4 · Markdown 2 · PDF 1</span></div>
+  <div class="tile"><b>4개 주제</b><span>환경 설정 · 모션 스무딩 · Isaac 증강·학습 · 공부 자료</span></div>
+  <div class="tile"><b>11/30 → 12/10</b><span>가장 오래된 문서부터 마지막으로 커밋된 문서까지</span></div>
+</div>
+
+<nav>
+<b>목차</b>
+<ol>
+  <li><a href="#overview">한눈에 보기 (전체 표)</a></li>
+  <li><a href="#setup">환경 설정</a></li>
+  <li><a href="#smoothing">모션 스무딩</a></li>
+  <li><a href="#isaac">Isaac Sim 증강과 학습</a></li>
+  <li><a href="#study">공부 자료</a></li>
+  <li><a href="#order">읽는 순서 추천</a></li>
+  <li><a href="#gaps">최신 상태와 차이 (주의)</a></li>
+</ol>
+</nav>
+
+<h2 id="overview">1. 한눈에 보기</h2>
+<table>
+<tr><th>날짜</th><th>문서</th><th>주제</th><th>한 줄 요약</th></tr>
+<tr><td>11/30</td><td><a href="OMX_setup_guide.html">OMX_setup_guide.html</a></td><td>환경 설정</td><td>Ubuntu 24.04 + ROS 2 Jazzy에서 OMX 리더–팔로워를 설치하고 실행하는 단계별 가이드</td></tr>
+<tr><td>12/05</td><td><a href="MAINOMX_MANUAL.md">MAINOMX_MANUAL.md</a></td><td>환경 설정</td><td>mainOmx 설치·실행 스크립트가 하는 일을 손으로 하나씩 하는 방법 (문제 생겼을 때용)</td></tr>
+<tr><td>12/05</td><td><a href="MOTION_SMOOTHING_REPORT.html">MOTION_SMOOTHING_REPORT.html</a></td><td>모션 스무딩</td><td>리더와 팔로워 사이에 <code>smoother.py</code>를 넣어 떨림과 급가속을 줄인 결과 보고서</td></tr>
+<tr><td>12/08</td><td><a href="PUSHMIMIC_REVIEW.html">PUSHMIMIC_REVIEW.html</a></td><td>Isaac 증강·학습</td><td>PushMimic 논문(동적 모션 증강 + 참조 증류) 정리와 OMX 적용 방안</td></tr>
+<tr><td>12/08–09</td><td><a href="ISAAC_HANDOFF.md">ISAAC_HANDOFF.md</a></td><td>Isaac 증강·학습</td><td>Windows PC에서 Isaac 증강 작업을 이어받기 위한 인수인계 문서</td></tr>
+<tr><td>12/09–10</td><td><a href="OMX_ISAAC_학습기록.html">OMX_ISAAC_학습기록.html</a></td><td>Isaac 증강·학습</td><td>두 PC로 진행한 증강·CEM 탐색·SmolVLA 학습 A/B의 타임라인과 개념 설명</td></tr>
+<tr><td>12/08</td><td><a href="강화학습_기초_in_Physical_AI.pdf">강화학습_기초_in_Physical_AI.pdf</a></td><td>공부 자료</td><td>강의용 슬라이드 35쪽: MDP부터 Isaac Lab 보상 설계까지</td></tr>
+</table>
+
+<h2 id="setup">2. 환경 설정</h2>
+
+<div class="card">
+<h3><a href="OMX_setup_guide.html">OMX 리더–팔로워 설정 가이드</a></h3>
+<p class="meta">HTML · 2026-11-30 설정 기준 · Ubuntu 24.04, ROS 2 Jazzy</p>
+<span class="tag">처음 설치</span><span class="tag warn">일부 UNVERIFIED</span>
+<ul>
+  <li>11단계 체크리스트: 준비물 확인 → 소스 받기 → 의존 패키지 → USB 권한 → 빌드 → 리더·팔로워 구분 → 원격 조작 파일 → 로봇 없이 시험 → 실물 실행 → 속도·집게 조정 → 문제 해결.</li>
+  <li>준비물: OMX-L(리더)과 OMX-F(팔로워)를 USB와 모터 전원에 연결하고, <code>lsusb | grep 2f5d</code>로 OpenRB-150 두 줄이 보이는지 확인합니다.</li>
+  <li>확인된 것: 빌드, ping, 모의 실행, 실물 추종(초기 설정).</li>
+  <li>주의: 최대 속도 5.0과 집게 보정 −0.10은 실물 확인 전입니다. 새 PC에 처음부터 설치하는 전체 과정은 시험하지 않았습니다.</li>
+</ul>
+</div>
+
+<div class="card">
+<h3><a href="MAINOMX_MANUAL.md">mainOmx 수동 실행 절차</a></h3>
+<p class="meta">Markdown · 2026-12-05</p>
+<span class="tag">문제 해결용</span>
+<ul>
+  <li><code>scripts/setup_mainomx.sh</code>, <code>scripts/start_mainomx.sh</code>가 대신 해 주는 단계를 하나씩 직접 실행하는 방법입니다. 스크립트가 실패했을 때 원인을 찾는 데 씁니다.</li>
+  <li>GPU 컨테이너 준비(처음 한 번): NVIDIA Container Toolkit 설치, docker에 nvidia 런타임 등록, <code>"live-restore": true</code>로 로봇 컨테이너를 끄지 않고 docker를 재시작합니다.</li>
+  <li>설치와 점검: <code>mainOmx/scripts/setup.sh</code>(서브모듈·데이터 폴더·Zenoh 캐시), <code>mainOmx/scripts/check.sh</code>(정적 점검).</li>
+</ul>
+</div>
+
+<h2 id="smoothing">3. 모션 스무딩</h2>
+
+<div class="card">
+<h3><a href="MOTION_SMOOTHING_REPORT.html">OMX 모션 스무딩 적용 보고서</a></h3>
+<p class="meta">HTML · 2026-12-05 · 대상: 리더 → 팔로워 텔레옵</p>
+<span class="tag ok">실물 기록 분석</span><span class="tag warn">제한값 UNVERIFIED</span>
+<ul>
+  <li><b>구조</b>: 공식 리더 launch의 출력 토픽만 <code>/leader/raw_joint_trajectory</code>로 바꾸고, 그 사이에 <code>smoother.py</code>(100 Hz)를 넣었습니다. mainOmx 파일은 바꾸지 않았고, 추가 파일은 <code>scripts/motion_smoothing/</code>에 있습니다.</li>
+  <li><b>4단계 처리</b>: 입력 저역 필터 → 속도·가속도 제한(지나치지 않게 미리 감속) → 출력 저역 필터 → 걸림·과부하 감시.</li>
+  <li><b>결과</b>: 실물 기록(<code>smoothing_20261205T082232Z.csv</code>)으로 관절별 최고 속도, 떨림, 지연을 적용 전후로 비교하고 그래프로 보여 줍니다.</li>
+  <li><b>한계</b>: smoother는 비상정지가 아니고 관절 각도 제한도 없습니다. 시험 중에는 스무딩된 값이 녹화되므로 녹화·추론을 하지 않습니다. joint1 최대 가속도가 제한보다 약 5% 높게 계산됐습니다(원인 UNVERIFIED).</li>
+</ul>
+</div>
+
+<div class="info"><b>이후 변경 (12/11, 이 폴더 밖):</b> 같은 smoother를 <b>정책 추론</b>(팔로워만 쓰는 모드)에도 끼워 넣었습니다(PR #42, main 머지). 사용법은 <code>mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/README.md</code>의 "추론 동작 스무딩 (<code>--smooth</code>)" 절에 있습니다. 실물에서 <code>--smooth</code>로 떨림이 얼마나 줄었는지는 아직 측정하지 않았습니다.</div>
+
+<h2 id="isaac">4. Isaac Sim 증강과 학습</h2>
+
+<div class="card">
+<h3><a href="PUSHMIMIC_REVIEW.html">PushMimic 방법론 정리</a></h3>
+<p class="meta">HTML · 2026-12-08 · 논문 정리 + OMX 적용 계획</p>
+<span class="tag">배경 이론</span>
+<ul>
+  <li><b>논문 목표</b>: 평지에서 상자를 미는 모션 하나로, 경사와 질량이 다른 상자도 밀게 만듭니다. 정책은 질량과 경사를 직접 보지 못합니다.</li>
+  <li><b>동적 모션 증강</b>: 노이즈를 넣는 것이 아니라 시뮬레이터 안에서 조건마다 궤적을 다시 최적화합니다.</li>
+  <li><b>참조 증류</b>: 관측은 원본 모션, 보상은 증강본으로 나눠서 정책 하나로 학습합니다. 증강·증류 정책이 모든 지표에서 베이스라인(BeyondMimic 방식)을 앞섰습니다.</li>
+  <li><b>OMX 적용</b>: 실물 녹화에는 부품 위치가 없으므로, 실물 시연의 관절 궤적을 Isaac Sim 장면에서 다시 재생해 원본으로 삼고 그 위에서 증강합니다. 렌더링 품질 때문에 시뮬레이터는 Isaac Sim 5.1로 정했습니다.</li>
+  <li>PC 역할: 1번 노트북(Ubuntu, RTX 5070 Ti) 학습·실물, 2번 데스크톱(Windows, RTX 3060 Ti) Isaac 전담, 3번 노트북(Windows, RTX 4060) 예비.</li>
+</ul>
+</div>
+
+<div class="card">
+<h3><a href="ISAAC_HANDOFF.md">Isaac Sim 증강 작업 인수인계</a></h3>
+<p class="meta">Markdown · 작성 2026-12-08, 갱신 2026-12-09 · Windows PC의 새 세션이 먼저 읽는 문서</p>
+<span class="tag warn">12/09 기준 (이후 상태는 학습기록 참고)</span>
+<ul>
+  <li><b>목표</b>: PushMimic 아이디어를 OMX Dual 양팔 공중 조립 작업에 적용합니다. 부품 위치·방향, 질량, 마찰, 파지 오프셋, 베이스 오차를 바꿔 가며 시연을 다시 최적화해 데이터를 늘리고, 실물 데이터와 함께 SmolVLA를 학습합니다.</li>
+  <li><b>확인한 사실</b>: sobin 녹화는 <code>mainOmx/data/cyclo/workspace/rosbag2/</code>에 있습니다(Task 3은 15개, 1.3 GB). 관절은 약 100 Hz, 카메라 4대는 약 30 fps입니다. 부품 위치는 기록되지 않았고, <code>joint_states</code>의 effort 값은 모두 NaN입니다.</li>
+  <li><b>12/09 상태</b>: <code>mimic_replay.py</code>로 ep 0 변형 16개를 재생한 결과, 상자 단계 15/16, 상단 부품 들기 11/16, 조립 0/16이었습니다. 높이 보정, 마찰, 그리퍼 힘 값은 실측하지 않았습니다.</li>
+  <li>Windows와 Ubuntu 각각의 다음 할 일, 새 세션을 시작할 때 쓸 문장 예시가 들어 있습니다.</li>
+</ul>
+</div>
+
+<div class="card">
+<h3><a href="OMX_ISAAC_학습기록.html">OMX 양팔 Isaac Sim 증강·학습 학습기록</a></h3>
+<p class="meta">HTML · 최초 작성 2026-12-09 23:3x, 마지막 커밋 12/10 · 작성: 기록관(서브 에이전트)</p>
+<span class="tag ok">가장 자세한 기록</span>
+<ul>
+  <li><b>구성</b>: 한눈에 보기 → 타임라인 → 개념 설명 → 두 PC 구조와 데이터 흐름 → 결과 표 → 명령어 → 남은 문제 → 용어 → 변경 기록.</li>
+  <li><b>증강 결과</b>: Ubuntu 시뮬 검증에서 두 팔 시연 51개 중 8개가 성공했고, 그중 "깨끗한" 시연 4개(2, 8, 18, 38)를 씁니다. Windows 증강 248 run 중 93개가 성공했고 88개가 청결 검사를 통과했습니다.</li>
+  <li><b>CEM 탐색</b>("강화학습"): v1에서는 Windows 성공 후보 2개가 Ubuntu 재검증에서 모두 실패했습니다. 같은 시연도 GPU에 따라 결과가 달라서 v2 규칙으로 다시 탐색했습니다.</li>
+  <li><b>학습 A</b>(Ubuntu, 실제 데이터만, 10k 스텝): 학습한 48개는 잘 따라 했지만, 처음 보는 12개에서는 "직전 행동 반복" 기준선보다 나빴습니다(과적합).</li>
+  <li><b>학습 B</b>(Windows, 실제 48개 + 이미지 변형, 배치 8, 10k 스텝, 1시간 20분): 최종 손실 0.084. 체크포인트 5개를 노트북으로 보냈고 SHA-256이 일치했습니다.</li>
+  <li><b>남은 일</b>: 렌더 카메라를 보정해야 시뮬 이미지로 학습 C를 할 수 있습니다(지금은 손목 카메라가 회색, 책상 카메라가 너무 멂). Isaac과 Docker 학습은 동시에 돌리지 않습니다(8 GB GPU).</li>
+  <li>명령어 참고 절에 Windows 학습 명령(WSL2 + Docker, <code>robotis/lerobot-zenoh:1.4.2-amd64</code>)과 LAN 데이터 전달 방법이 있습니다.</li>
+</ul>
+</div>
+
+<h2 id="study">5. 공부 자료</h2>
+
+<div class="card">
+<h3><a href="강화학습_기초_in_Physical_AI.pdf">강화학습 기초 in Physical AI</a></h3>
+<p class="meta">PDF · 35쪽 · 2026-12-08 · 강의 시연 슬라이드</p>
+<span class="tag">개념 학습</span>
+<ul>
+  <li>부제: "정답 대신 보상으로 로봇을 가르치는 법" (MDP · Reward Shaping · Isaac Lab 커리큘럼 학습)</li>
+  <li>흐름: ① 격자 게임(MDP, 벨만 방정식, 가치와 정책) → ② 신경망과 CartPole(표 대신 신경망, 보상 구성) → ③ Franka 캐비닛(보상을 단계별로 켜는 Reward Shaping) → ④ Isaac Lab 코드(설정 파일 속 보상과 Sim-to-Real).</li>
+  <li>학습기록의 CEM 탐색과 PushMimic의 보상 설계를 이해할 때 배경 지식으로 쓸 수 있습니다.</li>
+</ul>
+</div>
+
+<h2 id="order">6. 읽는 순서 추천</h2>
+<table>
+<tr><th>목적</th><th>순서</th></tr>
+<tr><td>새 PC에 로봇 환경 설치</td><td>OMX_setup_guide → MAINOMX_MANUAL</td></tr>
+<tr><td>팔 떨림 문제 이해</td><td>MOTION_SMOOTHING_REPORT → <code>tools/omx_dual_teleop/README.md</code>의 <code>--smooth</code> 절</td></tr>
+<tr><td>시뮬 증강·학습 전체 흐름 이해</td><td>강화학습 PDF(배경) → PUSHMIMIC_REVIEW → ISAAC_HANDOFF → OMX_ISAAC_학습기록</td></tr>
+<tr><td>지금 상태만 빨리 파악</td><td>OMX_ISAAC_학습기록의 "1. 한눈에 보기"와 "7. 남은 문제와 다음 단계"</td></tr>
+</table>
+
+<h2 id="gaps">7. 최신 상태와 차이 (주의)</h2>
+<div class="note">
+<ul>
+  <li><b>ISAAC_HANDOFF.md는 12/09 기준입니다.</b> 이후의 증강 결과, CEM, 학습 A/B는 학습기록에만 있습니다. 두 문서가 다르면 학습기록이 더 최신입니다.</li>
+  <li><b>ISAAC_HANDOFF.md의 "AGENTS.md 규칙을 다시 지시할 때까지 적용하지 않음"(12/08 결정)</b>은 그 작업에 한정된 결정입니다. 지금 저장소의 <code>CLAUDE.md</code>는 모든 작업 전에 AGENTS.md를 적용하라고 정합니다. 이 차이는 아직 문서에서 정리되지 않았습니다.</li>
+  <li><b>MOTION_SMOOTHING_REPORT.html</b>은 "mainOmx에 정식 적용하려면 담당자 승인이 필요"하다고 적고 있습니다. 12/11 추론용 스무딩은 mainOmx 공식 launch를 바꾸지 않고 <code>tools/omx_dual_teleop</code> 아래에 기본 꺼짐 옵션으로 넣었습니다.</li>
+  <li><b>12/11 이후 진행</b>(이 폴더의 문서에는 아직 없음): 클라우드 ACT 실물 시험, 왼쪽 집게 범위 문제 발견, Task 3 + Task 7 합친 데이터(165개, 15 fps) 준비. 이 데이터로 하는 SmolVLA 학습은 Windows PC에서 하기로 했습니다.</li>
+  <li>각 문서의 제한값(속도, 가속도, 보정값 등)은 대부분 <b>UNVERIFIED</b> 시험값입니다. 이 페이지는 요약일 뿐이고, 수치를 쓸 때는 원본 문서를 확인하세요.</li>
+</ul>
+</div>
+
+</div>
+</body>
+</html>
