@@ -107,12 +107,14 @@ Start/Stop Follower only, Cameras on/off, Start demonstration, Start inference(�
 ## 확인된 장치 매핑
 
 사용자가 2026-12-05 기존 조합을 L로 승인했다. 실제 양쪽 팔·그리퍼의 독립 추종도 확인했다.
+2026-12-07 왼쪽 Leader·Follower를 새 팔(새 OpenRB 보드)로 교체했다. 이전 L Follower 그리퍼(ID 16)는 Hardware Error Status 16(전기적 충격)으로 고장이었다.
+새 L 보드는 PING으로 역할·ID·모델·오류 0을 확인했다. 새 L 팔의 실물 추종은 아직 확인하지 않았다.
 아래 ttyACM 번호는 조사 당시 값이며 실행은 **고유 Serial ID**를 사용한다.
 
 | 세트 | 역할 | 조사 당시 장치 | OpenRB Serial ID | PING 모터 ID |
 |---|---|---|---|---|
-| L | Leader | ttyACM3 | 8476366E50323952582E3120FF061425 | 1–6 |
-| L | Follower | ttyACM1 | 826540C950323952582E3120FF070C2C | 11–16 |
+| L | Leader | ttyACM7 | 6F86621050323952582E3120FF051D3F | 1–6 |
+| L | Follower | ttyACM6 | 4FE6722550323952582E3120FF071E12 | 11–16 |
 | R | Leader | ttyACM2 | AF27855250323952582E3120FF05231D | 1–6 |
 | R | Follower | ttyACM4 | 1A6E643A50323952582E3120FF07262C | 11–16 |
 
@@ -147,7 +149,9 @@ Follower arm controller의 입력만 같은 세트의 Leader 명령으로 remap�
 이 구성은 양팔 충돌 회피 알고리즘을 제공하지 않는다. collision flag 토픽을 분리했지만
 충돌 검출기를 새로 실행하지는 않는다. 물리적 작업 반경을 분리해야 한다.
 
-기존 Leader launch의 자동 `-0.7` 그리퍼 명령과 Follower 초기 자세 실행기를 넣지 않았다.
+Leader 트리거 기본 위치는 공식 Leader launch와 같은 `-0.7`을 양쪽에 보낸다(2026-12-07 추가).
+트리거를 놓으면 -0.7로 돌아가 양쪽 Follower 그리퍼가 같은 열림 자세(약 +0.7)가 된다.
+Follower 초기 자세 실행기는 넣지 않았다.
 그래도 실제 hardware/controller 활성화와 Leader 추종 과정에서 움직일 수 있다.
 
 ## 카메라 연결
