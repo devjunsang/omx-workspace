@@ -171,7 +171,8 @@ class Bridge:
             time.sleep(0.3)  # let discovery settle before the first setpoint
         msg = self.trajectory_type()
         msg.header.frame_id = TAG  # lets every watchdog tell our commands from others
-        msg.header.stamp = self.node.get_clock().now().to_msg()
+        # header.stamp stays zero (= start now). A 'now' stamp with time_from_start 0 is
+        # rejected by the JointTrajectoryController as a trajectory that ends in the past.
         msg.joint_names = list(JOINTS)
         point = JointTrajectoryPoint()
         point.positions = [float(v) for v in q]
