@@ -76,13 +76,17 @@ def look(skills, point, height=LOOK_HEIGHT_M):
     return image, wrist_camera(skills.rig.config, skills.side, skills.arm, skills.current())
 
 
-def block_mask(image):
-    """Blocks are much brighter than the mat (white PLA; tinted by the camera's balance)."""
+def block_mask(image, mat_percentile=50):
+    """Blocks are much brighter than the mat (white PLA; tinted by the camera's balance).
+
+    The mat level comes from the image border; use a low percentile when blocks may
+    cover much of the border (close views).
+    """
     lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
     light = lab[..., 0].astype(np.int16)
     h, w = light.shape
     border = np.r_[light[:8].ravel(), light[-8:].ravel(), light[:, -8:].ravel()]
-    mat = np.median(border)
+    mat = np.percentile(border, mat_percentile)
     mask = (light > mat + BLOCK_MIN_L_ABOVE_MAT).astype(np.uint8)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     return mask.astype(bool)
@@ -166,3 +170,28 @@ def rim_dark_fraction(image, camera, xy, yaw_rad, mat_z, top_mm=27.0):
         return None
     values = lab[pix[ok, 1], pix[ok, 0]]
     return float(np.mean(values < RIM_DARK_L))
+
+
+def refine_shift(part, rotation, position, image, camera, max_shift_m=0.012):
+    """Horizontal (dx, dy) of a block at a known pose seen from a pre-grasp wrist view.
+
+    The camera and the fingers both ride on link5, so the shift is measured relative to
+    the tool even when the arm model is off. Returns {'shift_m', 'iou'} or None.
+    """
+    position = np.asarray(position, float)
+    mask = _blob_near(block_mask(image, mat_percentile=10), camera, position)
+    if mask is None:
+        return None
+
+    def loss(d):
+        if np.hypot(*d) > max_shift_m:
+            return 1.0
+        predicted = _render(part, rotation, position + np.r_[d, 0.0], camera, mask.shape)
+        return -np.count_nonzero(predicted & mask) / max(1, np.count_nonzero(predicted | mask))
+
+    start = np.zeros(2)
+    fit = minimize(loss, start, method='Nelder-Mead',
+                   options={'initial_simplex': np.vstack([start, np.diag([0.003, 0.003])]),
+                            'xatol': 5e-5, 'fatol': 1e-4, 'maxiter': 200})
+    return {'shift_m': fit.x.tolist(), 'iou': -float(fit.fun)}
+

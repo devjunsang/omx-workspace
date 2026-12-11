@@ -15,6 +15,10 @@ from .parts import GROUPS
 from .twin_rig import GRIPPER_CLOSE, GRIPPER_OPEN
 
 APPROACH_LIFT_M = 0.06
+# Pre-grasp wrist correction: accept a tight fit; ignore sub-millimetre shifts.
+PRE_GRASP_MIN_IOU = 0.8
+PRE_GRASP_MIN_SHIFT_M = 0.001
+PRE_GRASP_LOOK_LIFT_M = 0.025  # fingertips still above a 27 mm block top
 CARRY_HEIGHT_M = 0.09
 FINGER_CLEARANCE_M = 0.002
 # Measured gripper value above this (robot frame) means something is between the fingers.
@@ -201,6 +205,29 @@ class Skills:
         return self.rig.joints(self.side)[1] > threshold
 
     # ----------------------------------------------------------------------- grasping
+    def pre_grasp_shift(self, part, rotation, origin):
+        """Horizontal correction (3,) from the wrist camera above a grasp, or None."""
+        from . import wrist
+        try:
+            self.rig.step_for(0.2)
+            image = wrist.undistort(self.rig.wrist_image(self.side), self.rig.config,
+                                    self.side)
+            camera = wrist.wrist_camera(self.rig.config, self.side, self.arm, self.current())
+            result = wrist.refine_shift(part, rotation, origin, image, camera)
+        except Exception as error:  # noqa: BLE001 - a failed look keeps the plan
+            self.log(f'{self.side}: pre-grasp wrist look failed ({error})')
+            return None
+        if result is None:
+            self.log(f'{self.side}: pre-grasp wrist look: block not in view')
+            return None
+        dx, dy = result['shift_m']
+        record = f'shift {1000 * dx:+.1f}/{1000 * dy:+.1f} mm iou {result["iou"]:.2f}'
+        if result['iou'] < PRE_GRASP_MIN_IOU or math.hypot(dx, dy) < PRE_GRASP_MIN_SHIFT_M:
+            self.log(f'{self.side}: pre-grasp wrist look {record} (kept)')
+            return None
+        self.log(f'{self.side}: pre-grasp wrist look {record} (applied)')
+        return np.array([dx, dy, 0.0])
+
     def grasp(self, part, rotation, origin, point, pitch, closing, destination=None):
         """Open, approach, close on a block and lift; returns Held or None if empty.
 
@@ -216,6 +243,18 @@ class Skills:
         pre = point + np.array([0, 0, APPROACH_LIFT_M]) + back
         self.rig.gripper(self.side, GRIPPER_OPEN, 0.3)
         self.go(self.solve(pre, pitch, closing, q[4]))
+        if pitch >= math.radians(70):
+            # Wrist view just above the block (the tilted camera sees it only this low):
+            # shift the rest of the approach by what the arm missed.
+            near = point + np.array([0, 0, PRE_GRASP_LOOK_LIFT_M])
+            self.straight(pre, near, pitch, closing, q[4])
+            pre = near
+            shift = self.pre_grasp_shift(part, rotation, origin)
+            if shift is not None:
+                point, origin = point + shift, np.asarray(origin, float) + shift
+                q = self.solve(point, pitch, closing, q[4])
+                self.straight(pre, pre + shift, pitch, closing, q[4])
+                pre = pre + shift
         self.straight(pre, point, pitch, closing, q[4])
         self.rig.gripper(self.side, GRIPPER_CLOSE, 0.6)
         self.grasped_at = (point.copy(), pitch, np.asarray(closing, float), q[4])
