@@ -80,7 +80,8 @@ def report_formats(book):
                                    "valign": "vcenter", "text_wrap": True}),
         "seconds": book.add_format({"num_format": "0.000000000"}),
         "nanoseconds": book.add_format({"num_format": "000000000"}),
-        "reading": book.add_format({"num_format": "0.######"}),
+        "reading": book.add_format({"num_format": "0.000000"}),
+        "percent_points": book.add_format({"num_format": "0.0"}),
     }
 
 
@@ -216,12 +217,12 @@ class ReportDetails:
                  "부하는 모터가 보고한 값입니다. 부하의 크기는 부호를 뺀 절댓값으로 읽습니다.", ROS_NOTE]
         if source:
             notes.append(self._source_note(self.load_sources))
-        readings = tuple((joint, f"{joint} 부하 (%)", 21, "reading") for joint in self.joints)
+        readings = tuple((joint, f"{joint} 부하 (%)", 21, "percent_points") for joint in self.joints)
         return self._sheet("부하 데이터", (ELAPSED, *source, *readings, *ROS_TIME), notes)
 
     def _motor_sheet(self):
         observed = [item for item in self.motor_coverage.values() if item.observed]
-        raw = (("raw_value", "원본", 18, "reading"),) if any(item.raw_differs for item in observed) else ()
+        raw = (("raw_value", "원본", 18),) if any(item.raw_differs for item in observed) else ()
         status = (("validity", "기록 상태", 21),) if any(item.invalid for item in observed) else ()
         source = source_column(self.motor_sources)
         notes = [f"{ELAPSED_NOTE} Load = 부하(%), Current = 전류(mA), Position = 각도(rad), Velocity = 각속도(rad/s).",
@@ -236,7 +237,7 @@ class ReportDetails:
             notes.append(self._source_note(self.motor_sources))
         return self._sheet("모터 원본", (ELAPSED, *source, ("motor_id", "ID", 10), JOINT,
                                         ("model", "모델", 19), ("source_interface", "인터페이스", 27),
-                                        *raw, ("value", "값", 18, "reading"), ("unit", "단위", 11),
+                                        *raw, ("value", "값", 18), ("unit", "단위", 11),
                                         *status, *ROS_TIME), notes)
 
     def _current_sheet(self):
@@ -245,7 +246,7 @@ class ReportDetails:
                  "빈칸은 수신값이 없는 관절입니다. 0은 실제로 기록된 0 mA입니다."]
         if source:
             notes.append(self._source_note(self.current_sources))
-        readings = tuple((joint, f"{joint} (mA)", 23 if joint != "gripper_joint_1" else 29, "reading")
+        readings = tuple((joint, f"{joint} (mA)", 23 if joint != "gripper_joint_1" else 29)
                          for joint in self.current_joints)
         return self._sheet("전류 데이터", (ELAPSED, *source, *readings), notes)
 
@@ -296,8 +297,8 @@ class ReportDetails:
         columns = (
             ((SOURCE,) if dual else ()) + (("motor_id", "ID", 10), JOINT, ("model", "모델", 19),
                                 ("interface", "측정항목", 23), ("unit", "단위", 11),
-                                ("max_abs", "최대 절댓값", 20, "reading"), ELAPSED,
-                                ("signed", "부호 포함 값", 19, "reading"),
+                                ("max_abs", "최대 절댓값", 20), ELAPSED,
+                                ("signed", "부호 포함 값", 19),
                                 ("count", "정상 건수", 17), ("missing", "누락·무효 건수", 19))
         )
         values = [dict(zip((item[0] for item in columns), row)) for row in rows]
@@ -309,6 +310,8 @@ class ReportDetails:
         visible = tuple(item for item in columns if item[0] not in hidden)
         notes = ["XL430은 부하(%), XL330은 전류(mA)를 표시합니다. 단위가 다른 수치는 직접 비교할 수 없습니다.",
                  "최대 절댓값은 전체 기록에서 가장 큰 크기입니다. 부호 포함 값과 경과(s)는 그 순간의 기록입니다."]
+        if dual:
+            notes.append("출처에서 Left는 왼쪽 팔, Right는 오른쪽 팔을 뜻합니다.")
         if issues:
             notes.append("누락·무효 건수는 수신한 모터 샘플 중 정상 측정값이 없었던 횟수입니다.")
         elif len(counts) == 1 and None not in counts:
