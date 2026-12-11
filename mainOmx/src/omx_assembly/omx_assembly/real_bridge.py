@@ -137,8 +137,14 @@ class Bridge:
         out = {}
         for side in SIDES:
             topic = self.command_topic(side)
-            controllers = [i for i in self.node.get_subscriptions_info_by_topic(topic)
-                           if i.node_name == 'arm_controller']
+            subscribers = self.node.get_subscriptions_info_by_topic(topic)
+            controllers = [i for i in subscribers if i.node_name == 'arm_controller']
+            if not controllers and any(i.node_name == 'gripper_guard' for i in subscribers):
+                # omx_dual_teleop gripper_guard relays this topic (gripper clamped) to the
+                # controller on guarded_joint_trajectory; commands keep passing through it.
+                controllers = [i for i in self.node.get_subscriptions_info_by_topic(
+                    f'/omx/{side}/follower/guarded_joint_trajectory')
+                    if i.node_name == 'arm_controller']
             out[side] = {
                 'arm_controller_subscribed': len(controllers),
                 'command_publishers': self.node.count_publishers(topic)

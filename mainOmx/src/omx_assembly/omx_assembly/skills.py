@@ -194,7 +194,11 @@ class Skills:
 
     def holding(self):
         """True if the measured gripper says the fingers are stopped by an object."""
-        return self.rig.joints(self.side)[1] > HOLDING_MIN_GRIPPER
+        limits = getattr(self.rig, 'holding_min_rad', None)
+        threshold = HOLDING_MIN_GRIPPER if limits is None else limits.get(self.side)
+        if threshold is None:
+            return True  # not measurable on this gripper (see real_rig.HOLDING_MIN_RAD)
+        return self.rig.joints(self.side)[1] > threshold
 
     # ----------------------------------------------------------------------- grasping
     def grasp(self, part, rotation, origin, point, pitch, closing, destination=None):

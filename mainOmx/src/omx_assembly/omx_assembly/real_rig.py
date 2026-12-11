@@ -35,6 +35,11 @@ from .kinematics import JOINT_ENVELOPE_RAD
 from .twin_rig import _cruise_profile, MIN_MOVE_S, RAMP_S
 
 CONTAINER = 'open_manipulator'
+# Measured Follower gripper above this means a block is between the fingers (UNVERIFIED).
+# Right: empty close stops at the gripper_guard min -0.066, holding the T head reads 0.048
+# (Task_5 demos). Left: the guard min 0.078 is within 0.005 rad of holding the U (0.083,
+# Task_6 demos), so a miss cannot be told from the gripper: None = not checked.
+HOLDING_MIN_RAD = {'right': -0.01, 'left': None}
 CYCLO_CONTAINER = 'cyclo_intelligence'
 # OMX_BRIDGE_DOMAIN overrides the domain for isolated mock tests only.
 ROS_ENV = ('source /opt/ros/jazzy/setup.bash; source /root/ros2_ws/install/setup.bash; '
@@ -76,6 +81,7 @@ class RealRig:
         self.command = None
         self.operator_lock = threading.Lock()
         self.envelope = np.asarray(JOINT_ENVELOPE_RAD, float)
+        self.holding_min_rad = dict(HOLDING_MIN_RAD)
 
     # -------------------------------------------------------------------- connection
     def start_bridge(self):
@@ -268,6 +274,10 @@ class RealRig:
         for side, q in points.items():
             arm = np.asarray(q)[:, :5]
             low, high = self.envelope[:, 0], self.envelope[:, 1]
+            # A pose already outside (e.g. the folded rest pose) may only move back inwards.
+            i = SIDES.index(side) * 6
+            start = self.command[i:i + 5]
+            low, high = np.minimum(low, start), np.maximum(high, start)
             if (arm < low - 1e-6).any() or (arm > high + 1e-6).any():
                 raise Stopped(f'{side}: setpoint outside the joint envelope - not sent')
 
