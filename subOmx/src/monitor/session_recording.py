@@ -221,7 +221,8 @@ class SessionRecorder:
             destination = save_error = None
             if self.library is not None:
                 try:
-                    destination = reserve_report(self.library, started_at)
+                    prefix = "(아이작심)" if self.mode == "Isaac Sim" else "(실물)" if self.mode == "live" else ""
+                    destination = reserve_report(self.library, started_at, prefix)
                 except OSError:
                     logging.exception("OMX report number could not be reserved")
                     save_error = "로컬 보고서 저장 위치를 만들지 못했습니다"

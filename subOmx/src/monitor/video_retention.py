@@ -12,7 +12,7 @@ from report_library import DEFAULT_REPORT_LIBRARY, DEFAULT_SESSION_ROOT, VIDEO_F
 RETENTION_SECONDS = 3 * 24 * 60 * 60
 MARKER = ".sub-omx-video-expiry"
 SESSION_NAME = re.compile(r"session_\d{8}T\d{6}Z_\d{4}")
-ACT_NAME = re.compile(r"act_\d+")
+ACT_NAME = re.compile(r"(?:\((?:아이작심|실물)\))?act_\d+")
 
 
 def mark_video_expiry(directory, now=None):

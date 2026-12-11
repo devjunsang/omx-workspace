@@ -161,7 +161,7 @@ def write_dashboard(book, sheet, directory, cv, mode, started, duration, grid, p
 
     initial = grid.elapsed
     write(1, 1, 20, REPORT, title)
-    environment = {"mock": "모의", "real": "실물"}.get(mode, mode)
+    environment = {"mock": "모의", "live": "실물"}.get(mode, mode)
     write(2, 1, 14, f"OMX 조작 기록   {environment}   {started}", meta)
     write(2, 15, 17, "기록 길이 (초)", meta)
     write(2, 18, 20, duration, number)

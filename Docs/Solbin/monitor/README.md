@@ -120,3 +120,16 @@ OMX_DOMAIN=30 RMW_IMPLEMENTATION=rmw_zenoh_cpp \
 기본 원본 저장 위치는 `subOmx/src/보고서/원본 기록`, 보고서 위치는
 `subOmx/src/보고서`입니다. 영상은 보고서 생성 72시간 후 자동 정리됩니다. 부하·전류는 각 Follower의
 `dynamic_joint_states`에 해당 읽기 인터페이스가 발행될 때만 기록합니다.
+
+### Isaac Sim 수동 조작 보고서
+
+1. OMX 양팔 장면을 연 뒤 Isaac Sim의 Script Editor에서 아래 코드를 실행합니다. 장면을 재생하면 양팔 관절 상태와 좌·우 핸드 카메라, 탑뷰 카메라가 로컬 ROS 도메인 177에 발행됩니다.
+
+   ```python
+   import runpy
+   from pathlib import Path
+   runpy.run_path(str(Path.home() / "omx-workspace/subOmx/src/isaac/sim_report_capture.py"))
+   ```
+
+2. 저장소 루트에서 `subOmx/src/monitor/start_isaac_report.sh`을 실행합니다. 기존 모니터용 가상환경이나 `OMX_MONITOR_PYTHON`을 사용합니다. 시뮬레이션 녹화에서는 **레코딩**을 누르면 즉시 시작합니다.
+3. Physics Inspector에서 관절을 조작하고 Sub_OMX 화면에서 **정지**를 누릅니다. 보고서 보관함에 `(아이작심)act_1.xlsx` 형식으로 저장되며 각 카메라 MP4를 종합 보고에서 열 수 있습니다. 실물 녹화는 `(실물)act_1.xlsx` 형식입니다. 시뮬레이션에는 실물 모터 부하와 전류가 기록되지 않습니다.
