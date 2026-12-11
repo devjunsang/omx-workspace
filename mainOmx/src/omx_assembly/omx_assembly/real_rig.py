@@ -35,10 +35,16 @@ from .kinematics import JOINT_ENVELOPE_RAD
 from .twin_rig import _cruise_profile, MIN_MOVE_S, RAMP_S
 
 CONTAINER = 'open_manipulator'
+CYCLO_CONTAINER = 'cyclo_intelligence'
 # OMX_BRIDGE_DOMAIN overrides the domain for isolated mock tests only.
 ROS_ENV = ('source /opt/ros/jazzy/setup.bash; source /root/ros2_ws/install/setup.bash; '
            f'export ROS_DOMAIN_ID={os.environ.get("OMX_BRIDGE_DOMAIN", "30")} '
            'RMW_IMPLEMENTATION=rmw_zenoh_cpp PYTHONDONTWRITEBYTECODE=1; ')
+CYCLO_ENV = ('source /opt/ros/jazzy/setup.bash; source /root/ros2_ws/install/setup.bash; '
+             f'export ROS_DOMAIN_ID={os.environ.get("OMX_BRIDGE_DOMAIN", "30")} '
+             'RMW_IMPLEMENTATION=rmw_zenoh_cpp PYTHONDONTWRITEBYTECODE=1; ')
+ALL_CAMERAS = ('camera1', 'camera2', 'camera3', 'camera4')
+EVENTS_TOPIC = '/omx/assembly/events'
 # Container path of the open_manipulator docker workspace (host: src/open_manipulator/docker/workspace).
 CONTAINER_RUNS = '/workspace/assembly_runs'
 HOST_RUNS = Path(__file__).resolve().parents[3] / 'src/open_manipulator/docker/workspace/assembly_runs'
@@ -130,12 +136,69 @@ class RealRig:
                     self.command[i:i + 6] = state[side]['position']
         return problems
 
-    def start_recording(self):
+    def _cyclo(self, *arguments):
+        """One cyclo_recording.py command inside the cyclo_intelligence container."""
+        source = Path(__file__).with_name('cyclo_recording.py').read_text()
+        command = (CYCLO_ENV + 'python3 -u - ' + ' '.join(
+            "'" + a.replace("'", "") + "'" for a in arguments))
+        done = subprocess.run(['docker', 'exec', '-i', CYCLO_CONTAINER, 'bash', '-c', command],
+                              input=source, capture_output=True, text=True, timeout=120)
+        with open(self.run_dir / 'cyclo_recording.log', 'a') as handle:
+            handle.write(done.stdout + done.stderr)
+        for line in done.stdout.splitlines():
+            if line.startswith('RESULT '):
+                return json.loads(line[7:])
+        return {'ok': False, 'message': f'no result (exit {done.returncode})'}
+
+    def start_recording(self, task_num, task_name, instruction=''):
+        """Cyclo recording (robotis_v2 episode) plus the bridge's tick/event CSVs.
+
+        Falls back to the bridge's own MCAP bag when the Cyclo recorder is unavailable.
+        """
+        self.task = (str(task_num), str(task_name))
+        topics = [f'/omx/{s}/follower/joint_states' for s in SIDES]
+        topics += [f'/omx/{s}/follower/arm_controller/joint_trajectory' for s in SIDES]
+        topics += [f'/omx/cameras/{c}/camera_info' for c in ALL_CAMERAS]
+        topics += [EVENTS_TOPIC]
+        result = self._cyclo('start', '--task-num', self.task[0], '--task-name', self.task[1],
+                             '--instruction', instruction, '--topics', ','.join(topics))
+        self.cyclo = bool(result.get('ok'))
+        if not self.cyclo:
+            self.log(f'Cyclo recording not started ({result.get("message")}); '
+                     'recording an own MCAP bag instead')
         name = self.run_dir.name
-        self._call({'op': 'record_start', 'folder': f'{CONTAINER_RUNS}/{name}'})
+        self._call({'op': 'record_start', 'folder': f'{CONTAINER_RUNS}/{name}',
+                    'bag': not self.cyclo})
         link = self.run_dir / 'ros'
         if not link.exists():
             link.symlink_to(HOST_RUNS / name)
+        return self.cyclo
+
+    def finish_recording(self):
+        """Save the Cyclo episode and add this run's extra data under <episode>/assembly/.
+
+        Returns the episode directory (container path) or None.
+        """
+        try:
+            self._call({'op': 'record_stop'})
+        except Exception as error:
+            self.log(f'bridge record_stop failed: {error}')
+        if not getattr(self, 'cyclo', False):
+            return None
+        result = self._cyclo('finish', '--task-num', self.task[0], '--task-name', self.task[1])
+        episode = result.get('episode_dir')
+        if not result.get('ok') or not episode:
+            self.log(f'Cyclo recording not saved: {result.get("message")}')
+            return None
+        # Extra data: copied (not linked: Cyclo rejects symlinks in recordings).
+        tar = subprocess.Popen(
+            ['tar', '-c', '--dereference', '--exclude=bridge_stdin.py', '-C',
+             str(self.run_dir), '.'], stdout=subprocess.PIPE)
+        subprocess.run(['docker', 'exec', '-i', CYCLO_CONTAINER, 'bash', '-c',
+                        f"mkdir -p '{episode}/assembly' && tar -x -C '{episode}/assembly'"],
+                       stdin=tar.stdout, check=True, timeout=120)
+        tar.wait()
+        return episode
 
     def event(self, kind, text):
         self._call({'op': 'event', 'kind': kind, 'text': text})
@@ -208,7 +271,7 @@ class RealRig:
             if (arm < low - 1e-6).any() or (arm > high + 1e-6).any():
                 raise Stopped(f'{side}: setpoint outside the joint envelope - not sent')
 
-    def _play(self, goals, duration, path=None):
+    def _play(self, goals, duration, path=None, max_speed=None):
         """Send setpoints along a cruise profile; raises Stopped if the bridge stopped."""
         start = self.command.copy()
         sides = sorted({SIDES[i // 6] for i in np.flatnonzero(np.abs(goals - start) > 1e-9)})
@@ -224,7 +287,8 @@ class RealRig:
             polyline = np.vstack([start[i:i + 5]] + [np.asarray(w, float) for w in waypoints])
             lengths = np.max(np.abs(np.diff(polyline, axis=0)), axis=1)
             arm_span = float(lengths.sum())
-        limit = max(arm_span / self.max_speed, grip_span / GRIPPER_SPEED_RAD_S) + RAMP_S
+        speed = min(self.max_speed, max_speed or self.max_speed)
+        limit = max(arm_span / speed, grip_span / GRIPPER_SPEED_RAD_S) + RAMP_S
         duration = max(limit, duration) if duration is not None else max(MIN_MOVE_S, limit)
         profile = _cruise_profile(duration, 1.0 / RATE_HZ)
         points = {}
@@ -251,14 +315,15 @@ class RealRig:
             raise Stopped(reply['stopped'])
         self.step_for(0.15)
 
-    def move(self, targets, duration=None, grippers=None):
+    def move(self, targets, duration=None, grippers=None, max_speed=None):
+        """Move to robot-frame joint targets; `max_speed` can only slow the move down."""
         goals = self.command.copy()
         for side, q in targets.items():
             i = SIDES.index(side) * 6
             goals[i:i + 5] = q
         for side, g in (grippers or {}).items():
             goals[SIDES.index(side) * 6 + 5] = g
-        self._play(goals, duration)
+        self._play(goals, duration, max_speed=max_speed)
 
     def move_path(self, side, waypoints, duration=None):
         goals = self.command.copy()

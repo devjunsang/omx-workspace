@@ -12,8 +12,10 @@ Duties
 - per tick safety: latched STOP, stale joint_states, foreign commands on the topic,
   tracking error, setpoint jumps, controller connection lost -> hold the measured pose
   and refuse further motion for the rest of the session (no automatic restart);
-- records the run: an MCAP bag (joint_states, commands, compressed camera images) and a
-  per-tick CSV of command / measured position / velocity / effort.
+- publishes controller events on /omx/assembly/events (std_msgs/String, JSON) so the
+  Cyclo recording MCAP carries them;
+- writes a per-tick CSV of command / measured position / velocity / effort and an event
+  CSV; records its own MCAP bag only when the Cyclo recorder is not available.
 
 The software STOP does not replace the physical power cut / E-Stop.
 """
@@ -33,6 +35,7 @@ TAG = 'omx_assembly'
 JOINTS = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'gripper_joint_1')
 SIDES = ('left', 'right')
 CAMERAS = ('camera1', 'camera2', 'camera3', 'camera4')
+EVENTS_TOPIC = '/omx/assembly/events'
 
 
 def log(text):
@@ -45,6 +48,7 @@ class Bridge:
         from rclpy.node import Node
         from rclpy.qos import qos_profile_sensor_data
         from sensor_msgs.msg import CompressedImage, JointState
+        from std_msgs.msg import String
         from trajectory_msgs.msg import JointTrajectory
 
         self.args = args
@@ -57,6 +61,8 @@ class Bridge:
         self.foreign = {side: 0 for side in SIDES}
         self.stopped = None  # reason once a STOP latched
         self.trajectory_type = JointTrajectory
+        self.string_type = String
+        self.events_publisher = self.node.create_publisher(String, EVENTS_TOPIC, 50)
         self.publishers = {}
         for side in SIDES:
             self.node.create_subscription(JointState, f'/omx/{side}/follower/joint_states',
@@ -236,16 +242,19 @@ class Bridge:
         return None
 
     # ----------------------------------------------------------------------- recording
-    def record_start(self, folder):
+    def record_start(self, folder, bag):
         os.makedirs(folder, exist_ok=False)
-        topics = [f'/omx/{s}/follower/joint_states' for s in SIDES]
-        topics += [self.command_topic(s) for s in SIDES]
-        topics += [f'/omx/cameras/{c}/image_raw/compressed' for c in CAMERAS]
-        topics += [f'/omx/cameras/{c}/camera_info' for c in CAMERAS]
-        self.recorder = subprocess.Popen(
-            ['ros2', 'bag', 'record', '-s', 'mcap', '-o', os.path.join(folder, 'bag'), *topics],
-            stdout=subprocess.DEVNULL, stderr=open(os.path.join(folder, 'rosbag.log'), 'w'),
-            start_new_session=True)
+        if bag:  # fallback when the Cyclo recorder is unavailable
+            topics = [f'/omx/{s}/follower/joint_states' for s in SIDES]
+            topics += [self.command_topic(s) for s in SIDES]
+            topics += [f'/omx/cameras/{c}/image_raw/compressed' for c in CAMERAS]
+            topics += [f'/omx/cameras/{c}/camera_info' for c in CAMERAS]
+            topics += [EVENTS_TOPIC]
+            self.recorder = subprocess.Popen(
+                ['ros2', 'bag', 'record', '-s', 'mcap', '-o', os.path.join(folder, 'bag'),
+                 *topics],
+                stdout=subprocess.DEVNULL, stderr=open(os.path.join(folder, 'rosbag.log'), 'w'),
+                start_new_session=True)
         self.tick_file = open(os.path.join(folder, 'ticks.csv'), 'x', newline='')
         self.ticks = csv.writer(self.tick_file)
         self.ticks.writerow(['ros_time_s', 'side', *[f'cmd.{j}' for j in JOINTS],
@@ -270,6 +279,10 @@ class Bridge:
                              f'{state["age_s"]:.4f}'])
 
     def _event(self, kind, text):
+        import json
+        msg = self.string_type()
+        msg.data = json.dumps({'ros_time_s': self._ros_time(), 'kind': kind, 'text': text})
+        self.events_publisher.publish(msg)
         if self.ticks is not None and not self.events_file.closed:
             self.events.writerow([f'{self._ros_time():.6f}', kind, text])
             self.events_file.flush()
@@ -312,7 +325,10 @@ class Bridge:
                     self.stop(request.get('reason', 'operator STOP'))
                     reply = {'stopped': self.stopped}
                 elif op == 'record_start':
-                    self.record_start(request['folder'])
+                    self.record_start(request['folder'], request.get('bag', False))
+                    reply = {'ok': True}
+                elif op == 'record_stop':
+                    self.record_stop()
                     reply = {'ok': True}
                 elif op == 'event':
                     self._event(request.get('kind', 'note'), request.get('text', ''))

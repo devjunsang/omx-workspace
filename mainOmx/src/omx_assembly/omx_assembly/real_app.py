@@ -8,8 +8,9 @@ Before: router and cameras up, BOTH arms started Follower-only
 policy inference.
 
 Buttons
-- Check: starts the ROS bridge in the open_manipulator container and checks the graph.
-- Start: homes both arms slowly, then runs the controller (perception -> motions).
+- Check: starts the ROS bridge in the open_manipulator container, checks the graph and,
+  after a confirmation, moves both arms slowly to the initial pose.
+- Start: starts the recording and runs the controller (perception -> motions).
 - STOP / disconnect (also Space or Esc): latches a STOP in the bridge, holds the measured
   pose, ends the run and closes the connection. Restart needs Check again.
 The software STOP does not replace the physical power cut / E-Stop.
@@ -38,6 +39,7 @@ from .controller import Assembly
 from .real_rig import DEFAULT_MAX_SPEED_RAD_S, new_run_dir, RealRig, Stopped, write_json
 from .twin_rig import GRIPPER_OPEN, HOME
 
+HOME_SPEED_RAD_S = 0.25  # slow approach to the initial pose after connecting
 RUNS = Path(__file__).resolve().parents[3] / 'data/raw/assembly_runs'
 
 
@@ -73,6 +75,7 @@ class App:
         self.rig = None
         self.worker = None
         self.messages = queue.Queue()
+        self.actions = queue.Queue()
         root.title('OMX 조립 - 실물')
         root.geometry('900x640')
         top = tk.Frame(root)
@@ -114,7 +117,13 @@ class App:
             except Exception:
                 pass
 
+    def ui(self, action):
+        """Run a UI change on the Tk thread (worker threads must not touch Tk)."""
+        self.actions.put(action)
+
     def poll(self):
+        while not self.actions.empty():
+            self.actions.get()()
         while not self.messages.empty():
             self.text.insert('end', self.messages.get() + '\n')
             self.text.see('end')
@@ -162,15 +171,39 @@ class App:
             self.status.config(text='준비 안 됨 (위 BLOCKED 확인)')
             return
         self.write(f'ROS 그래프 확인: {self.rig.graph}')
-        self.status.config(text='준비됨 - 시작 가능')
-        self.start_button.config(state='normal')
         self.config = config
+        if not messagebox.askokcancel('초기 위치', '양팔이 초기 위치로 천천히 이동합니다. '
+                                      '작업공간을 비우고 전원 차단/E-Stop을 손 닿는 곳에 두었나요?'):
+            self.disconnect()
+            return
+        self.check_button.config(state='disabled')
+        self.status.config(text='초기 위치로 이동 중')
+        self.worker = threading.Thread(target=self.home, daemon=True)
+        self.worker.start()
+
+    def home(self):
+        """Slow move of both arms to the initial pose; Start is enabled once there."""
+        rig = self.rig
+        try:
+            self.write(f'초기 위치로 천천히 이동 ({HOME_SPEED_RAD_S} rad/s)')
+            rig.move({'left': HOME['left'], 'right': HOME['right']}, None,
+                     {'left': GRIPPER_OPEN, 'right': GRIPPER_OPEN}, max_speed=HOME_SPEED_RAD_S)
+            self.write('초기 위치 도착 - [시작]을 누르면 조립을 시작합니다')
+            self.ui(lambda: (self.status.config(text='초기 위치 - 시작 가능'),
+                             self.start_button.config(state='normal'),
+                             self.check_button.config(state='normal')))
+        except Exception as error:
+            self.write(f'초기 위치 이동 정지: {error}')
+            try:
+                rig.stop(f'homing stopped: {error}')
+            except Exception:
+                pass
+            self.ui(self.disconnect)
 
     def start(self):
         if self.rig is None or (self.worker is not None and self.worker.is_alive()):
             return
-        if not messagebox.askokcancel('실물 동작', '양팔이 움직입니다. 작업공간을 비우고 '
-                                      '전원 차단/E-Stop을 손 닿는 곳에 두었나요?'):
+        if not messagebox.askokcancel('조립 시작', '조립(잡기·돌리기·꽂기)을 시작합니다.'):
             return
         self.start_button.config(state='disabled')
         self.check_button.config(state='disabled')
@@ -181,10 +214,10 @@ class App:
         rig, started = self.rig, time.time()
         outcome, reason = None, ''
         try:
-            rig.start_recording()
-            self.controller_log('홈 자세로 천천히 이동')
-            rig.move({'left': HOME['left'], 'right': HOME['right']}, None,
-                     {'left': GRIPPER_OPEN, 'right': GRIPPER_OPEN})
+            if rig.start_recording(self.args.task_num, self.args.task_name,
+                                   'T-U assembly by the scripted controller'):
+                self.controller_log(f'Cyclo 녹화 시작: Task_{self.args.task_num}_'
+                                    f'{self.args.task_name}_MCAP')
             assembly = Assembly(rig, self.config, log=self.controller_log)
             left, right = assembly.run()
             outcome = {'left': repr(left), 'right': repr(right)}
@@ -211,8 +244,14 @@ class App:
                 'unverified': ['gravity feedforward gains', 'friction compensation',
                                'joint envelope', 'gripper close/open values',
                                'wrist camera mounts', 'fixed camera calibration on this day']})
+            try:
+                episode = rig.finish_recording()
+                self.write(f'Cyclo 에피소드: {episode}' if episode else
+                           f'Cyclo 녹화 없음 - 자체 기록: {rig.run_dir}/ros')
+            except Exception as error:
+                self.write(f'녹화 저장 실패: {error}')
             self.write(f'기록: {rig.run_dir}')
-            self.root.after(0, self.disconnect)
+            self.ui(self.disconnect)
 
     def stop(self):
         if self.rig is not None and self.rig.stop_connection is not None:
@@ -227,7 +266,8 @@ class App:
     def disconnect(self):
         if self.rig is not None:
             if self.worker is not None and self.worker.is_alive():
-                return  # the worker disconnects when it has stopped
+                self.root.after(200, self.disconnect)  # once the worker has stopped
+                return
             rig, self.rig = self.rig, None
             rig.close()
             self.write('연결 끊음')
@@ -248,6 +288,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--max-speed', type=float, default=DEFAULT_MAX_SPEED_RAD_S,
                         help='peak joint speed in rad/s (default 0.5)')
+    parser.add_argument('--task-num', default='scripted',
+                        help='Cyclo task number of the recording folder Task_<num>_<name>_MCAP')
+    parser.add_argument('--task-name', default='TU_assembly')
     parser.add_argument('--gravity-ff', action='store_true',
                         help='use the twin servo gains for gravity feedforward (UNVERIFIED)')
     args = parser.parse_args()
