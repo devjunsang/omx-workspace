@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mainOmx 수동 실행 절차</title>
+<style>
+:root{--ink:#1d2430;--mut:#5b6573;--line:#d7dce3;--bg:#fff;--soft:#f4f6f9;--acc:#1f5fa8;--warn:#fff4e0;--warnb:#e0a030;--key:#eaf3ff}
+*{box-sizing:border-box}
+html{font-size:15px}
+body{margin:0;background:#eef1f5;color:var(--ink);font-family:"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;line-height:1.65}
+main{max-width:960px;margin:0 auto;background:var(--bg);padding:28px 38px 60px}
+h1{font-size:1.9rem;margin:.2em 0 .3em;border-bottom:3px solid var(--acc);padding-bottom:.2em}
+h2{font-size:1.3rem;margin:1.6em 0 .6em;padding:.2em 0;border-bottom:2px solid var(--acc)}
+h3{font-size:1.15rem;margin:1.5em 0 .5em;border-left:5px solid var(--acc);padding-left:.55em}
+h4{font-size:1rem;margin:1.2em 0 .4em;color:var(--acc)}
+p,li{font-size:.98rem}
+ul,ol{padding-left:1.4em}
+code{font-family:ui-monospace,"D2Coding",Consolas,monospace;background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:0 .3em;font-size:.88em;word-break:break-word}
+pre{background:#14202e;color:#e8eef6;border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:.8rem;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+pre code{background:none;border:0;color:inherit;padding:0;font-size:inherit}
+table{border-collapse:collapse;width:100%;margin:.8em 0;font-size:.86rem}
+th,td{border:1px solid var(--line);padding:5px 8px;vertical-align:top;text-align:left}
+th{background:var(--soft)}
+tr:nth-child(even) td{background:#fafbfc}
+blockquote{margin:.8em 0;padding:.5em 1em;background:var(--warn);border-left:5px solid var(--warnb);border-radius:4px}
+blockquote p{margin:.3em 0}
+.note{color:var(--mut);font-size:.9rem}
+.keybox{background:var(--key);border:1px solid #9cc0ee;border-radius:8px;padding:.4em 1.1em 1em;margin:1.5em 0 0}
+.keybox h3{border:0;padding:0;color:var(--acc);margin-top:.8em}
+section.doc{margin-top:2em}
+/* figures */
+svg.fig{width:100%;height:auto;display:block;margin:.6em 0 1em;border:1px solid var(--line);border-radius:8px;background:#fbfcfe}
+svg .bx rect{stroke:#4a5666;stroke-width:1.2}
+svg .b1 rect{fill:#e3f0ff}svg .b2 rect{fill:#e6f7ea}svg .b3 rect{fill:#fff0d9}svg .b4 rect{fill:#f1e6fb}svg .b5 rect{fill:#ffe4e4}svg .b6 rect{fill:#eef0f2}svg .b7 rect{fill:#fff8c9}
+svg text{fill:#1d2430;font-family:inherit}svg .bx text{text-anchor:middle}
+svg .t{font-size:15px;font-weight:700}svg .s{font-size:12.5px}
+svg .ln{stroke:#555;stroke-width:2;fill:none;marker-end:url(#ar)}
+svg .dash{stroke-dasharray:6 5}
+.bars{margin:.6em 0}
+.barrow{display:grid;grid-template-columns:30% 1fr 24%;gap:8px;align-items:center;font-size:.84rem;margin:2px 0}
+.bt{background:#edf0f4;border-radius:4px;height:16px;display:block;overflow:hidden}
+.bt i{display:block;height:100%}
+.bt i.v{background:#98a4b5}.bt i.p{background:#1f5fa8}.bt i.m{background:#3a9d6b}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.card{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:#fbfcfe;break-inside:avoid}
+.card h4{margin:.2em 0 .3em}
+.card small{color:var(--mut);font-weight:400}
+.card ul{margin:.2em 0;padding-left:1.1em}
+.card li{font-size:.85rem}
+@media (max-width:640px){main{padding:16px}.barrow{grid-template-columns:1fr}.bn{font-size:.8rem}}
+@page{size:A4;margin:16mm 14mm}
+@media print{
+ html{font-size:11pt}
+ body{background:#fff}
+ main{max-width:none;padding:0}
+ section.doc{break-before:page;margin-top:0}
+ section.glance{break-after:page}
+ table,pre,svg.fig,.card,.keybox,blockquote,.barrow{break-inside:avoid}
+ h2,h3,h4{break-after:avoid}
+ pre{white-space:pre-wrap;font-size:8pt;color:#000;background:#f1f3f6;border:1px solid #c5ccd6}
+ h2{background:#fff;color:#000;border-bottom:3px solid #1f5fa8;border-radius:0}
+ tr:nth-child(even) td{background:#fff}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+
+figure.figure{margin:1em 0}
+figure.figure figcaption{font-size:.85rem;color:var(--mut);font-weight:700;margin-bottom:.2em}
+</style>
+</head>
+<body>
+<main>
+<h1>mainOmx 수동 실행 절차</h1>
+<p><code>scripts/setup_mainomx.sh</code>와 <code>scripts/start_mainomx.sh</code>가 대신 해 주는 단계를 하나씩 직접 실행하는 방법입니다. 스크립트가 실패했을 때 원인을 찾는 데 씁니다. README의 &quot;처음 한 번&quot; 준비(GPU, 포트)를 마친 뒤 진행합니다. 모든 명령은 저장소 루트에서 실행합니다.</p>
+<h2 class="sub">0. GPU 컨테이너 준비 (처음 한 번)</h2>
+<p>LeRobot 워커는 docker의 NVIDIA 런타임이 필요합니다. <code>docker info | grep -i runtimes</code>에 <code>nvidia</code>가 없으면 설치합니다.</p>
+<pre><code class="language-bash"># NVIDIA Container Toolkit (공식 저장소)
+curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey \
+  | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
+  | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
+  | sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+sudo apt-get update &amp;&amp; sudo apt-get install -y nvidia-container-toolkit
+
+# docker에 nvidia 런타임 등록, CDI 장치 정의 생성
+sudo nvidia-ctk runtime configure --runtime=docker
+sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+</code></pre>
+<p><code>/etc/docker/daemon.json</code>에 <code>&quot;live-restore&quot;: true</code>를 추가하고 <code>sudo systemctl reload docker</code>를 먼저 실행합니다. 그다음 <code>sudo systemctl restart docker</code>를 실행하면, 로봇 컨테이너가 실행 중이어도 꺼지지 않습니다. 확인 명령은 <code>docker run --rm --gpus all ubuntu:24.04 nvidia-smi -L</code>입니다.</p>
+<h2 class="sub">1. 설치와 점검</h2>
+<pre><code class="language-bash">mainOmx/scripts/setup.sh      # 필수 서브모듈(lerobot, zenoh SDK), 데이터 폴더, Zenoh 캐시
+mainOmx/scripts/check.sh      # 정적 점검 (컨테이너·하드웨어 사용 안 함)
+</code></pre>
+<h2 class="sub">2. OpenManipulator 컨테이너와 로봇 연결</h2>
+<pre><code class="language-bash">mainOmx/scripts/open_manipulator.sh start
+</code></pre>
+<p><code>start</code>는 FTDI(U2D2)용 udev 규칙을 쓰려고 sudo를 요구합니다. OpenRB-150(<code>ttyACM</code>)만 쓴다면 아래처럼 compose만 직접 실행해도 됩니다.</p>
+<pre><code class="language-bash">bash -c 'source mainOmx/scripts/lib.sh &amp;&amp; omx_load_env &amp;&amp; \
+  docker compose -f &quot;$OM_DIR/docker/docker-compose.yml&quot; up -d'
+</code></pre>
+<p>Follower를 먼저 켜고 컨트롤러가 활성화된 것을 확인한 뒤 Leader를 켭니다.</p>
+<pre><code class="language-bash">docker exec -d open_manipulator bash -c 'source /opt/ros/jazzy/setup.bash; source /root/ros2_ws/install/setup.bash; \
+  exec ros2 launch open_manipulator_bringup omx_f_follower_ai.launch.py &gt; /tmp/follower.log 2&gt;&amp;1'
+docker exec open_manipulator grep &quot;activated arm_controller&quot; /tmp/follower.log
+
+docker exec -d open_manipulator bash -c 'source /opt/ros/jazzy/setup.bash; source /root/ros2_ws/install/setup.bash; \
+  exec ros2 launch open_manipulator_bringup omx_l_leader_ai.launch.py &gt; /tmp/leader.log 2&gt;&amp;1'
+</code></pre>
+<blockquote>
+<p><strong>주의:</strong> Leader를 켜는 순간 Follower가 Leader 자세로 <strong>속도 제한 없이</strong> 움직입니다. 공식 Follower 컨트롤러가 <code>/leader/joint_trajectory</code>를 직접 받기 때문입니다. 두 팔을 비슷한 자세로 두고 Follower 주변을 비운 뒤, 전원을 바로 끌 수 있게 준비하세요. 이 경로는 <code>AGENTS.md</code> §8의 Control Manager·안전 계층을 거치지 않습니다.</p>
+</blockquote>
+<p>연결 확인:</p>
+<pre><code class="language-bash">docker exec open_manipulator bash -c 'source /opt/ros/jazzy/setup.bash; \
+  ros2 topic echo --once /leader/joint_states --field position; ros2 topic echo --once /joint_states --field position'
+</code></pre>
+<h2 class="sub">3. Cyclo Intelligence</h2>
+<pre><code class="language-bash">mainOmx/scripts/cyclo.sh start     # 웹 UI: http://localhost:7080
+mainOmx/scripts/cyclo.sh status
+</code></pre>
+<p>자동으로 켜지는 서비스는 <code>nginx</code>, <code>supervisor_api</code>, <code>s6-agent</code>뿐입니다. <code>orchestrator</code>, <code>cyclo_data</code>, <code>bt_node</code>는 웹 UI에서 작업을 시작할 때 켜집니다.</p>
+<h2 class="sub">4. LeRobot 워커 (ACT 학습·추론)</h2>
+<p>AI 정책을 학습하거나 추론할 때만 필요합니다. 로봇 연결, 원격 조작, 데이터 녹화에는 필요 없습니다.</p>
+<pre><code class="language-bash">mainOmx/scripts/cyclo.sh start-lerobot   # 이미지가 없으면 로컬에서 빌드
+docker exec lerobot_server nvidia-smi -L # GPU 확인
+</code></pre>
+<p>워커 이미지(<code>robotis/lerobot-zenoh:1.4.2-amd64</code>, 약 47 GB)는 배포되지 않아 처음 한 번은 로컬에서 빌드합니다. 베이스 이미지(<code>nvcr.io/nvidia/pytorch:24.12-py3</code>) 다운로드를 포함해 수십 분이 걸립니다. <code>GPU_ARCH=blackwell</code>이면 PyTorch nightly(cu128)를 설치합니다.</p>
+<h2 class="sub">종료</h2>
+<pre><code class="language-bash"># Follower를 손으로 받친 뒤 실행 (토크가 풀려 팔이 떨어질 수 있음)
+mainOmx/scripts/open_manipulator.sh stop
+mainOmx/scripts/cyclo.sh stop
+</code></pre>
+<p>컨테이너는 <code>restart: always</code>라서 PC를 재부팅하면 다시 켜집니다. 로봇 launch는 자동으로 다시 켜지지 않습니다.</p>
+</main>
+</body>
+</html>

@@ -3,207 +3,495 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>devjunsang 문서 목차와 요약</title>
+<title>devjunsang 문서 전체 정리 (DOCS_INDEX)</title>
 <style>
-:root{
-  --bg:#fbfbfa; --fg:#1d1f22; --muted:#5d636b; --line:#dfe2e6; --card:#ffffff;
-  --accent:#2457a6; --accent-bg:#eaf1fb; --ok:#1f7a43; --ok-bg:#e8f5ec;
-  --warn:#9a5b00; --warn-bg:#fdf3e1; --code-bg:#f1f3f5;
-}
-@media (prefers-color-scheme: dark){
-  :root{
-    --bg:#16181b; --fg:#e4e6e9; --muted:#a0a6ae; --line:#33373d; --card:#1e2125;
-    --accent:#8ab4f8; --accent-bg:#1d2a3d; --ok:#7dd3a0; --ok-bg:#183024;
-    --warn:#f0c070; --warn-bg:#3a2e17; --code-bg:#262a2f;
-  }
-}
+:root{--ink:#1d2430;--mut:#5b6573;--line:#d7dce3;--bg:#fff;--soft:#f4f6f9;--acc:#1f5fa8;--warn:#fff4e0;--warnb:#e0a030;--key:#eaf3ff}
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--fg);
-  font-family:"Pretendard","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
-  line-height:1.7;font-size:16px}
-.wrap{max-width:980px;margin:0 auto;padding:32px 22px 80px}
-h1{font-size:1.9rem;line-height:1.3;margin:0 0 6px}
-h2{font-size:1.4rem;margin:48px 0 12px;padding-top:12px;border-top:2px solid var(--line)}
-h3{font-size:1.12rem;margin:0 0 4px}
-p{margin:8px 0}
-a{color:var(--accent)}
-code{font-family:"JetBrains Mono","Cascadia Code",Consolas,monospace;font-size:.88em;
-  background:var(--code-bg);padding:1px 5px;border-radius:4px;word-break:break-all}
-.sub{color:var(--muted);margin:0 0 20px}
-table{border-collapse:collapse;width:100%;margin:10px 0;font-size:.93rem}
-th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
-th{background:var(--code-bg);font-weight:600}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:14px 0}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
-.tile b{display:block;font-size:1.05rem}
-.tile span{color:var(--muted);font-size:.9rem}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:14px 0}
-.meta{color:var(--muted);font-size:.88rem;margin:0 0 8px}
-.card ul{margin:6px 0 4px;padding-left:20px}
-.card li{margin:3px 0}
-.tag{display:inline-block;font-size:.78rem;padding:1px 8px;border-radius:99px;margin-right:4px;
-  background:var(--accent-bg);color:var(--accent);font-weight:600}
-.tag.ok{background:var(--ok-bg);color:var(--ok)}
-.tag.warn{background:var(--warn-bg);color:var(--warn)}
-.note{background:var(--warn-bg);border-left:4px solid var(--warn);padding:10px 14px;border-radius:6px;margin:12px 0}
-.info{background:var(--accent-bg);border-left:4px solid var(--accent);padding:10px 14px;border-radius:6px;margin:12px 0}
-nav ol{padding-left:20px;margin:6px 0}
+html{font-size:15px}
+body{margin:0;background:#eef1f5;color:var(--ink);font-family:"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;line-height:1.65}
+main{max-width:960px;margin:0 auto;background:var(--bg);padding:28px 38px 60px}
+h1{font-size:1.9rem;margin:.2em 0 .3em;border-bottom:3px solid var(--acc);padding-bottom:.2em}
+h2{font-size:1.45rem;margin:1.6em 0 .6em;padding:.35em .6em;background:var(--acc);color:#fff;border-radius:6px}
+h3{font-size:1.15rem;margin:1.5em 0 .5em;border-left:5px solid var(--acc);padding-left:.55em}
+h4{font-size:1rem;margin:1.2em 0 .4em;color:var(--acc)}
+p,li{font-size:.98rem}
+ul,ol{padding-left:1.4em}
+code{font-family:ui-monospace,"D2Coding",Consolas,monospace;background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:0 .3em;font-size:.88em;word-break:break-word}
+pre{background:#14202e;color:#e8eef6;border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:.8rem;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+pre code{background:none;border:0;color:inherit;padding:0;font-size:inherit}
+table{border-collapse:collapse;width:100%;margin:.8em 0;font-size:.86rem}
+th,td{border:1px solid var(--line);padding:5px 8px;vertical-align:top;text-align:left}
+th{background:var(--soft)}
+tr:nth-child(even) td{background:#fafbfc}
+blockquote{margin:.8em 0;padding:.5em 1em;background:var(--warn);border-left:5px solid var(--warnb);border-radius:4px}
+blockquote p{margin:.3em 0}
+.note{color:var(--mut);font-size:.9rem}
+.keybox{background:var(--key);border:1px solid #9cc0ee;border-radius:8px;padding:.4em 1.1em 1em;margin:1.5em 0 0}
+.keybox h3{border:0;padding:0;color:var(--acc);margin-top:.8em}
+section.doc{margin-top:2em}
+/* figures */
+svg.fig{width:100%;height:auto;display:block;margin:.6em 0 1em;border:1px solid var(--line);border-radius:8px;background:#fbfcfe}
+svg .bx rect{stroke:#4a5666;stroke-width:1.2}
+svg .b1 rect{fill:#e3f0ff}svg .b2 rect{fill:#e6f7ea}svg .b3 rect{fill:#fff0d9}svg .b4 rect{fill:#f1e6fb}svg .b5 rect{fill:#ffe4e4}svg .b6 rect{fill:#eef0f2}svg .b7 rect{fill:#fff8c9}
+svg text{fill:#1d2430;font-family:inherit}svg .bx text{text-anchor:middle}
+svg .t{font-size:15px;font-weight:700}svg .s{font-size:12.5px}
+svg .ln{stroke:#555;stroke-width:2;fill:none;marker-end:url(#ar)}
+svg .dash{stroke-dasharray:6 5}
+.bars{margin:.6em 0}
+.barrow{display:grid;grid-template-columns:30% 1fr 24%;gap:8px;align-items:center;font-size:.84rem;margin:2px 0}
+.bt{background:#edf0f4;border-radius:4px;height:16px;display:block;overflow:hidden}
+.bt i{display:block;height:100%}
+.bt i.v{background:#98a4b5}.bt i.p{background:#1f5fa8}.bt i.m{background:#3a9d6b}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.card{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:#fbfcfe;break-inside:avoid}
+.card h4{margin:.2em 0 .3em}
+.card small{color:var(--mut);font-weight:400}
+.card ul{margin:.2em 0;padding-left:1.1em}
+.card li{font-size:.85rem}
+@media (max-width:640px){main{padding:16px}.barrow{grid-template-columns:1fr}.bn{font-size:.8rem}}
+@page{size:A4;margin:16mm 14mm}
+@media print{
+ html{font-size:11pt}
+ body{background:#fff}
+ main{max-width:none;padding:0}
+ section.doc{break-before:page;margin-top:0}
+ section.glance{break-after:page}
+ table,pre,svg.fig,.card,.keybox,blockquote,.barrow{break-inside:avoid}
+ h2,h3,h4{break-after:avoid}
+ pre{white-space:pre-wrap;font-size:8pt;color:#000;background:#f1f3f6;border:1px solid #c5ccd6}
+ h2{background:#fff;color:#000;border-bottom:3px solid #1f5fa8;border-radius:0}
+ tr:nth-child(even) td{background:#fff}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+
+figure.figure{margin:1em 0}
+figure.figure figcaption{font-size:.85rem;color:var(--mut);font-weight:700;margin-bottom:.2em}
 </style>
 </head>
 <body>
-<div class="wrap">
+<main>
+<h1>devjunsang 문서 전체 정리</h1>
+<p class="note">Docs/devjunsang의 문서 7개를 핵심 개념과 설명, 그림 중심으로 한 페이지에 정리했습니다. 코드와 긴 나열은 뺐고 하이퍼링크는 쓰지 않았습니다. ISAAC_HANDOFF.md와 MAINOMX_MANUAL.md는 전체 내용을 담은 HTML 버전(ISAAC_HANDOFF.html, MAINOMX_MANUAL.html)이 같은 폴더에 있습니다.</p>
+<section class="glance">
+<h2>한눈에 보기</h2>
+<p class="note">그림의 글자는 모두 아래 원본 문서에서 가져온 내용입니다. 문서 번호(1~7)는 이 페이지의 절 번호와 같습니다.</p>
 
-<h1>devjunsang 문서 목차와 요약</h1>
-<p class="sub"><code>Docs/devjunsang/</code>에 있는 문서 7개를 주제별로 묶고, 각 문서의 핵심만 추렸습니다. 원본 문서는 바꾸지 않았습니다. 정리 기준일: 2026-12-11 (KST). 아래 날짜는 문서에 적힌 작성일 또는 마지막 커밋 날짜입니다.</p>
+<h3>그림 1. 문서들의 관계와 작업 흐름</h3>
+<svg viewBox="0 0 900 330" role="img" aria-label="문서 관계도" class="fig">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+<g class="bx b1"><rect x="10" y="20" width="170" height="90" rx="8"/><text x="95" y="45" class="t">환경 설정</text><text x="95" y="66" class="s">1 OMX_setup_guide</text><text x="95" y="84" class="s">2 MAINOMX_MANUAL</text><text x="95" y="102" class="s">리더-팔로워 설치·실행</text></g>
+<g class="bx b2"><rect x="215" y="20" width="170" height="90" rx="8"/><text x="300" y="45" class="t">실물 조작과 녹화</text><text x="300" y="66" class="s">sobin 녹화 (rosbag2)</text><text x="300" y="84" class="s">관절 약 100Hz</text><text x="300" y="102" class="s">카메라 4대 약 30fps</text></g>
+<g class="bx b3"><rect x="420" y="20" width="200" height="90" rx="8"/><text x="520" y="45" class="t">Isaac Sim 증강</text><text x="520" y="66" class="s">4 PushMimic 정리</text><text x="520" y="84" class="s">5 인수인계 / 6 학습기록</text><text x="520" y="102" class="s">mimic_replay.py, CEM 탐색</text></g>
+<g class="bx b4"><rect x="655" y="20" width="235" height="90" rx="8"/><text x="772" y="45" class="t">학습 (SmolVLA)</text><text x="772" y="66" class="s">학습 A: 실제 48개, 10k step</text><text x="772" y="84" class="s">학습 B: 실제 48개 + 이미지 변형</text><text x="772" y="102" class="s">robot_default 선택 (노트북)</text></g>
+<path d="M180 65 H213" class="ln"/><path d="M385 65 H418" class="ln"/><path d="M620 65 H653" class="ln"/>
+<g class="bx b5"><rect x="655" y="190" width="235" height="90" rx="8"/><text x="772" y="215" class="t">실물 OMX 실행</text><text x="772" y="236" class="s">3 모션 스무딩 (smoother.py)</text><text x="772" y="254" class="s">리더 -> 팔로워 사이에 삽입</text><text x="772" y="272" class="s">추론에도 --smooth (12/11)</text></g>
+<path d="M772 110 V188" class="ln"/>
+<g class="bx b6"><rect x="215" y="190" width="405" height="90" rx="8"/><text x="417" y="215" class="t">7 강화학습 기초 (배경 지식)</text><text x="417" y="236" class="s">MDP, 벨만 방정식, 보상 설계, Reward Shaping</text><text x="417" y="254" class="s">학습기록의 CEM 탐색과 PushMimic 보상 설계를 이해하는 배경</text><text x="417" y="272" class="s">(CEM은 정책을 학습하는 RL이 아님, 6절 참고)</text></g>
+<path d="M520 190 V112" class="ln dash"/>
+<g class="bx b7"><rect x="10" y="190" width="170" height="90" rx="8"/><text x="95" y="215" class="t">안전 주의</text><text x="95" y="236" class="s">Leader 켜면 Follower가</text><text x="95" y="254" class="s">속도 제한 없이 이동</text><text x="95" y="272" class="s">(2, 3 문서)</text></g>
+<path d="M95 190 V112" class="ln dash"/>
+<text x="450" y="315" class="s" text-anchor="middle">실선 = 작업 순서, 점선 = 배경 또는 주의 관계</text>
+</svg>
 
-<div class="grid">
-  <div class="tile"><b>7개 문서</b><span>HTML 4 · Markdown 2 · PDF 1</span></div>
-  <div class="tile"><b>4개 주제</b><span>환경 설정 · 모션 스무딩 · Isaac 증강·학습 · 공부 자료</span></div>
-  <div class="tile"><b>11/30 → 12/10</b><span>가장 오래된 문서부터 마지막으로 커밋된 문서까지</span></div>
+<h3>그림 2. 명령이 지나가는 길 (리더 -> 팔로워)</h3>
+<svg viewBox="0 0 900 250" role="img" aria-label="명령 경로" class="fig">
+<text x="10" y="22" class="t" text-anchor="start">공식 구성 (적용 전)</text>
+<g class="bx b1"><rect x="10" y="32" width="200" height="50" rx="8"/><text x="110" y="62" class="s">Leader (OMX-L)</text></g>
+<g class="bx b7"><rect x="350" y="32" width="200" height="50" rx="8"/><text x="450" y="55" class="s">/leader/joint_trajectory</text><text x="450" y="72" class="s">속도 제한 없음</text></g>
+<g class="bx b2"><rect x="690" y="32" width="200" height="50" rx="8"/><text x="790" y="62" class="s">Follower (OMX-F)</text></g>
+<path d="M210 57 H348" class="ln"/><path d="M550 57 H688" class="ln"/>
+<text x="10" y="120" class="t" text-anchor="start">스무딩 시험 버전 (3 보고서)</text>
+<g class="bx b1"><rect x="10" y="130" width="150" height="50" rx="8"/><text x="85" y="160" class="s">Leader</text></g>
+<g class="bx b3"><rect x="200" y="130" width="220" height="50" rx="8"/><text x="310" y="152" class="s">/leader/raw_joint_trajectory</text><text x="310" y="169" class="s">출력 토픽 이름만 변경</text></g>
+<g class="bx b4"><rect x="460" y="130" width="230" height="50" rx="8"/><text x="575" y="152" class="s">smoother.py (100 Hz)</text><text x="575" y="169" class="s">필터, 속도·가속도 제한, 안전 정지</text></g>
+<g class="bx b2"><rect x="730" y="130" width="160" height="50" rx="8"/><text x="810" y="160" class="s">Follower</text></g>
+<path d="M160 155 H198" class="ln"/><path d="M420 155 H458" class="ln"/><path d="M690 155 H728" class="ln"/>
+<text x="10" y="205" class="s" text-anchor="start">1 설정 가이드의 safe_relay.py도 같은 자리에 들어가 속도 제한(TRACK_V 5.0 rad/s)·걸림 감지·집게 보정(G_CLOSED -0.10)을 합니다.</text>
+<text x="10" y="226" class="s" text-anchor="start">정책 추론(팔로워만 쓰는 모드)에도 같은 smoother를 끼움 (PR #42, --smooth). 원본에는 이 외의 별도 "집게 보호 단계"가 적혀 있지 않습니다.</text>
+</svg>
+
+<h3>그림 3. 핵심 수치 비교 (원본에 적힌 값만)</h3>
+<div class="bars">
+<div class="barrow"><span class="bl">PushMimic 시뮬 성공률 (%)</span><span class="bt"><i class="v" style="width:57.8%"></i></span><span class="bn">기존 57.8</span></div>
+<div class="barrow"><span class="bl"></span><span class="bt"><i class="p" style="width:88.8%"></i></span><span class="bn">PushMimic 88.8</span></div>
+<div class="barrow"><span class="bl">스무딩 최고 속도, joint4 (rad/s)</span><span class="bt"><i class="v" style="width:100%"></i></span><span class="bn">Leader 원본 3.45</span></div>
+<div class="barrow"><span class="bl"></span><span class="bt"><i class="p" style="width:43.7%"></i></span><span class="bn">명령 1.51 (제한 1.5)</span></div>
+<div class="barrow"><span class="bl">Windows 증강 248 run</span><span class="bt"><i class="v" style="width:100%"></i></span><span class="bn">생성 248</span></div>
+<div class="barrow"><span class="bl"></span><span class="bt"><i class="m" style="width:37.5%"></i></span><span class="bn">성공 93</span></div>
+<div class="barrow"><span class="bl"></span><span class="bt"><i class="p" style="width:35.5%"></i></span><span class="bn">성공 + 청결 88</span></div>
+<div class="barrow"><span class="bl">학습 B 손실 (step)</span><span class="bt"><i class="v" style="width:100%"></i></span><span class="bn">1k 0.348</span></div>
+<div class="barrow"><span class="bl"></span><span class="bt"><i class="p" style="width:24.1%"></i></span><span class="bn">10k 0.084</span></div>
 </div>
+<p class="note">막대 길이는 같은 줄 묶음 안에서 가장 큰 값을 100%로 둔 상대 길이입니다 (성공률은 0~100% 기준).</p>
 
-<nav>
-<b>목차</b>
-<ol>
-  <li><a href="#overview">한눈에 보기 (전체 표)</a></li>
-  <li><a href="#setup">환경 설정</a></li>
-  <li><a href="#smoothing">모션 스무딩</a></li>
-  <li><a href="#isaac">Isaac Sim 증강과 학습</a></li>
-  <li><a href="#study">공부 자료</a></li>
-  <li><a href="#order">읽는 순서 추천</a></li>
-  <li><a href="#gaps">최신 상태와 차이 (주의)</a></li>
-</ol>
-</nav>
-
-<h2 id="overview">1. 한눈에 보기</h2>
+<h3>그림 4. 문서별 요약 카드</h3>
+<div class="cards">
+<div class="card"><h4>1 설정 가이드 <small>2026-11-30</small></h4><ul><li>11단계 체크리스트, 빌드 정상 기준 23 packages</li><li>TRACK_V 5.0 rad/s, SYNC_V 0.3 rad/s</li><li>G_CLOSED -0.10 (실물 확인 전)</li><li>일시정지는 비상정지가 아님</li></ul></div>
+<div class="card"><h4>2 수동 실행 절차 <small>2026-12-05</small></h4><ul><li>0~4단계 + 종료 순서</li><li>Cyclo 웹 UI 포트 7080</li><li>LeRobot 워커 이미지 약 47 GB, 로컬 빌드</li><li>Leader 켜는 순간 Follower가 속도 제한 없이 이동</li></ul></div>
+<div class="card"><h4>3 모션 스무딩 <small>2026-12-05</small></h4><ul><li>명령 떨림 평균 7.0배 감소</li><li>팔 관절 최고 속도 3.5 -> 1.5 rad/s</li><li>지연 +127 ms (Follower 자체 92 ms)</li><li>제한값 모두 UNVERIFIED, 비상정지 아님</li></ul></div>
+<div class="card"><h4>4 PushMimic <small>2026-12-08</small></h4><ul><li>시뮬 성공률 57.8% -> 88.8%</li><li>모션 176개 (질량 5-15kg x 경사 0-15)</li><li>모션당 약 9분 (CPU), 정책 50Hz</li><li>OMX 적용: 0~7단계 계획</li></ul></div>
+<div class="card"><h4>5 인수인계 <small>2026-12-08/09</small></h4><ul><li>영상 68개 전수 점검, B 그룹 9개 기준</li><li>ep 0 변형 16개: 상자 15/16, 들기 11/16, 조립 0/16</li><li>PC 3대 역할 분담, Isaac Sim 5.1</li><li>다음 할 일 8개 (Windows)</li></ul></div>
+<div class="card"><h4>6 학습기록 <small>12/09 ~ 12/11</small></h4><ul><li>Ubuntu 검증 8/51, 깨끗한 시연 4개 (2, 8, 18, 38)</li><li>Windows 248 run 중 성공 93, 청결 88</li><li>CEM v1 후보 Ubuntu 재검증 0/2</li><li>학습 B 10k step, 1시간 20분, 손실 0.084</li></ul></div>
+<div class="card"><h4>7 강화학습 기초 <small>PDF 2026-12-08</small></h4><ul><li>슬라이드 35쪽 (하단 표기 / 44)</li><li>6x6 그리드, 보상 -1, 할인율 0.9</li><li>캐비닛 보상 C1~C5 단계별 켜기</li><li>보상 스케일 5원칙</li></ul></div>
+</div>
+</section>
+<section class="doc">
+<h2>문서 개요</h2>
 <table>
-<tr><th>날짜</th><th>문서</th><th>주제</th><th>한 줄 요약</th></tr>
-<tr><td>11/30</td><td><a href="OMX_setup_guide.html">OMX_setup_guide.html</a></td><td>환경 설정</td><td>Ubuntu 24.04 + ROS 2 Jazzy에서 OMX 리더–팔로워를 설치하고 실행하는 단계별 가이드</td></tr>
-<tr><td>12/05</td><td><a href="MAINOMX_MANUAL.md">MAINOMX_MANUAL.md</a></td><td>환경 설정</td><td>mainOmx 설치·실행 스크립트가 하는 일을 손으로 하나씩 하는 방법 (문제 생겼을 때용)</td></tr>
-<tr><td>12/05</td><td><a href="MOTION_SMOOTHING_REPORT.html">MOTION_SMOOTHING_REPORT.html</a></td><td>모션 스무딩</td><td>리더와 팔로워 사이에 <code>smoother.py</code>를 넣어 떨림과 급가속을 줄인 결과 보고서</td></tr>
-<tr><td>12/08</td><td><a href="PUSHMIMIC_REVIEW.html">PUSHMIMIC_REVIEW.html</a></td><td>Isaac 증강·학습</td><td>PushMimic 논문(동적 모션 증강 + 참조 증류) 정리와 OMX 적용 방안</td></tr>
-<tr><td>12/08–09</td><td><a href="ISAAC_HANDOFF.md">ISAAC_HANDOFF.md</a></td><td>Isaac 증강·학습</td><td>Windows PC에서 Isaac 증강 작업을 이어받기 위한 인수인계 문서</td></tr>
-<tr><td>12/09–10</td><td><a href="OMX_ISAAC_학습기록.html">OMX_ISAAC_학습기록.html</a></td><td>Isaac 증강·학습</td><td>두 PC로 진행한 증강·CEM 탐색·SmolVLA 학습 A/B의 타임라인과 개념 설명</td></tr>
-<tr><td>12/08</td><td><a href="강화학습_기초_in_Physical_AI.pdf">강화학습_기초_in_Physical_AI.pdf</a></td><td>공부 자료</td><td>강의용 슬라이드 35쪽: MDP부터 Isaac Lab 보상 설계까지</td></tr>
+<thead>
+<tr>
+<th>번호</th>
+<th>문서</th>
+<th>주제</th>
+<th>한 줄 요약</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>OMX_setup_guide.html (2026-11-30)</td>
+<td>환경 설정</td>
+<td>Ubuntu 24.04 + ROS 2 Jazzy에서 OMX 리더·팔로워를 설치하고 원격 조작하는 11단계</td>
+</tr>
+<tr>
+<td>2</td>
+<td>MAINOMX_MANUAL.md (2026-12-05)</td>
+<td>환경 설정</td>
+<td>설치·실행 스크립트가 해 주는 일을 손으로 하나씩 실행하는 방법</td>
+</tr>
+<tr>
+<td>3</td>
+<td>MOTION_SMOOTHING_REPORT.html (2026-12-05)</td>
+<td>모션 스무딩</td>
+<td>리더와 팔로워 사이에 smoother.py를 넣어 떨림과 급가속을 줄인 시험 결과</td>
+</tr>
+<tr>
+<td>4</td>
+<td>PUSHMIMIC_REVIEW.html (2026-12-08)</td>
+<td>Isaac 증강·학습</td>
+<td>PushMimic 논문의 방법과 OMX 적용 방안</td>
+</tr>
+<tr>
+<td>5</td>
+<td>ISAAC_HANDOFF.md (2026-12-08, 12-09 갱신)</td>
+<td>Isaac 증강·학습</td>
+<td>Windows PC에서 Isaac 증강을 이어받기 위한 인수인계</td>
+</tr>
+<tr>
+<td>6</td>
+<td>OMX_ISAAC_학습기록.html (12-09 ~ 12-11)</td>
+<td>Isaac 증강·학습</td>
+<td>두 PC로 한 증강, CEM 탐색, SmolVLA 학습 A/B 기록</td>
+</tr>
+<tr>
+<td>7</td>
+<td>강화학습_기초_in_Physical_AI.pdf (2026-12-08)</td>
+<td>공부 자료</td>
+<td>MDP에서 보상 설계까지 강의 슬라이드</td>
+</tr>
+</tbody>
 </table>
-
-<h2 id="setup">2. 환경 설정</h2>
-
-<div class="card">
-<h3><a href="OMX_setup_guide.html">OMX 리더–팔로워 설정 가이드</a></h3>
-<p class="meta">HTML · 2026-11-30 설정 기준 · Ubuntu 24.04, ROS 2 Jazzy</p>
-<span class="tag">처음 설치</span><span class="tag warn">일부 UNVERIFIED</span>
+<p><strong>문서 간 차이와 주의</strong> (충돌은 한쪽으로 확정하지 않고 병기합니다)</p>
 <ul>
-  <li>11단계 체크리스트: 준비물 확인 → 소스 받기 → 의존 패키지 → USB 권한 → 빌드 → 리더·팔로워 구분 → 원격 조작 파일 → 로봇 없이 시험 → 실물 실행 → 속도·집게 조정 → 문제 해결.</li>
-  <li>준비물: OMX-L(리더)과 OMX-F(팔로워)를 USB와 모터 전원에 연결하고, <code>lsusb | grep 2f5d</code>로 OpenRB-150 두 줄이 보이는지 확인합니다.</li>
-  <li>확인된 것: 빌드, ping, 모의 실행, 실물 추종(초기 설정).</li>
-  <li>주의: 최대 속도 5.0과 집게 보정 −0.10은 실물 확인 전입니다. 새 PC에 처음부터 설치하는 전체 과정은 시험하지 않았습니다.</li>
+<li>5번 인수인계는 12/09 기준이고, 이후 결과는 6번에만 있습니다. 두 문서가 다르면 6번이 더 최신입니다.</li>
+<li>5번은 &quot;AGENTS.md 규칙은 사용자가 다시 지시할 때까지 적용하지 않음&quot;(12/08)이라고 하지만 현재 CLAUDE.md는 AGENTS.md 적용을 요구합니다. 문서에서 해소되지 않았습니다.</li>
+<li>팔 받침 간격은 4번이 260mm, 5번이 0.407m(실측 26cm는 받침 사이 틈으로 봄)로 다릅니다. 5번이 더 나중 기록입니다.</li>
+<li>영상-관절 시간 차이(0.4~0.7초)는 4번에서는 확인할 위험, 5번에서는 <code>--camera-time-source recv</code>로 해결된 것으로 적혀 있습니다.</li>
+<li>5번은 1번 노트북이 Isaac Sim 5.1.0-rc.19이고 2번에는 정식 5.1.0을 설치한다고 하지만, 6번은 Windows도 5.1.0-rc.19라고 적습니다.</li>
+<li>3번 보고서는 mainOmx 정식 적용에 담당자 승인이 필요하다고 하고, 12/11 변경(PR #42)은 mainOmx를 바꾸지 않고 <code>tools/omx_dual_teleop</code>에 기본 꺼짐 옵션으로 <code>--smooth</code>를 넣었습니다.</li>
+<li>제한값(속도, 가속도, 높이 보정, 마찰, 그리퍼 힘 등)은 대부분 UNVERIFIED 시험값입니다.</li>
+<li>이 폴더 문서에 아직 없는 12/11 이후 진행: 클라우드 ACT 실물 시험, 왼쪽 집게 범위 문제 발견, Task 3 + Task 7 데이터(165개, 15 fps) 준비(SmolVLA 학습은 Windows PC에서 하기로 함).</li>
+</ul>
+
+</section>
+<section class="doc">
+<h2>1. OMX 리더-팔로워 설정 가이드</h2>
+<p><strong>이 문서는 무엇인가:</strong> Ubuntu 24.04 + ROS 2 Jazzy에서 OMX-L(리더)과 OMX-F(팔로워)를 설치하고 원격 조작하기까지의 11단계 가이드입니다(2026-11-30 설정 기준). 빌드, ping, 모의 실행, 실물 추종(초기 설정)은 확인했지만 새 PC에 처음부터 설치하는 전체 과정은 시험하지 않았습니다. 최대 속도 5.0과 집게 보정 -0.10은 실물 확인 전(UNVERIFIED)입니다.</p>
+<figure class="figure"><figcaption>그림. 설정 11단계와 safe_relay의 상태 전이</figcaption><svg viewBox="0 0 900 250" role="img" aria-label="설정 단계와 상태 전이" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><g class="bx b1"><rect x="10" y="14" width="132" height="44" rx="8"/><text x="76.0" y="40.0" class="s" text-anchor="middle">1. 준비물</text></g><path d="M142 36 L158 36" class="ln"/><g class="bx b1"><rect x="158" y="14" width="132" height="44" rx="8"/><text x="224.0" y="40.0" class="s" text-anchor="middle">2. 소스</text></g><path d="M290 36 L306 36" class="ln"/><g class="bx b1"><rect x="306" y="14" width="132" height="44" rx="8"/><text x="372.0" y="40.0" class="s" text-anchor="middle">3. 의존성</text></g><path d="M438 36 L454 36" class="ln"/><g class="bx b1"><rect x="454" y="14" width="132" height="44" rx="8"/><text x="520.0" y="40.0" class="s" text-anchor="middle">4. USB 권한</text></g><path d="M586 36 L602 36" class="ln"/><g class="bx b1"><rect x="602" y="14" width="132" height="44" rx="8"/><text x="668.0" y="40.0" class="s" text-anchor="middle">5. 빌드</text></g><path d="M734 36 L750 36" class="ln"/><g class="bx b1"><rect x="750" y="14" width="132" height="44" rx="8"/><text x="816.0" y="40.0" class="s" text-anchor="middle">6. 리더/팔로워 구분</text></g><g class="bx b1"><rect x="10" y="72" width="132" height="44" rx="8"/><text x="76.0" y="98.0" class="s" text-anchor="middle">7. 파일 생성</text></g><path d="M142 94 L158 94" class="ln"/><g class="bx b1"><rect x="158" y="72" width="132" height="44" rx="8"/><text x="224.0" y="98.0" class="s" text-anchor="middle">8. 모의 시험</text></g><path d="M290 94 L306 94" class="ln"/><g class="bx b2"><rect x="306" y="72" width="132" height="44" rx="8"/><text x="372.0" y="98.0" class="s" text-anchor="middle">9. 실물 실행</text></g><path d="M438 94 L454 94" class="ln"/><g class="bx b2"><rect x="454" y="72" width="132" height="44" rx="8"/><text x="520.0" y="98.0" class="s" text-anchor="middle">10. 속도·집게 조정</text></g><path d="M586 94 L602 94" class="ln"/><g class="bx b6"><rect x="602" y="72" width="132" height="44" rx="8"/><text x="668.0" y="98.0" class="s" text-anchor="middle">11. 문제 해결</text></g><text x="450" y="142" class="s" text-anchor="middle">(원본 가이드의 11단계)</text><g class="bx b7"><rect x="60" y="160" width="200" height="52" rx="8"/><text x="160.0" y="181.0" class="s" text-anchor="middle">시작 상태: PAUSED</text><text x="160.0" y="199.0" class="s" text-anchor="middle">Enter로 시작</text></g><g class="bx b3"><rect x="350" y="160" width="200" height="52" rx="8"/><text x="450.0" y="181.0" class="s" text-anchor="middle">SYNC</text><text x="450.0" y="199.0" class="s" text-anchor="middle">0.3 rad/s로 리더 자세에 맞춤</text></g><g class="bx b2"><rect x="640" y="160" width="200" height="52" rx="8"/><text x="740.0" y="181.0" class="s" text-anchor="middle">TRACK</text><text x="740.0" y="199.0" class="s" text-anchor="middle">리더를 따라감 (최대 5.0 rad/s)</text></g><path d="M260 186 L348 186" class="ln"/><path d="M550 186 L638 186" class="ln"/><text x="450" y="238" class="s" text-anchor="middle">데이터 끊김, 팔로워가 0.6 rad 넘게 0.25초 이상 뒤처짐(걸림) 등이면 다시 PAUSED. 일시정지는 비상정지가 아님</text></svg></figure>
+<h3>핵심 개념</h3>
+<ul>
+<li><strong>작업공간 분리:</strong> 기존 <code>~/ros2_ws</code>와 섞이지 않게 <code>~/omx_ws</code>를 따로 쓰고, ROBOTIS 저장소 5개(open_manipulator, DynamixelSDK, dynamixel_hardware_interface, robotis_interfaces, cyclo_control)를 동작을 확인한 커밋으로 고정합니다. 깨끗한 환경(<code>env -i</code>)에서 빌드하며 정상 기준은 23 packages finished입니다.</li>
+<li><strong>USB 권한:</strong> ROBOTIS 기본 udev 규칙은 FTDI용이라 OpenRB-150(벤더 2f5d)에는 맞지 않아 별도 규칙을 만들어 <code>/dev/ttyACM*</code> 읽기·쓰기 권한을 줍니다.</li>
+<li><strong>리더·팔로워 구분:</strong> ping만 보내 모터를 움직이지 않고 구분합니다. 리더는 모터 ID 1~6, 팔로워는 11~16입니다. ttyACM 번호는 바뀔 수 있어 시리얼이 들어간 경로를 씁니다.</li>
+<li><strong>원격 조작 구성:</strong> teleop.launch.py가 리더 출력을 raw 토픽으로 돌리고, safe_relay.py만 팔로워에 명령을 보냅니다. safe_relay는 PAUSED에서 시작해 SYNC(0.3 rad/s로 자세를 맞춤), TRACK(추종)으로 넘어가며 관절 한계, 걸림 감지, 집게 보정을 합니다. 모의 하드웨어(<code>OMX_MOCK=1</code>)로 먼저 시험할 수 있습니다.</li>
+<li><strong>조정 값:</strong> TRACK_V 5.0 rad/s(느리게 하려면 2.0), SYNC_V 0.3 rad/s, 집게 보정 G_PULLED 0.11 / G_OPEN 0.70 / G_CLOSED -0.10(음수일수록 꽉 닫힘). 집게 값은 0.02씩 바꾸고 10초 넘게 꽉 쥐지 않습니다.</li>
+</ul>
+<h3>안전과 한계</h3>
+<ul>
+<li>실행하는 순간 모터가 켜지고 종료하면 토크가 풀려 팔이 떨어질 수 있습니다. 팔로워 주변을 비우고 손으로 받친 뒤 전원을 바로 끌 수 있게 준비합니다. 일시정지는 비상정지가 아닙니다.</li>
+<li>공식 <code>omx_ai.launch.py</code>는 시작할 때 팔로워를 자동으로 움직이고 리더 값을 속도 제한 없이 전달하므로 이 구성에서는 실행하지 않습니다.</li>
+<li>집게와 1번 관절은 사실상 각도 제한이 없고 집게는 걸림 감지도 없습니다. 추종 중에는 <code>get_dxl_data</code> 서비스를 호출하지 않습니다(제어 주기가 밀림).</li>
+<li>모의 리더는 움직이지 않으므로 실제 추종, 관절 방향, 영점은 모의 시험으로 확인할 수 없습니다.</li>
+</ul>
+<div class="keybox"><h3>핵심 정리</h3>
+<ul>
+<li>11단계(준비물 확인에서 문제 해결까지)를 순서대로 따르고, 먼저 로봇 없이 모의로 시험합니다.</li>
+<li>safe_relay가 속도 제한, 관절 한계, 걸림 감지, 집게 보정을 거쳐 팔로워에 명령을 보내는 유일한 경로입니다.</li>
+<li>5.0 rad/s와 -0.10은 UNVERIFIED이므로 처음에는 천천히 움직입니다.</li>
 </ul>
 </div>
-
-<div class="card">
-<h3><a href="MAINOMX_MANUAL.md">mainOmx 수동 실행 절차</a></h3>
-<p class="meta">Markdown · 2026-12-05</p>
-<span class="tag">문제 해결용</span>
+</section>
+<section class="doc">
+<h2>2. mainOmx 수동 실행 절차</h2>
+<p><strong>이 문서는 무엇인가:</strong> <code>scripts/setup_mainomx.sh</code>와 <code>scripts/start_mainomx.sh</code>가 대신 해 주는 단계를 하나씩 직접 실행하는 방법입니다. 스크립트가 실패했을 때 원인을 찾는 데 씁니다(2026-12-05). README의 &quot;처음 한 번&quot; 준비(GPU, 포트)를 마친 뒤 저장소 루트에서 실행합니다.</p>
+<figure class="figure"><figcaption>그림. 수동 실행 순서</figcaption><svg viewBox="0 0 900 190" role="img" aria-label="수동 실행 순서" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><g class="bx b1"><rect x="8" y="30" width="134" height="80" rx="8"/><text x="75.0" y="65.0" class="t" text-anchor="middle">0. GPU 컨테이너</text><text x="75.0" y="83.0" class="s" text-anchor="middle">NVIDIA 런타임</text></g><path d="M142 70 L156 70" class="ln"/><g class="bx b1"><rect x="156" y="30" width="134" height="80" rx="8"/><text x="223.0" y="65.0" class="t" text-anchor="middle">1. 설치·점검</text><text x="223.0" y="83.0" class="s" text-anchor="middle">setup.sh / check.sh</text></g><path d="M290 70 L304 70" class="ln"/><g class="bx b2"><rect x="304" y="30" width="134" height="80" rx="8"/><text x="371.0" y="65.0" class="t" text-anchor="middle">2a. Follower 먼저</text><text x="371.0" y="83.0" class="s" text-anchor="middle">컨트롤러 활성 확인</text></g><path d="M438 70 L452 70" class="ln"/><g class="bx b5"><rect x="452" y="30" width="134" height="80" rx="8"/><text x="519.0" y="65.0" class="t" text-anchor="middle">2b. 그다음 Leader</text><text x="519.0" y="83.0" class="s" text-anchor="middle">Follower가 즉시 이동</text></g><path d="M586 70 L600 70" class="ln"/><g class="bx b3"><rect x="600" y="30" width="134" height="80" rx="8"/><text x="667.0" y="65.0" class="t" text-anchor="middle">3. Cyclo</text><text x="667.0" y="83.0" class="s" text-anchor="middle">웹 UI 7080</text></g><path d="M734 70 L748 70" class="ln"/><g class="bx b4"><rect x="748" y="30" width="134" height="80" rx="8"/><text x="815.0" y="65.0" class="t" text-anchor="middle">4. LeRobot 워커</text><text x="815.0" y="83.0" class="s" text-anchor="middle">학습·추론 때만</text></g><text x="450" y="150" class="s" text-anchor="middle">종료: Follower를 손으로 받친 뒤 open_manipulator.sh stop, cyclo.sh stop (토크가 풀려 팔이 떨어질 수 있음)</text><text x="450" y="176" class="s" text-anchor="middle">Leader를 켜는 순간 Follower가 속도 제한 없이 Leader 자세로 움직임 (Control Manager·안전 계층을 거치지 않음)</text></svg></figure>
+<h3>핵심 개념</h3>
 <ul>
-  <li><code>scripts/setup_mainomx.sh</code>, <code>scripts/start_mainomx.sh</code>가 대신 해 주는 단계를 하나씩 직접 실행하는 방법입니다. 스크립트가 실패했을 때 원인을 찾는 데 씁니다.</li>
-  <li>GPU 컨테이너 준비(처음 한 번): NVIDIA Container Toolkit 설치, docker에 nvidia 런타임 등록, <code>"live-restore": true</code>로 로봇 컨테이너를 끄지 않고 docker를 재시작합니다.</li>
-  <li>설치와 점검: <code>mainOmx/scripts/setup.sh</code>(서브모듈·데이터 폴더·Zenoh 캐시), <code>mainOmx/scripts/check.sh</code>(정적 점검).</li>
+<li><strong>GPU 컨테이너:</strong> LeRobot 워커는 docker의 NVIDIA 런타임이 필요합니다. NVIDIA Container Toolkit을 설치하고 docker에 nvidia 런타임과 CDI 장치를 등록합니다. <code>&quot;live-restore&quot;: true</code>를 먼저 설정하고 reload한 뒤 restart하면 로봇 컨테이너가 실행 중이어도 꺼지지 않습니다.</li>
+<li><strong>설치와 점검:</strong> <code>setup.sh</code>는 필수 서브모듈(lerobot, zenoh SDK), 데이터 폴더, Zenoh 캐시를 준비하고 <code>check.sh</code>는 컨테이너·하드웨어를 쓰지 않는 정적 점검입니다.</li>
+<li><strong>로봇 연결:</strong> open_manipulator 컨테이너를 시작합니다(FTDI U2D2의 udev 규칙 때문에 sudo 필요, OpenRB-150만 쓰면 compose를 직접 실행해도 됨). Follower를 먼저 켜고 <code>activated arm_controller</code>를 확인한 뒤 Leader를 켭니다. 연결은 <code>/leader/joint_states</code>와 <code>/joint_states</code>의 position을 한 번 읽어 확인합니다.</li>
+<li><strong>Cyclo Intelligence:</strong> <code>cyclo.sh start</code>로 웹 UI(포트 7080)를 엽니다. 자동으로 켜지는 서비스는 nginx, supervisor_api, s6-agent뿐이고 orchestrator, cyclo_data, bt_node는 웹 UI에서 작업을 시작할 때 켜집니다.</li>
+<li><strong>LeRobot 워커:</strong> AI 정책 학습·추론에만 필요합니다. 이미지(<code>robotis/lerobot-zenoh:1.4.2-amd64</code>, 약 47 GB)는 배포되지 않아 처음 한 번 로컬에서 빌드하고(베이스 이미지 다운로드 포함 수십 분), <code>GPU_ARCH=blackwell</code>이면 PyTorch nightly(cu128)를 설치합니다.</li>
+</ul>
+<h3>안전</h3>
+<ul>
+<li>Leader를 켜는 순간 Follower가 Leader 자세로 속도 제한 없이 움직입니다(공식 Follower 컨트롤러가 <code>/leader/joint_trajectory</code>를 직접 받음). 두 팔을 비슷한 자세로 두고 주변을 비우고 전원을 바로 끌 수 있게 준비합니다. 이 경로는 AGENTS.md 8절의 Control Manager·안전 계층을 거치지 않습니다.</li>
+<li>종료는 Follower를 손으로 받친 뒤 실행합니다(토크가 풀려 팔이 떨어질 수 있음). 컨테이너는 <code>restart: always</code>라 재부팅하면 다시 켜지지만 로봇 launch는 자동으로 켜지지 않습니다.</li>
+</ul>
+<div class="keybox"><h3>핵심 정리</h3>
+<ul>
+<li>순서는 GPU 준비, 설치·점검, Follower, Leader, Cyclo, LeRobot 워커이며 종료는 반대로 정리합니다.</li>
+<li>자동 서비스와 작업 시작 때 켜지는 서비스가 나뉘어 있습니다.</li>
+<li>가장 큰 위험은 Leader 켜는 순간 Follower의 속도 제한 없는 이동입니다.</li>
 </ul>
 </div>
-
-<h2 id="smoothing">3. 모션 스무딩</h2>
-
-<div class="card">
-<h3><a href="MOTION_SMOOTHING_REPORT.html">OMX 모션 스무딩 적용 보고서</a></h3>
-<p class="meta">HTML · 2026-12-05 · 대상: 리더 → 팔로워 텔레옵</p>
-<span class="tag ok">실물 기록 분석</span><span class="tag warn">제한값 UNVERIFIED</span>
+</section>
+<section class="doc">
+<h2>3. OMX 모션 스무딩 적용 보고서</h2>
+<p><strong>이 문서는 무엇인가:</strong> 리더-팔로워 텔레옵에서 팔로워가 리더 명령을 속도 제한 없이 그대로 따르는 문제를, 사이에 smoother.py를 끼워 완화한 결과 보고서입니다(2026-12-05, 시험 버전, 상태 PARTIAL / UNVERIFIED). 실물 기록 <code>smoothing_20261205T082232Z.csv</code>(따라가기 617초, 출력 필터 추가 전 버전)와 Mock 시험을 분석했습니다.</p>
+<figure class="figure"><figcaption>그림. 스무딩 처리 단계와 효과</figcaption><svg viewBox="0 0 900 270" role="img" aria-label="스무딩 구조" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><text x="450" y="18" class="t" text-anchor="middle">smoother.py (100 Hz) 처리 단계</text><g class="bx b1"><rect x="6" y="30" width="132" height="76" rx="8"/><text x="72.0" y="54.0" class="t" text-anchor="middle">Leader</text><text x="72.0" y="72.0" class="s" text-anchor="middle">/leader/raw_</text><text x="72.0" y="90.0" class="s" text-anchor="middle">joint_trajectory</text></g><path d="M138 68 L155 68" class="ln"/><g class="bx b3"><rect x="155" y="30" width="132" height="76" rx="8"/><text x="221.0" y="54.0" class="t" text-anchor="middle">입력 필터</text><text x="221.0" y="72.0" class="s" text-anchor="middle">0.05 s</text><text x="221.0" y="90.0" class="s" text-anchor="middle">저역통과</text></g><path d="M287 68 L304 68" class="ln"/><g class="bx b4"><rect x="304" y="30" width="132" height="76" rx="8"/><text x="370.0" y="54.0" class="t" text-anchor="middle">속도·가속도 제한</text><text x="370.0" y="72.0" class="s" text-anchor="middle">1.5 rad/s</text><text x="370.0" y="90.0" class="s" text-anchor="middle">6 rad/s²</text></g><path d="M436 68 L453 68" class="ln"/><g class="bx b3"><rect x="453" y="30" width="132" height="76" rx="8"/><text x="519.0" y="54.0" class="t" text-anchor="middle">출력 필터</text><text x="519.0" y="72.0" class="s" text-anchor="middle">0.05 s</text><text x="519.0" y="90.0" class="s" text-anchor="middle">jerk 감소</text></g><path d="M585 68 L602 68" class="ln"/><g class="bx b5"><rect x="602" y="30" width="132" height="76" rx="8"/><text x="668.0" y="54.0" class="t" text-anchor="middle">안전 정지</text><text x="668.0" y="72.0" class="s" text-anchor="middle">데이터 끊김 0.3초</text><text x="668.0" y="90.0" class="s" text-anchor="middle">0.6 rad 뒤처짐 0.25초</text></g><path d="M734 68 L751 68" class="ln"/><g class="bx b2"><rect x="751" y="30" width="132" height="76" rx="8"/><text x="817.0" y="54.0" class="t" text-anchor="middle">Follower</text><text x="817.0" y="72.0" class="s" text-anchor="middle">/leader/</text><text x="817.0" y="90.0" class="s" text-anchor="middle">joint_trajectory</text></g><text x="450" y="138" class="s" text-anchor="middle">집게는 3 rad/s, 20 rad/s². 시작할 때는 Follower 현재 자세에서 0.3 rad/s로 Leader 자세에 맞춘 뒤 따라감</text><text x="10" y="177" class="s" text-anchor="start">명령 떨림 (평균)</text><rect x="230" y="165" width="440.00000000000006" height="14" fill="#98a4b5"/><text x="675.0" y="177" class="s" text-anchor="start">적용 전 1.0배 기준</text><rect x="230" y="185" width="63.36000000000001" height="14" fill="#1f5fa8"/><text x="298.36" y="197" class="s" text-anchor="start">1/7.0</text><text x="10" y="227" class="s" text-anchor="start">팔 관절 최고 속도 joint4</text><rect x="230" y="215" width="440.00000000000006" height="14" fill="#98a4b5"/><text x="675.0" y="227" class="s" text-anchor="start">Leader 3.45 rad/s</text><rect x="230" y="235" width="192.28000000000003" height="14" fill="#1f5fa8"/><text x="427.28000000000003" y="247" class="s" text-anchor="start">명령 1.51 rad/s</text></svg></figure>
+<h3>핵심 개념</h3>
 <ul>
-  <li><b>구조</b>: 공식 리더 launch의 출력 토픽만 <code>/leader/raw_joint_trajectory</code>로 바꾸고, 그 사이에 <code>smoother.py</code>(100 Hz)를 넣었습니다. mainOmx 파일은 바꾸지 않았고, 추가 파일은 <code>scripts/motion_smoothing/</code>에 있습니다.</li>
-  <li><b>4단계 처리</b>: 입력 저역 필터 → 속도·가속도 제한(지나치지 않게 미리 감속) → 출력 저역 필터 → 걸림·과부하 감시.</li>
-  <li><b>결과</b>: 실물 기록(<code>smoothing_20261205T082232Z.csv</code>)으로 관절별 최고 속도, 떨림, 지연을 적용 전후로 비교하고 그래프로 보여 줍니다.</li>
-  <li><b>한계</b>: smoother는 비상정지가 아니고 관절 각도 제한도 없습니다. 시험 중에는 스무딩된 값이 녹화되므로 녹화·추론을 하지 않습니다. joint1 최대 가속도가 제한보다 약 5% 높게 계산됐습니다(원인 UNVERIFIED).</li>
+<li><strong>구조:</strong> 공식 Leader launch는 그대로 불러오고 출력 토픽 이름만 <code>/leader/raw_joint_trajectory</code>로 바꿔, 그 사이에 smoother를 넣습니다. <code>mainOmx/</code> 파일은 하나도 바꾸지 않았고 추가 파일은 <code>scripts/motion_smoothing/</code>에 있습니다(launch, smoother, 시험·분석 스크립트).</li>
+<li><strong>네 단계:</strong> 입력 저역 필터(0.05 s) -&gt; 속도·가속도 제한(관절 1.5 rad/s, 6 rad/s², 집게 3 rad/s, 20 rad/s²; 지금 속도로 브레이크를 잡아 목표에 멈출 수 있는 속도까지만 냄) -&gt; 출력 필터(0.05 s, 12/05 추가; 가속도 계단을 경사로 바꿔 jerk 감소) -&gt; 안전 정지(데이터 0.3초 끊김, 0.6 rad 넘게 0.25초 뒤처짐, 명령 토픽에 다른 노드 출현 시 명령을 멈추고 마지막 자세 유지). 시작할 때는 현재 자세에서 0.3 rad/s로 맞춥니다.</li>
+<li><strong>용어:</strong> 떨림은 10 ms 간격 위치의 2차 차분 표준편차, 지연은 한쪽 신호를 10 ms씩 늦춰 가며 가장 잘 맞는 시간, jerk는 가속도의 변화율입니다.</li>
 </ul>
-</div>
-
-<div class="info"><b>이후 변경 (12/11, 이 폴더 밖):</b> 같은 smoother를 <b>정책 추론</b>(팔로워만 쓰는 모드)에도 끼워 넣었습니다(PR #42, main 머지). 사용법은 <code>mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/README.md</code>의 "추론 동작 스무딩 (<code>--smooth</code>)" 절에 있습니다. 실물에서 <code>--smooth</code>로 떨림이 얼마나 줄었는지는 아직 측정하지 않았습니다.</div>
-
-<h2 id="isaac">4. Isaac Sim 증강과 학습</h2>
-
-<div class="card">
-<h3><a href="PUSHMIMIC_REVIEW.html">PushMimic 방법론 정리</a></h3>
-<p class="meta">HTML · 2026-12-08 · 논문 정리 + OMX 적용 계획</p>
-<span class="tag">배경 이론</span>
-<ul>
-  <li><b>논문 목표</b>: 평지에서 상자를 미는 모션 하나로, 경사와 질량이 다른 상자도 밀게 만듭니다. 정책은 질량과 경사를 직접 보지 못합니다.</li>
-  <li><b>동적 모션 증강</b>: 노이즈를 넣는 것이 아니라 시뮬레이터 안에서 조건마다 궤적을 다시 최적화합니다.</li>
-  <li><b>참조 증류</b>: 관측은 원본 모션, 보상은 증강본으로 나눠서 정책 하나로 학습합니다. 증강·증류 정책이 모든 지표에서 베이스라인(BeyondMimic 방식)을 앞섰습니다.</li>
-  <li><b>OMX 적용</b>: 실물 녹화에는 부품 위치가 없으므로, 실물 시연의 관절 궤적을 Isaac Sim 장면에서 다시 재생해 원본으로 삼고 그 위에서 증강합니다. 렌더링 품질 때문에 시뮬레이터는 Isaac Sim 5.1로 정했습니다.</li>
-  <li>PC 역할: 1번 노트북(Ubuntu, RTX 5070 Ti) 학습·실물, 2번 데스크톱(Windows, RTX 3060 Ti) Isaac 전담, 3번 노트북(Windows, RTX 4060) 예비.</li>
-</ul>
-</div>
-
-<div class="card">
-<h3><a href="ISAAC_HANDOFF.md">Isaac Sim 증강 작업 인수인계</a></h3>
-<p class="meta">Markdown · 작성 2026-12-08, 갱신 2026-12-09 · Windows PC의 새 세션이 먼저 읽는 문서</p>
-<span class="tag warn">12/09 기준 (이후 상태는 학습기록 참고)</span>
-<ul>
-  <li><b>목표</b>: PushMimic 아이디어를 OMX Dual 양팔 공중 조립 작업에 적용합니다. 부품 위치·방향, 질량, 마찰, 파지 오프셋, 베이스 오차를 바꿔 가며 시연을 다시 최적화해 데이터를 늘리고, 실물 데이터와 함께 SmolVLA를 학습합니다.</li>
-  <li><b>확인한 사실</b>: sobin 녹화는 <code>mainOmx/data/cyclo/workspace/rosbag2/</code>에 있습니다(Task 3은 15개, 1.3 GB). 관절은 약 100 Hz, 카메라 4대는 약 30 fps입니다. 부품 위치는 기록되지 않았고, <code>joint_states</code>의 effort 값은 모두 NaN입니다.</li>
-  <li><b>12/09 상태</b>: <code>mimic_replay.py</code>로 ep 0 변형 16개를 재생한 결과, 상자 단계 15/16, 상단 부품 들기 11/16, 조립 0/16이었습니다. 높이 보정, 마찰, 그리퍼 힘 값은 실측하지 않았습니다.</li>
-  <li>Windows와 Ubuntu 각각의 다음 할 일, 새 세션을 시작할 때 쓸 문장 예시가 들어 있습니다.</li>
-</ul>
-</div>
-
-<div class="card">
-<h3><a href="OMX_ISAAC_학습기록.html">OMX 양팔 Isaac Sim 증강·학습 학습기록</a></h3>
-<p class="meta">HTML · 최초 작성 2026-12-09 23:3x, 마지막 커밋 12/10 · 작성: 기록관(서브 에이전트)</p>
-<span class="tag ok">가장 자세한 기록</span>
-<ul>
-  <li><b>구성</b>: 한눈에 보기 → 타임라인 → 개념 설명 → 두 PC 구조와 데이터 흐름 → 결과 표 → 명령어 → 남은 문제 → 용어 → 변경 기록.</li>
-  <li><b>증강 결과</b>: Ubuntu 시뮬 검증에서 두 팔 시연 51개 중 8개가 성공했고, 그중 "깨끗한" 시연 4개(2, 8, 18, 38)를 씁니다. Windows 증강 248 run 중 93개가 성공했고 88개가 청결 검사를 통과했습니다.</li>
-  <li><b>CEM 탐색</b>("강화학습"): v1에서는 Windows 성공 후보 2개가 Ubuntu 재검증에서 모두 실패했습니다. 같은 시연도 GPU에 따라 결과가 달라서 v2 규칙으로 다시 탐색했습니다.</li>
-  <li><b>학습 A</b>(Ubuntu, 실제 데이터만, 10k 스텝): 학습한 48개는 잘 따라 했지만, 처음 보는 12개에서는 "직전 행동 반복" 기준선보다 나빴습니다(과적합).</li>
-  <li><b>학습 B</b>(Windows, 실제 48개 + 이미지 변형, 배치 8, 10k 스텝, 1시간 20분): 최종 손실 0.084. 체크포인트 5개를 노트북으로 보냈고 SHA-256이 일치했습니다.</li>
-  <li><b>남은 일</b>: 렌더 카메라를 보정해야 시뮬 이미지로 학습 C를 할 수 있습니다(지금은 손목 카메라가 회색, 책상 카메라가 너무 멂). Isaac과 Docker 학습은 동시에 돌리지 않습니다(8 GB GPU).</li>
-  <li>명령어 참고 절에 Windows 학습 명령(WSL2 + Docker, <code>robotis/lerobot-zenoh:1.4.2-amd64</code>)과 LAN 데이터 전달 방법이 있습니다.</li>
-</ul>
-</div>
-
-<h2 id="study">5. 공부 자료</h2>
-
-<div class="card">
-<h3><a href="강화학습_기초_in_Physical_AI.pdf">강화학습 기초 in Physical AI</a></h3>
-<p class="meta">PDF · 35쪽 · 2026-12-08 · 강의 시연 슬라이드</p>
-<span class="tag">개념 학습</span>
-<ul>
-  <li>부제: "정답 대신 보상으로 로봇을 가르치는 법" (MDP · Reward Shaping · Isaac Lab 커리큘럼 학습)</li>
-  <li>흐름: ① 격자 게임(MDP, 벨만 방정식, 가치와 정책) → ② 신경망과 CartPole(표 대신 신경망, 보상 구성) → ③ Franka 캐비닛(보상을 단계별로 켜는 Reward Shaping) → ④ Isaac Lab 코드(설정 파일 속 보상과 Sim-to-Real).</li>
-  <li>학습기록의 CEM 탐색과 PushMimic의 보상 설계를 이해할 때 배경 지식으로 쓸 수 있습니다.</li>
-</ul>
-</div>
-
-<h2 id="order">6. 읽는 순서 추천</h2>
+<h3>결과 (실물)</h3>
 <table>
-<tr><th>목적</th><th>순서</th></tr>
-<tr><td>새 PC에 로봇 환경 설치</td><td>OMX_setup_guide → MAINOMX_MANUAL</td></tr>
-<tr><td>팔 떨림 문제 이해</td><td>MOTION_SMOOTHING_REPORT → <code>tools/omx_dual_teleop/README.md</code>의 <code>--smooth</code> 절</td></tr>
-<tr><td>시뮬 증강·학습 전체 흐름 이해</td><td>강화학습 PDF(배경) → PUSHMIMIC_REVIEW → ISAAC_HANDOFF → OMX_ISAAC_학습기록</td></tr>
-<tr><td>지금 상태만 빨리 파악</td><td>OMX_ISAAC_학습기록의 "1. 한눈에 보기"와 "7. 남은 문제와 다음 단계"</td></tr>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>명령 떨림 감소</td>
+<td>평균 7.0배 (관절 평균, 적용 전 / 적용 후)</td>
+</tr>
+<tr>
+<td>최고 속도</td>
+<td>3.5 rad/s -&gt; 1.5 rad/s (팔 관절, Leader 최대 3.45)</td>
+</tr>
+<tr>
+<td>늘어난 지연</td>
+<td>+127 ms (Follower 자체 지연 92 ms는 원래 있던 값)</td>
+</tr>
+<tr>
+<td>출력 필터 추가 (Mock)</td>
+<td>jerk 상위 1% 값 1/2.5, 지연 +35 ms (실물 비교는 NOT RUN)</td>
+</tr>
+</tbody>
 </table>
-
-<h2 id="gaps">7. 최신 상태와 차이 (주의)</h2>
-<div class="note">
+<p>관절별 예: joint4 최고 속도 3.45 -&gt; 1.51 rad/s, 떨림 1.475 -&gt; 0.186 mrad. 집게는 5.22 -&gt; 2.87 rad/s.</p>
+<h3>한계와 사용</h3>
 <ul>
-  <li><b>ISAAC_HANDOFF.md는 12/09 기준입니다.</b> 이후의 증강 결과, CEM, 학습 A/B는 학습기록에만 있습니다. 두 문서가 다르면 학습기록이 더 최신입니다.</li>
-  <li><b>ISAAC_HANDOFF.md의 "AGENTS.md 규칙을 다시 지시할 때까지 적용하지 않음"(12/08 결정)</b>은 그 작업에 한정된 결정입니다. 지금 저장소의 <code>CLAUDE.md</code>는 모든 작업 전에 AGENTS.md를 적용하라고 정합니다. 이 차이는 아직 문서에서 정리되지 않았습니다.</li>
-  <li><b>MOTION_SMOOTHING_REPORT.html</b>은 "mainOmx에 정식 적용하려면 담당자 승인이 필요"하다고 적고 있습니다. 12/11 추론용 스무딩은 mainOmx 공식 launch를 바꾸지 않고 <code>tools/omx_dual_teleop</code> 아래에 기본 꺼짐 옵션으로 넣었습니다.</li>
-  <li><b>12/11 이후 진행</b>(이 폴더의 문서에는 아직 없음): 클라우드 ACT 실물 시험, 왼쪽 집게 범위 문제 발견, Task 3 + Task 7 합친 데이터(165개, 15 fps) 준비. 이 데이터로 하는 SmolVLA 학습은 Windows PC에서 하기로 했습니다.</li>
-  <li>각 문서의 제한값(속도, 가속도, 보정값 등)은 대부분 <b>UNVERIFIED</b> 시험값입니다. 이 페이지는 요약일 뿐이고, 수치를 쓸 때는 원본 문서를 확인하세요.</li>
+<li>제한값(속도, 가속도, 필터, 정지 기준)은 모두 시험값이며 UNVERIFIED입니다. smoother는 비상정지가 아니고 관절 각도 제한이 없습니다.</li>
+<li>시험 중에는 Cyclo가 <code>/leader/joint_trajectory</code>를 기록하므로 스무딩된 값이 저장됩니다. 시험 중 녹화·추론을 하지 않습니다.</li>
+<li>joint1 최대 가속도가 6.32 rad/s²로 제한보다 약 5% 높게 계산됐습니다(10 ms 타이머 흔들림 계산 오차로 보이나 원인 UNVERIFIED).</li>
+<li>mainOmx 정식 적용은 공식 launch와 토픽 구조를 바꾸므로 mainOmx 담당자 승인이 필요합니다. 적용은 <code>scripts/start_mainomx.sh --smooth</code> 또는 <code>scripts/motion_smoothing/test_smoothing.sh start/stop/status</code>이며 실물 없이는 <code>mock_test.sh</code>를 씁니다.</li>
+</ul>
+<h3>추론용 스무딩 (12/11) - 사용법과 검증 상태</h3>
+<p>이 폴더 밖의 <code>mainOmx/src/cyclo_intelligence/tools/omx_dual_teleop/README.md</code>(2026-12-11 기록)에 있는 내용을 옮깁니다. 같은 smoother를 팔로워만 쓰는 정책 추론에 끼운 것입니다(PR #42).</p>
+<figure class="figure"><figcaption>그림. 정책 추론에 끼우는 스무딩 경로</figcaption><svg viewBox="0 0 900 152" role="img" aria-label="추론 스무딩 경로" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><text x="450" y="18" class="t" text-anchor="middle">추론용 스무딩 경로 (--smooth, 기본 꺼짐)</text><g class="bx b1"><rect x="10" y="30" width="196" height="80" rx="8"/><text x="108.0" y="56.0" class="t" text-anchor="middle">Cyclo 정책</text><text x="108.0" y="74.0" class="s" text-anchor="middle">follower/arm_controller/</text><text x="108.0" y="92.0" class="s" text-anchor="middle">joint_trajectory</text></g><path d="M206 70 L232 70" class="ln"/><g class="bx b4"><rect x="232" y="30" width="196" height="80" rx="8"/><text x="330.0" y="56.0" class="t" text-anchor="middle">smoother.py</text><text x="330.0" y="74.0" class="s" text-anchor="middle">0.7배 제한</text><text x="330.0" y="92.0" class="s" text-anchor="middle">필터 0.08 s</text></g><path d="M428 70 L454 70" class="ln"/><g class="bx b5"><rect x="454" y="30" width="196" height="80" rx="8"/><text x="552.0" y="56.0" class="t" text-anchor="middle">gripper_guard.py</text><text x="552.0" y="74.0" class="s" text-anchor="middle">smoother/</text><text x="552.0" y="92.0" class="s" text-anchor="middle">joint_trajectory</text></g><path d="M650 70 L676 70" class="ln"/><g class="bx b2"><rect x="676" y="30" width="196" height="80" rx="8"/><text x="774.0" y="56.0" class="t" text-anchor="middle">arm_controller</text><text x="774.0" y="74.0" class="s" text-anchor="middle">guarded_</text><text x="774.0" y="92.0" class="s" text-anchor="middle">joint_trajectory</text></g><text x="450" y="140" class="s" text-anchor="middle">값은 UNVERIFIED 시험값. 시작 동기화 0.3 rad/s, 걸림(0.6 rad 넘게 0.25 s) 시 멈춤</text></svg></figure>
+<ul>
+<li><strong>사용법:</strong> 코드를 바꿨다면 팔을 끈 상태에서 <code>python3 tools/omx_dual_teleop/omx.py prepare</code>를 먼저 하고, <code>python3 tools/omx_dual_teleop/omx.py start followers --armed --smooth</code>로 시작합니다. 기본은 꺼짐입니다. 끄기(Rollback)는 <code>--smooth</code> 없이 <code>start followers --armed</code>로 다시 시작합니다.</li>
+<li><strong>값(session.py의 FOLLOWER_SMOOTH, UNVERIFIED 시험값):</strong> 모터 위치 프로파일의 0.7배(약 0.84 rad/s, 6.6 rad/s²), 입력·출력 저역 필터 0.08 s, 시작 동기화 0.3 rad/s.</li>
+<li><strong>동작:</strong> 매 실행 시작마다 팔로워 실측 자세에서 0.3 rad/s로 첫 명령 자세까지 맞춘 뒤 따라갑니다. 정책이 0.3초 넘게 끊기면 마지막 명령을 유지하고 대기하며 다음 Start에서 다시 동기화합니다. 팔로워가 명령에서 0.6 rad 넘게 0.25초 이상 벗어나면 멈추고 유닛을 다시 켜야 합니다.</li>
+<li><strong>Clear 후 자동 정리(<code>--release-on-clear</code>, 기본 꺼짐):</strong> 추론이 INFERENCING까지 갔다가 READY로 돌아오면 양팔을 느린 SYNC(0.3 rad/s)로 접은 자세(학습 시작 자세 평균, UNVERIFIED)까지 옮긴 뒤 팔로워 유닛을 종료해 토크를 끕니다. <code>--smooth</code> 없이는 거부됩니다. 토크가 꺼질 때 팔이 처질 수 있으니 받칠 준비를 합니다.</li>
+<li><strong>검증 상태:</strong> 오프라인(2026-12-11)에서 그날 실물 기록(시연 31 배치, 46 s)의 명령을 넣으면 속도 방향 반전이 초당 6-12회에서 0회, 가속도 상위 1%가 48-194에서 2-6 rad/s², 최고 속도가 7.5에서 0.84 rad/s로 줄고 원래 명령과의 차이는 평균 0.01-0.04 rad였습니다. Mock 팔로워 양팔에서 SYNC, TRACK, WAIT 전환과 토픽 연결을 확인했습니다. <strong>실물에서 <code>--smooth</code>로 돌린 결과는 NOT RUN입니다.</strong></li>
+<li><strong>주의:</strong> 느려진 만큼 정책이 학습 때보다 늦게 따라가므로 성공률이 달라질 수 있습니다. 이 경로의 명령은 AGENTS.md 8절의 Control Manager/Arbiter를 거치지 않고 팔로워 컨트롤러로 직접 전달되므로 안전 승인이 필요합니다. 작업 반경에서 사람을 제거하고 물리적 정지 수단을 준비합니다.</li>
+<li><strong>기록 주체:</strong> 이 검증을 누가 했는지(기록관 여부)는 README에 적혀 있지 않습니다. 커밋 작성자는 devjunsang입니다.</li>
+</ul>
+<div class="keybox"><h3>핵심 정리</h3>
+<ul>
+<li>효과: 명령 떨림 약 7배 감소, 팔 최고 속도 1.5 rad/s 이하, 대가는 약 +127 ms 지연.</li>
+<li>구조: 토픽 이름만 바꿔 사이에 끼우는 방식이라 공식 구성은 그대로입니다.</li>
+<li>모든 제한값은 UNVERIFIED이고 비상정지가 아닙니다.</li>
 </ul>
 </div>
-
+</section>
+<section class="doc">
+<h2>4. PushMimic 방법론 정리</h2>
+<p><strong>이 문서는 무엇인가:</strong> Zhuang 등(University of Michigan)의 논문 &quot;PushMimic&quot;(arXiv 2611.30077 v1)을 정리하고 OMX 양팔 조립에 적용할 계획을 붙인 문서입니다(2026-12-08). 논문 9쪽, 그림 10개, 표 3개. 4-9쪽은 PDF 원문, 1-3쪽은 arXiv HTML로 확인했고 학회 게재·코드 공개 여부는 논문에 없습니다.</p>
+<figure class="figure"><figcaption>그림. PushMimic 흐름과 결과</figcaption><svg viewBox="0 0 900 215" role="img" aria-label="PushMimic" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><g class="bx b1"><rect x="8" y="20" width="200" height="100" rx="8"/><text x="108.0" y="47.0" class="t" text-anchor="middle">원본 모션 1개</text><text x="108.0" y="65.0" class="s" text-anchor="middle">평지, 10kg 상자</text><text x="108.0" y="83.0" class="s" text-anchor="middle">9초 동안 3m</text><text x="108.0" y="101.0" class="s" text-anchor="middle">Kimodo + GMR</text></g><g class="bx b3"><rect x="250" y="20" width="210" height="100" rx="8"/><text x="355.0" y="47.0" class="t" text-anchor="middle">동적 모션 증강 (SBTO)</text><text x="355.0" y="65.0" class="s" text-anchor="middle">질량 5-15kg x 경사 0-15도</text><text x="355.0" y="83.0" class="s" text-anchor="middle">= 176개</text><text x="355.0" y="101.0" class="s" text-anchor="middle">관절 knot을 CEM으로 재최적화</text></g><g class="bx b4"><rect x="502" y="20" width="210" height="100" rx="8"/><text x="607.0" y="47.0" class="t" text-anchor="middle">참조 증류 (PPO)</text><text x="607.0" y="65.0" class="s" text-anchor="middle">관측: 원본 프레임</text><text x="607.0" y="83.0" class="s" text-anchor="middle">보상: 증강 프레임</text><text x="607.0" y="101.0" class="s" text-anchor="middle">θ는 모름</text></g><g class="bx b2"><rect x="754" y="20" width="138" height="100" rx="8"/><text x="823.0" y="56.0" class="t" text-anchor="middle">정책 하나</text><text x="823.0" y="74.0" class="s" text-anchor="middle">50Hz PD 목표</text><text x="823.0" y="92.0" class="s" text-anchor="middle">θ 추론</text></g><path d="M208 70 L248 70" class="ln"/><path d="M460 70 L500 70" class="ln"/><path d="M712 70 L752 70" class="ln"/><text x="450" y="150" class="t" text-anchor="middle">성공률 (시뮬레이션)</text><rect x="150" y="162" width="289.0" height="16" fill="#98a4b5"/><text x="449.0" y="175" class="s" text-anchor="start">기존 57.8%</text><rect x="150" y="186" width="444.0" height="16" fill="#1f5fa8"/><text x="604.0" y="199" class="s" text-anchor="start">PushMimic 88.8%</text></svg></figure>
+<h3>핵심 개념</h3>
+<ul>
+<li><strong>문제:</strong> 평지에서 상자를 미는 모션 하나로 경사와 질량이 다른 상자도 밀게 합니다. 작업 파라미터 θ = (상자 질량 m, 경사각 α)이고 정책은 θ를 관측하지 못합니다. 휴머노이드(Unitree G1)를 Isaac Lab에서 학습하고 MuJoCo에서 평가하며 실물 G1에서 시험합니다.</li>
+<li><strong>동적 모션 증강(SBTO):</strong> 노이즈를 넣는 것이 아니라 θ 조건 시뮬레이터에서 궤적을 다시 풉니다. 결정 변수는 관절 위치 목표의 희소한 knot이고 가우시안에서 샘플링해 병렬로 굴린 뒤 비용이 낮은 샘플로 분포를 갱신(CEM 방식)합니다. 질량 5-15kg(1kg 간격) x 경사 0-15도(1도 간격) = 176개 모션, 모션당 약 9분(CPU).</li>
+<li><strong>비용 함수의 사전 지식:</strong> 상자가 무겁고 경사가 가파를수록 더 숙여야 한다는 단순 모델(몸통 기울기 prior)과, 발 위치 오차를 일정 범위까지 허용하는 dead zone을 넣습니다. 증강 결과가 이 경향과 맞습니다(15도 경사에서 5kg -&gt; 15kg일 때 몸통 기울기 43.6 -&gt; 59.3도).</li>
+<li><strong>참조 증류:</strong> 정책 관측에는 원본 모션 프레임, 보상은 증강 프레임을 기준으로 줍니다. 보이지 않는 모션을 따라가야 보상을 받으므로 정책이 상자와 몸의 반응에서 θ를 스스로 추론합니다. Critic은 θ를 아는 비대칭 actor-critic이고 PPO로 학습(4096 환경, 10,000 iteration)합니다.</li>
+<li><strong>결과(Table I):</strong> 시뮬레이션 성공률 57.8% -&gt; 88.8%, 밀 수 있는 힘 F50 66.2 -&gt; 91.8 N, 경사 적응도 0.28 -&gt; 0.99, 질량 적응도 -0.20 -&gt; 0.83, 팔 cost of push 3.62 -&gt; 2.81(-22%). 실물에서는 연속 9회, 8.5분, 벨트 307m 동안 넘어지지 않았습니다. 베이스라인은 경사에 따른 자세 변화를 약 1/4만 따라갑니다.</li>
+<li><strong>저자가 밝힌 한계:</strong> 모든 격자점에서 풀어야 해 파라미터가 늘면 데이터가 지수적으로 늘고, 상자 상태를 모션캡처로 측정해야 합니다.</li>
+</ul>
+<h3>OMX 적용 방안</h3>
+<figure class="figure"><figcaption>그림. PushMimic 구성요소와 OMX 대응</figcaption><svg viewBox="0 0 900 255" role="img" aria-label="PushMimic OMX 대응" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><text x="150" y="20" class="t" text-anchor="middle">PushMimic</text><text x="640" y="20" class="t" text-anchor="middle">OMX Dual (제안)</text><g class="bx b6"><rect x="10" y="32" width="90" height="42" rx="8"/><text x="55.0" y="57.0" class="s" text-anchor="middle">작업</text></g><g class="bx b1"><rect x="110" y="32" width="200" height="42" rx="8"/><text x="210.0" y="57.0" class="s" text-anchor="middle">휴머노이드 상자 밀기</text></g><g class="bx b2"><rect x="350" y="32" width="540" height="42" rx="8"/><text x="620.0" y="57.0" class="s" text-anchor="middle">OMX 양팔 공중 조립 (Task 3)</text></g><path d="M310 53 L348 53" class="ln"/><g class="bx b6"><rect x="10" y="86" width="90" height="42" rx="8"/><text x="55.0" y="111.0" class="s" text-anchor="middle">원본 모션</text></g><g class="bx b1"><rect x="110" y="86" width="200" height="42" rx="8"/><text x="210.0" y="111.0" class="s" text-anchor="middle">Kimodo 생성 1개</text></g><g class="bx b2"><rect x="350" y="86" width="540" height="42" rx="8"/><text x="620.0" y="111.0" class="s" text-anchor="middle">실물 시연을 Isaac에서 재생해 재구성</text></g><path d="M310 107 L348 107" class="ln"/><g class="bx b6"><rect x="10" y="140" width="90" height="42" rx="8"/><text x="55.0" y="165.0" class="s" text-anchor="middle">θ</text></g><g class="bx b1"><rect x="110" y="140" width="200" height="42" rx="8"/><text x="210.0" y="165.0" class="s" text-anchor="middle">상자 질량, 경사각</text></g><g class="bx b2"><rect x="350" y="140" width="540" height="42" rx="8"/><text x="620.0" y="165.0" class="s" text-anchor="middle">부품 위치·yaw, 질량, 마찰, 파지 오프셋, 베이스 오차</text></g><path d="M310 161 L348 161" class="ln"/><g class="bx b6"><rect x="10" y="194" width="90" height="42" rx="8"/><text x="55.0" y="219.0" class="s" text-anchor="middle">정책 관측</text></g><g class="bx b1"><rect x="110" y="194" width="200" height="42" rx="8"/><text x="210.0" y="219.0" class="s" text-anchor="middle">고유수용 + 상자 상태</text></g><g class="bx b2"><rect x="350" y="194" width="540" height="42" rx="8"/><text x="620.0" y="219.0" class="s" text-anchor="middle">카메라 4대 + 관절 상태</text></g><path d="M310 215 L348 215" class="ln"/></svg></figure>
+<ul>
+<li>실물 sobin 녹화에는 부품 위치가 없고 영상을 다시 렌더링할 수 없으므로, 실물 시연의 관절 궤적을 Isaac Sim 장면에서 재생해 원본으로 삼고 그 위에서 증강합니다. 렌더링 품질이 SmolVLA에 중요해 시뮬레이터는 Isaac Sim 5.1로 정했습니다.</li>
+<li><strong>단계 계획(0~7):</strong> 데이터 정리, Isaac 장면, 실물 시연 재구성, 기하학적 증강(MimicGen 방식), 동적 재최적화(CEM), 렌더링, 학습·평가, (선택) RL 잔차 정책.</li>
+<li><strong>영상 점검(영상 68개 전수):</strong> 파일 상태는 정상, Task 3 ep 7은 0.5초라 제외, 카메라 1·2는 손목, 3·4는 작업대 시점입니다. 3·4 시점이 중간에 바뀌어 A(ep 0-4)와 B(ep 5, 6, 8-14, 기준 9개)로 나뉩니다. 영상 header 시각이 수신 시각보다 약 443ms(ep 13·14는 688ms) 이르다는 점은 확인할 위험으로 남겨졌습니다.</li>
+<li><strong>MVP:</strong> Task 3의 한 하위 단계(예: 삼각형 부품 삽입)만, θ는 부품 위치·yaw와 마찰 3단계로 제한합니다. 비용 가중치는 정하지 않았습니다(논문 값은 m·kg 규모라 OMX 부품에 그대로 쓸 수 없음).</li>
+<li><strong>주요 위험:</strong> 시뮬과 실물 영상 차이, 카메라 시점 불일치, 작은 부품의 접촉 물리, 2번 PC VRAM 8GB, Isaac 버전 차이(rc.19 vs 5.1.0), 격자 크기 폭증. 원본 rosbag2는 수정하지 않고, 증강 정책의 첫 실물 시험은 저속·제한 범위에서 정지 수단을 준비하고 합니다.</li>
+</ul>
+<div class="keybox"><h3>핵심 정리</h3>
+<ul>
+<li>한 모션을 조건별로 시뮬레이터에서 다시 최적화(증강)하고, 관측과 보상에 다른 참조를 줘서 한 정책이 θ를 추론하게 합니다(증류).</li>
+<li>성공률 57.8% -&gt; 88.8%이며 한계는 격자 확장성과 모션캡처 의존입니다.</li>
+<li>OMX에는 부품 위치·yaw, 마찰 등을 θ로 삼아 Isaac Sim 재생 위에 적용하며, 기준 데이터는 B 시점 9개입니다.</li>
+</ul>
 </div>
+</section>
+<section class="doc">
+<h2>5. Isaac Sim 증강 작업 인수인계</h2>
+<p><strong>이 문서는 무엇인가:</strong> Windows PC의 Claude Code에서 이어서 작업하기 위한 인수인계 문서입니다(작성 2026-12-08, 갱신 12-09, 1번 노트북 Ubuntu에서 작성). 새 세션에서는 이 파일을 먼저 읽고 시작합니다. 12/09 기준이며 이후 결과는 6번에 있습니다.</p>
+<figure class="figure"><figcaption>그림. PC 역할 분담과 영상 기준</figcaption><svg viewBox="0 0 900 250" role="img" aria-label="인수인계 개요" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><g class="bx b1"><rect x="10" y="10" width="280" height="100" rx="8"/><text x="150.0" y="37.0" class="t" text-anchor="middle">1번 노트북</text><text x="150.0" y="55.0" class="s" text-anchor="middle">Ubuntu 24.04, RTX 5070 Ti Laptop 12GB</text><text x="150.0" y="73.0" class="s" text-anchor="middle">램 16GB</text><text x="150.0" y="91.0" class="s" text-anchor="middle">SmolVLA 학습, 실물 녹화</text></g><g class="bx b3"><rect x="310" y="10" width="280" height="100" rx="8"/><text x="450.0" y="37.0" class="t" text-anchor="middle">2번 데스크탑</text><text x="450.0" y="55.0" class="s" text-anchor="middle">Windows, RTX 3060 Ti 8GB, 램 32GB</text><text x="450.0" y="73.0" class="s" text-anchor="middle">Isaac Sim 5.1 전담</text><text x="450.0" y="91.0" class="s" text-anchor="middle">장면, 증강, 시뮬 평가</text></g><g class="bx b6"><rect x="610" y="10" width="280" height="100" rx="8"/><text x="750.0" y="46.0" class="t" text-anchor="middle">3번 노트북</text><text x="750.0" y="64.0" class="s" text-anchor="middle">Windows, RTX 4060 8GB, 램 24GB</text><text x="750.0" y="82.0" class="s" text-anchor="middle">예비: 증강·평가 보조</text></g><path d="M290 60 L308 60" class="ln"/><path d="M590 60 L608 60" class="ln dash"/><text x="450" y="140" class="t" text-anchor="middle">카메라 3·4 시점 그룹 (영상 68개 점검)</text><g class="bx b6"><rect x="60" y="152" width="360" height="56" rx="8"/><text x="240.0" y="166.0" class="t" text-anchor="middle">A: 가깝게 내려다봄</text><text x="240.0" y="184.0" class="s" text-anchor="middle">Task 3 ep 0-4 (+ Task 1·2): 5개</text><text x="240.0" y="202.0" class="s" text-anchor="middle">추가 데이터 실험용</text></g><g class="bx b2"><rect x="480" y="152" width="360" height="56" rx="8"/><text x="660.0" y="166.0" class="t" text-anchor="middle">B: 멀리서 팔 베이스까지 보임</text><text x="660.0" y="184.0" class="s" text-anchor="middle">Task 3 ep 5, 6, 8-14: 9개</text><text x="660.0" y="202.0" class="s" text-anchor="middle">기준 학습 데이터 (ep 7은 0.5초라 제외)</text></g><text x="450" y="238" class="s" text-anchor="middle">ep 0 변형 16개 재생 (12/09): 상자 단계 15/16, 상단 부품 들기 11/16, 조립 0/16</text></svg></figure>
+<h3>핵심 개념</h3>
+<ul>
+<li><strong>목표:</strong> PushMimic의 &quot;동적 모션 증강 + 참조 증류&quot;를 OMX Dual 양팔 공중 조립에 적용합니다. 리더 시연을 부품 위치·yaw, 질량, 마찰, 파지 오프셋, 베이스 캘리브레이션 오차별로 Isaac Sim에서 다시 최적화해 데이터를 늘리고 실물 데이터와 함께 SmolVLA를 학습합니다.</li>
+<li><strong>결정 사항:</strong> (1) AGENTS.md 규칙은 사용자가 다시 지시할 때까지 적용하지 않음(2026-12-08), 실물 로봇 안전 위험은 계속 짚음 (2) 시뮬레이터는 Isaac Sim 5.1(렌더링 품질과 이후 Isaac Lab 사용), MuJoCo는 쓰지 않고 부품 치수·질량만 <code>sim_mujoco/.../tasks.py</code>에서 가져옴 (3) 남는 SSD가 없어 듀얼부팅은 하지 않고 Windows에 직접 설치 (4) PC 역할 분담(그림).</li>
+<li><strong>확인한 사실:</strong> sobin 녹화(Task 1·2 각 1개, Task 3 15개 에피소드 1.3GB)에는 관절 약 100Hz, 카메라 약 30fps 데이터가 있고 부품 위치는 기록되지 않았으며 <code>joint_states</code>의 effort는 모두 NaN입니다(그래서 질량·마찰 증강 효과가 제한적일 수 있음). URDF는 로봇 이름 <code>omx_f</code>, Isaac 자산은 <code>mainOmx/isaac_sim/</code>에 있고 영상 속 흰색 부품 두 개(t1_bottom, t1_top)를 넣었습니다.</li>
+<li><strong>영상 점검:</strong> 68개 모두 정상(빠진 프레임 0건, H.264 640x480). 카메라 3·4는 A/B 두 시점으로 나뉘며 에피소드가 많은 B(9개)를 기준으로 정했습니다. 영상-관절 시각 차이(약 443ms)는 영상 움직임과 관절 속도의 상호상관으로 수신 시각이 맞음을 확인하고 변환기에 <code>--camera-time-source recv</code>를 추가해 해결했습니다(PR #30). 이 옵션으로 다시 변환한 데이터셋이 <code>lerobot/omx_dual_sobin3_B_recv</code>(지연 0-33ms)입니다.</li>
+<li><strong>과제 구조(영상 재분석):</strong> 한 팔이 옆으로 누운 상자를 집어 세워 가운데에 놓고, 다른 팔이 옆으로 누운 상단 부품을 집어 손목으로 세운 뒤 상자 위에서 끼웁니다. 어느 팔이 상자를 맡는지는 에피소드마다 다릅니다.</li>
+<li><strong>장면 도구:</strong> <code>reconstruct_part_poses.py</code>가 첫 잡기에서 부품 위치와 방향을 계산하고, <code>mimic_replay.py</code>가 시연을 하위 동작으로 나눠 IK로 손끝 경로를 옮겨 부품 위치를 바꾼 변형을 만듭니다. 장면의 LeftFollower/RightFollower 이름은 녹화의 좌우와 반대라 <code>DATA_TO_PRIM</code>으로 바꿔 매핑합니다.</li>
+<li><strong>12/09 결과(ep 0, 변형 16개):</strong> 상자 단계 15/16, 상단 부품 들기 11/16, 조립 0/16(상단 부품을 세운 직후 내리면서 그리퍼에서 빠짐).</li>
+<li><strong>미검증 설정값:</strong> 팔별 높이 보정(왼팔 -12mm, 오른팔 -30mm), 마찰 1.0, 그리퍼 최대 힘 0.6 N·m. 기준 학습은 <code>omx_dual_sobin3_B_recv</code>로 SmolVLA 20k step이 진행 중이었습니다.</li>
+</ul>
+<h3>다음 할 일</h3>
+<ul>
+<li><strong>Windows(2번):</strong> Isaac Sim 5.1.0 설치(짧은 경로 <code>C:\isaacsim</code>, post_install, compatibility check) -&gt; 저장소와 데이터 2개(<code>joints.npz</code>, <code>part_poses.json</code>) 준비 -&gt; 같은 결과가 나오는지 확인 -&gt; 끼우기 구간을 IK 계획 동작으로 교체(가장 먼저 할 개발) -&gt; 안 되면 CEM으로 관절 보정 최적화 -&gt; 증강 데모 대량 생성 -&gt; 성공 궤적의 손목 카메라 렌더링 -&gt; (나중에) Isaac Lab PPO 보정 정책(Windows 지원 범위 미검증).</li>
+<li><strong>노트북(1번):</strong> 기준 학습 마무리, 증강 데모를 LeRobot 형식으로 바꿔 공동학습 비교, 실물 측정 기회에 받침 중심 간격·관절 영점 등 확인.</li>
+<li>새 세션 시작 문장 예: &quot;Docs/devjunsang/ISAAC_HANDOFF.md와 mainOmx/isaac_sim/README.md를 읽고 이어서 진행해줘. 지금 PC는 2번 데스크탑(Windows)이야. 다음 할 일 3번부터 해줘.&quot;</li>
+</ul>
+<div class="keybox"><h3>핵심 정리</h3>
+<ul>
+<li>실물 녹화에 부품 위치가 없어 시뮬에서 재구성·재생하는 방식으로 증강하며, 기준은 B 시점 9개입니다.</li>
+<li>12/09 시점에 상자 단계는 거의 성공하지만 조립은 0/16이라 끼우기 구간 개선이 첫 과제입니다.</li>
+<li>높이 보정, 마찰, 그리퍼 힘은 UNVERIFIED이고, AGENTS.md 적용 여부는 현재 CLAUDE.md와 차이가 있습니다.</li>
+</ul>
+</div>
+</section>
+<section class="doc">
+<h2>6. OMX 양팔 Isaac Sim 증강·학습 학습기록</h2>
+<p><strong>이 문서는 무엇인가:</strong> 두 PC(Windows 데스크톱 + Ubuntu 노트북)로 진행한 시뮬레이션 증강과 SmolVLA 학습 과정을 공부용으로 정리한 가장 자세한 기록입니다(작성은 기록관 서브 에이전트, 시각은 KST, 2026-12-09 23시경 최초 작성, 12/11 용어 정리). 원본은 한눈에 보기, 타임라인, 개념, 두 PC 구조, 결과 표, 명령어, 남은 문제, 용어, 변경 기록 순이며 이 절은 핵심 개념과 결과만 옮겼습니다.</p>
+<figure class="figure"><figcaption>그림. 증강에서 학습까지의 흐름과 결과</figcaption><svg viewBox="0 0 900 226" role="img" aria-label="학습기록 개요" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><g class="bx b1"><rect x="8" y="16" width="190" height="78" rx="8"/><text x="103.0" y="41.0" class="t" text-anchor="middle">실제 녹화</text><text x="103.0" y="59.0" class="s" text-anchor="middle">실제 시연 (rosbag2)</text><text x="103.0" y="77.0" class="s" text-anchor="middle">부품 위치는 기록 안 됨</text></g><g class="bx b3"><rect x="228" y="16" width="190" height="78" rx="8"/><text x="323.0" y="41.0" class="t" text-anchor="middle">시뮬 재생(증강)</text><text x="323.0" y="59.0" class="s" text-anchor="middle">mimic_replay.py</text><text x="323.0" y="77.0" class="s" text-anchor="middle">부품 위치를 x,y 최대 3cm 이동</text></g><g class="bx b7"><rect x="448" y="16" width="190" height="78" rx="8"/><text x="543.0" y="41.0" class="t" text-anchor="middle">성공·청결 판정</text><text x="543.0" y="59.0" class="s" text-anchor="middle">성공: dxy 4mm, dz 8mm 이내</text><text x="543.0" y="77.0" class="s" text-anchor="middle">청결: 잡기 전 하강 10mm 이하</text></g><g class="bx b4"><rect x="668" y="16" width="224" height="78" rx="8"/><text x="780.0" y="41.0" class="t" text-anchor="middle">SmolVLA 학습</text><text x="780.0" y="59.0" class="s" text-anchor="middle">학습 A: 실제 48개</text><text x="780.0" y="77.0" class="s" text-anchor="middle">학습 B: 실제 48개 + 이미지 변형</text></g><path d="M198 55 L226 55" class="ln"/><path d="M418 55 L446 55" class="ln"/><path d="M638 55 L666 55" class="ln"/><text x="450" y="124" class="t" text-anchor="middle">Windows 증강 248 run</text><rect x="190" y="134" width="500" height="14" fill="#98a4b5"/><text x="700" y="146" class="s" text-anchor="start">생성 248</text><rect x="190" y="154" width="187.5" height="14" fill="#3a9d6b"/><text x="385.5" y="166" class="s" text-anchor="start">성공 93</text><rect x="190" y="174" width="177.41935483870967" height="14" fill="#1f5fa8"/><text x="375.41935483870964" y="186" class="s" text-anchor="start">성공 + 청결 88</text><text x="450" y="214" class="s" text-anchor="middle">오프라인 오차 (rad, 왼팔): 평가용 12개에서 학습 A 0.167 &gt; 직전 행동 반복 0.098 (더 나쁨 = 과적합)</text></svg></figure>
+<h3>먼저 알아둘 것: &quot;강화학습&quot;의 뜻</h3>
+<p>문서의 &quot;강화학습&quot;은 Isaac Sim에서 돌린 CEM(Cross-Entropy Method) 탐색입니다. 재생 옵션 몇 개를 점수로 고른 것이고 신경망 정책을 보상으로 학습한 것이 아닙니다. 실물에 올린 SmolVLA(학습 A·B)는 사람 시연을 따라 하는 모방 학습이며 CEM 결과와 시뮬 증강 데이터는 들어가지 않았습니다.</p>
+<figure class="figure"><figcaption>그림. CEM 탐색과 일반 강화학습의 차이</figcaption><svg viewBox="0 0 900 175" role="img" aria-label="CEM 대비" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><g class="bx b3"><rect x="10" y="10" width="420" height="120" rx="8"/><text x="220.0" y="38.0" class="t" text-anchor="middle">CEM 탐색 (문서의 &quot;강화학습&quot;)</text><text x="220.0" y="56.0" class="s" text-anchor="middle">재생 옵션 몇 개(잡는 높이, 그립 힘 등)를 바꿈</text><text x="220.0" y="74.0" class="s" text-anchor="middle">신호: 시뮬 결과 점수</text><text x="220.0" y="92.0" class="s" text-anchor="middle">결과: 성공한 재생 궤적(데이터 후보)</text><text x="220.0" y="110.0" class="s" text-anchor="middle">실물 모델에는 반영 안 됨</text></g><g class="bx b4"><rect x="470" y="10" width="420" height="120" rx="8"/><text x="680.0" y="47.0" class="t" text-anchor="middle">일반적인 강화학습 (PPO 등)</text><text x="680.0" y="65.0" class="s" text-anchor="middle">신경망 정책의 가중치를 바꿈</text><text x="680.0" y="83.0" class="s" text-anchor="middle">신호: 환경이 주는 보상</text><text x="680.0" y="101.0" class="s" text-anchor="middle">이 프로젝트에서는 하지 않음</text></g><text x="450" y="160" class="s" text-anchor="middle">실물에 올린 SmolVLA(학습 A·B)는 사람 시연을 따라 하는 모방 학습이며 보상이 없음</text></svg></figure>
+<h3>핵심 개념</h3>
+<ul>
+<li><strong>물체 중심 증강(MimicGen식):</strong> 시연을 팔마다 잡기·놓기 시점으로 나누고, 부품이 옮겨진 만큼 그 구간 손끝 경로를 옮겨 IK로 관절값을 다시 구합니다. 끼우기 직전 4초는 남은 오차의 15%씩 최대 4cm까지 서보로 보정하며(시뮬 정답 위치를 쓰는 데이터 생성용 특권, 정책 입력에는 안 씀), 잡기 전 접근은 IK 계획 동작으로 바꿉니다. <code>--variants N</code>은 run 0(원위치) + 이동본 N개(x, y 최대 <code>--shift</code> 0.03 m)를 만들고 <code>--seed</code>로 위치 세트를 정합니다. 설정 A는 <code>--grip-effort 0.6 --plan-approach 6 --pregrasp-open 0.6 --part-friction 0.4</code>, 설정 B는 <code>--grip-effort 0.6 --top-grasp-dz -0.008</code>입니다.</li>
+<li><strong>성공 판정:</strong> 뚜껑 축이 상자 중심에서 4 mm 이내(SUCCESS_XY), 안착 높이보다 최대 8 mm 위(SUCCESS_DZ). 실패는 못 집음, 들다 떨어짐, 끼우기 빗나감으로 나눕니다.</li>
+<li><strong>청결 검사:</strong> 성공 중에도 뚜껑을 잡기 전에 팔이 뚜껑을 쓰러뜨리고 우연히 맞은 경우가 있어(쓰러지면 정확히 14.3 mm 하강), 잡기 전 뚜껑 하강이 10 mm 이하인 run만 학습에 씁니다.</li>
+<li><strong>GPU 차이:</strong> 두 PC는 Isaac 빌드(5.1.0-rc.19), 입력, 코드가 같고 각 PC 안에서는 결과가 바이트 단위로 같지만, 첫 접촉에서 갈라집니다(원인은 GPU·드라이버 차이로 결론, 일반 설명은 병렬 부동소수점 합산 순서). 줄바꿈(CRLF)은 원인이 아니었습니다.</li>
+</ul>
+<figure class="figure"><figcaption>그림. GPU 차이로 물리 결과가 갈라지는 과정</figcaption><svg viewBox="0 0 900 145" role="img" aria-label="GPU 차이" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><g class="bx b2"><rect x="10" y="10" width="230" height="90" rx="8"/><text x="125.0" y="41.0" class="t" text-anchor="middle">같은 조건</text><text x="125.0" y="59.0" class="s" text-anchor="middle">같은 시연, 같은 파일, 같은 Isaac 빌드</text><text x="125.0" y="77.0" class="s" text-anchor="middle">각 PC 안에서는 매번 결과가 같음</text></g><g class="bx b5"><rect x="335" y="10" width="230" height="90" rx="8"/><text x="450.0" y="41.0" class="t" text-anchor="middle">다른 것</text><text x="450.0" y="59.0" class="s" text-anchor="middle">GPU 다름: RTX 3060 Ti vs 5070 Ti</text><text x="450.0" y="77.0" class="s" text-anchor="middle">드라이버 580.88 vs 580.196.07</text></g><g class="bx b7"><rect x="660" y="10" width="230" height="90" rx="8"/><text x="775.0" y="41.0" class="t" text-anchor="middle">결과</text><text x="775.0" y="59.0" class="s" text-anchor="middle">첫 접촉(ep 52, 140프레임)에서 갈라짐</text><text x="775.0" y="77.0" class="s" text-anchor="middle">뚜껑이 쓰러지거나 서 있음</text></g><path d="M240 55 L333 55" class="ln"/><path d="M565 55 L658 55" class="ln"/><text x="450" y="130" class="s" text-anchor="middle">그래서 성공은 만든 PC에서 판정하고, 보여 줄 때는 물리를 다시 돌리지 않고 기록 재생을 씀. CEM 후보 재검증은 0/2</text></svg></figure>
+<ul>
+<li><strong>기록 재생 vs 물리 재실행:</strong> 검증된 run을 보여 주거나 카메라 영상을 렌더링할 때는 물리를 다시 돌리지 않고 npz의 관절·부품 자세를 그대로 적용하는 기록 재생을 씁니다(PC와 무관).</li>
+<li><strong>GUI 물리 4배 버그:</strong> GUI에서 <code>sim.step(render=True)</code>가 물리를 1/30초씩 진행해 물리가 4배 빨랐습니다. 물리는 항상 1/120초씩, 화면은 <code>sim.render()</code>로 따로 그리도록 고쳤습니다(bb8e287b). &quot;창으로 볼 때만 실패하면 렌더링이 시뮬 시간을 바꾸는지 의심&quot;이 교훈입니다.</li>
+<li><strong>CEM v1 -&gt; v2:</strong> 점수가 수평 오차(dxy)만 봐서 높이(dz)만 남은 시연에서 3세대 만에 멈췄고, 쓰러진 뚜껑의 우연한 성공과 형상 옵션(끼움 틈·모따기)이라는 규칙의 빈틈이 드러났습니다. v2는 <code>sqrt(dxy² + max(dz,0)²)</code> 점수, dxy·dz 모두 보는 정체 규칙, 청결 벌점, 형상 옵션 탐색 금지를 씁니다. 다만 시연 37은 후보 48개가 모두 같은 구간에서 뚜껑을 쓰러뜨려, 탐색 공간에 답이 없으면 점수가 좋아도 못 찾는다는 한계를 보였습니다.</li>
+<li><strong>재검증이 필요한 이유:</strong> 여러 후보 중 최고만 고르면 &quot;이 GPU에서 우연히 잘 맞은 설정&quot;을 고를 수 있습니다(winner's curse). Windows 성공 후보 2개(시연 43, 0)는 Ubuntu 재실행에서 0/2였습니다. Windows 물리 성공을 인정할지, 탐색을 Ubuntu로 옮길지는 사용자 결정 대기입니다.</li>
+<li><strong>학습 A와 B:</strong> A는 Ubuntu에서 실제 48개로 10,000스텝(배치 16), B는 Windows(WSL2 + Docker, RTX 3060 Ti)에서 실제 48개 + 이미지 변형(밝기·대비·채도·색조·선명도, +-5도 회전·5% 이동 중 최대 3개)으로 10,000스텝(배치 8), 1시간 20분, 최종 손실 0.084입니다(1k 0.348 -&gt; 10k 0.084). 원래 B는 &quot;실제 + 시뮬 증강&quot;이었으나 렌더 카메라(손목 회색, 책상 카메라 너무 멂)가 보정되지 않아 시뮬 증강은 학습 C로 미뤘습니다. 학습용 48개에서 0, 5, ..., 55번 12개는 평가용입니다.</li>
+<li><strong>과적합과 기준선:</strong> 오프라인 평가는 50스텝 행동 묶음의 평균 관절 오차(rad)를 기준선(&quot;자세 유지&quot;, &quot;직전 행동 반복&quot;)과 비교합니다. 학습 A는 학습한 에피소드에서는 기준선보다 2~5배 정확했지만, 처음 보는 12개에서는 직전 행동 반복(왼팔 0.098)보다 나빴습니다(0.167). 숫자는 항상 기준선과 함께 봅니다.</li>
+</ul>
+<h3>주요 결과</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ubuntu 시뮬 검증</td>
+<td>두 팔 시연 51개 중 8개 성공(2, 5, 8, 18, 38, 40, 42, 52), 깨끗한 시연은 2, 8, 18, 38</td>
+</tr>
+<tr>
+<td>Windows seed 0 (시연 2·8·18·38)</td>
+<td>84개 중 성공 33, 청결 32</td>
+</tr>
+<tr>
+<td>Windows seed 1</td>
+<td>164개 중 성공 60</td>
+</tr>
+<tr>
+<td>Windows 합계 (Ubuntu 공식 청결 검사)</td>
+<td>248개 중 성공 93, 통과 88</td>
+</tr>
+<tr>
+<td>Ubuntu seed 2</td>
+<td>164개 중 성공 58 (청결 검사 전)</td>
+</tr>
+<tr>
+<td>CEM v1 (Tier 1·2, 19개 시연)</td>
+<td>Windows 성공 후보 2개(43, 0), Ubuntu 재검증 0/2</td>
+</tr>
+<tr>
+<td>학습 B</td>
+<td>10,000스텝, 배치 8, 1시간 20분, 손실 0.084, 체크포인트 5개를 노트북에 전달(SHA-256 일치)</td>
+</tr>
+</tbody>
+</table>
+<h3>운영 방식과 남은 일</h3>
+<ul>
+<li><strong>역할(12/09 23:18 결정):</strong> 증강·검증·데이터셋은 Ubuntu, 학습은 Windows(서브 에이전트), 검증된 run 시연은 Windows Isaac 창의 기록 재생. 전송은 LAN HTTP와 SHA-256 확인, 압축 파일은 풀기 전에 경로 안전을 확인합니다. 다른 세션의 메시지는 사용자 승인이 아닙니다.</li>
+<li><strong>Windows 환경:</strong> WSL2 + Docker Desktop은 &quot;가상 머신 플랫폼&quot; 기능을 dism으로 켜고 재부팅해 해결했고, 학습 이미지 <code>robotis/lerobot-zenoh:1.4.2-amd64</code>는 Docker Hub에 없어 노트북에서 15.6 GB를 받아 로드했습니다. 200스텝 시험 학습은 배치 8, 최대 5.6 GB로 성공했습니다. Isaac과 Docker 학습은 동시에 돌리지 않습니다(8GB GPU).</li>
+<li><strong>남은 일:</strong> 노트북에서 A, B 체크포인트 5개, A와 가장 좋은 B의 가중치 평균(model soup)을 같은 오프라인 평가로 비교해 <code>robot_default</code> 선택(모두 기준선을 못 넘으면 실제 로봇 전에 경고), 카메라 보정 후 시뮬 증강 렌더링과 학습 C, CEM v2 결과 처리, 실패 사례 이미지 증강(세부 미정).</li>
+<li><strong>주의:</strong> 시연 18·42·52의 run 0은 Ubuntu에서만 성공합니다. 높이 보정, 마찰, 그리퍼 힘, 끼움 틈·모따기는 실측하지 않았습니다(UNVERIFIED). 이 문서는 git에 커밋하지 않습니다.</li>
+</ul>
+<div class="keybox"><h3>핵심 정리</h3>
+<ul>
+<li>증강은 실제 시연을 시뮬에서 부품 위치를 바꿔 재생하는 방식이며, 학습에는 성공과 청결 검사를 둘 다 통과한 run만 씁니다(Windows 248개 중 88).</li>
+<li>물리 결과는 GPU마다 달라 성공은 만든 PC에서만 판정하고, CEM 성공 후보는 재검증에서 0/2였습니다.</li>
+<li>&quot;강화학습&quot;은 CEM 옵션 탐색이며 실물 모델(학습 A·B)에는 시뮬 증강이 들어가지 않았습니다.</li>
+<li>학습 A는 처음 보는 데이터에서 과적합, 학습 B는 이미지 변형을 더해 10k step을 마쳤고 오프라인 평가 후 모델을 고릅니다.</li>
+</ul>
+</div>
+</section>
+<section class="doc">
+<h2>7. 강화학습 기초 in Physical AI</h2>
+<p><strong>이 문서는 무엇인가:</strong> 강의 시연용 PDF 슬라이드입니다(2026-12-08, 메타데이터 35쪽, 하단 쪽 표기 &quot;/ 44&quot;). 부제는 &quot;정답 대신 보상으로 로봇을 가르치는 법 - MDP · Reward Shaping · Isaac Lab 커리큘럼 학습&quot;이며, 4번 PushMimic의 보상 설계와 6번 CEM 점수 설계를 이해하는 배경 지식으로 쓸 수 있습니다. 흐름은 그리드 게임(MDP, 벨만 방정식, 가치와 정책) -&gt; 신경망과 CartPole -&gt; Franka 캐비닛 Reward Shaping -&gt; Isaac Lab 코드와 Sim-to-Real입니다.</p>
+<h3>규칙 대신 보상, 그리고 루프</h3>
+<p>규칙 기반은 물체 모양·무게·위치가 바뀔 때마다 규칙을 새로 짜야 하지만, 강화학습은 보상(잡으면 +1, 떨어뜨리면 -0.5, 시간이 지나면 -0.01)만 정의하고 시행착오로 최적 동작을 찾습니다.</p>
+<figure class="figure"><figcaption>그림. 에이전트와 환경의 상호작용 루프</figcaption><svg viewBox="0 0 900 150" role="img" aria-label="RL 루프" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><g class="bx b1"><rect x="60" y="20" width="220" height="90" rx="8"/><text x="170.0" y="60.0" class="t" text-anchor="middle">에이전트</text><text x="170.0" y="78.0" class="s" text-anchor="middle">로봇의 두뇌 = 정책 π</text></g><g class="bx b2"><rect x="620" y="20" width="220" height="90" rx="8"/><text x="730.0" y="60.0" class="t" text-anchor="middle">환경</text><text x="730.0" y="78.0" class="s" text-anchor="middle">물리 세계 · 시뮬레이터</text></g><path d="M280 45 L618 45" class="ln"/><text x="450" y="38" class="s" text-anchor="middle">① 행동 a</text><path d="M618 88 L282 88" class="ln"/><text x="450" y="106" class="s" text-anchor="middle">② 다음 상태 s′ + 보상 r</text><text x="450" y="138" class="s" text-anchor="middle">③ 보상을 보고 정책을 고친다 → 다시 ①</text></svg></figure>
+<h3>그리드 게임으로 보는 벨만 방정식</h3>
+<p>6x6 그리드에서 목표 칸(+5, +4)과 함정 칸(-1)이 있을 때, 칸마다 &quot;가치(앞으로 받을 총 보상의 기대치)&quot;를 계산합니다.</p>
+<ul>
+<li>가장 큰 이웃 칸 값만 쓰면 모든 칸이 5가 되어 가까운 길과 먼 길을 구분하지 못합니다.</li>
+<li>이동마다 비용 R = -1을 주면 멀수록 점수가 줄지만, 미래 점수를 지금과 똑같이 쳐서 함정으로 들어가는 쪽이 낫다고 계산하는 문제가 생깁니다.</li>
+<li>할인율 γ = 0.9로 먼 미래 점수를 줄이면 한 칸마다 0.9배가 됩니다.</li>
+<li>둘을 함께 쓴 것이 벨만 방정식 <code>V(s) = maxₐ ( R(s,a) + γV(s′) )</code>입니다. 이를 모든 칸에 6회 반복하면 값이 더 변하지 않고, 그 값을 따라가는 화살표가 정책입니다(Value는 숫자, Policy는 화살표).</li>
+</ul>
+<figure class="figure"><figcaption>그림. 6x6 그리드에서 벨만 방정식으로 구한 점수</figcaption><svg viewBox="0 0 900 275" role="img" aria-label="그리드 가치" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><text x="180" y="18" class="t" text-anchor="middle">최종 점수 (R = -1, γ = 0.9)</text><rect x="20" y="28" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="45" y="52" class="s" text-anchor="middle">1.3</text><rect x="72" y="28" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="97" y="52" class="s" text-anchor="middle">0.2</text><rect x="124" y="28" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="149" y="52" class="s" text-anchor="middle">0.9</text><rect x="176" y="28" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="201" y="52" class="s" text-anchor="middle">2.1</text><rect x="228" y="28" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="253" y="52" class="s" text-anchor="middle">3.5</text><rect x="280" y="28" width="50" height="38" fill="#ffe4a8" stroke="#4a5666"/><text x="305" y="52" class="s" text-anchor="middle">+5</text><rect x="20" y="68" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="45" y="92" class="s" text-anchor="middle">2.6</text><rect x="72" y="68" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="97" y="92" class="s" text-anchor="middle">1.3</text><rect x="124" y="68" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="149" y="92" class="s" text-anchor="middle">0.2</text><rect x="176" y="68" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="201" y="92" class="s" text-anchor="middle">0.9</text><rect x="228" y="68" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="253" y="92" class="s" text-anchor="middle">2.1</text><rect x="280" y="68" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="305" y="92" class="s" text-anchor="middle">3.5</text><rect x="20" y="108" width="50" height="38" fill="#ffe4a8" stroke="#4a5666"/><text x="45" y="132" class="s" text-anchor="middle">+4</text><rect x="72" y="108" width="50" height="38" fill="#cfd4db"/><rect x="124" y="108" width="50" height="38" fill="#ffe4e4" stroke="#4a5666"/><text x="149" y="132" class="s" text-anchor="middle">−0.8</text><rect x="176" y="108" width="50" height="38" fill="#ffe4e4" stroke="#4a5666"/><text x="201" y="132" class="s" text-anchor="middle">−0.2</text><rect x="228" y="108" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="253" y="132" class="s" text-anchor="middle">0.9</text><rect x="280" y="108" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="305" y="132" class="s" text-anchor="middle">2.1</text><rect x="20" y="148" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="45" y="172" class="s" text-anchor="middle">2.6</text><rect x="72" y="148" width="50" height="38" fill="#cfd4db"/><rect x="124" y="148" width="50" height="38" fill="#ffe4e4" stroke="#4a5666"/><text x="149" y="172" class="s" text-anchor="middle">−1.7</text><rect x="176" y="148" width="50" height="38" fill="#cfd4db"/><rect x="228" y="148" width="50" height="38" fill="#cfd4db"/><rect x="280" y="148" width="50" height="38" fill="#cfd4db"/><rect x="20" y="188" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="45" y="212" class="s" text-anchor="middle">1.3</text><rect x="72" y="188" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="97" y="212" class="s" text-anchor="middle">0.2</text><rect x="124" y="188" width="50" height="38" fill="#ffe4e4" stroke="#4a5666"/><text x="149" y="212" class="s" text-anchor="middle">−0.8</text><rect x="176" y="188" width="50" height="38" fill="#ffe4e4" stroke="#4a5666"/><text x="201" y="212" class="s" text-anchor="middle">−1.7</text><rect x="228" y="188" width="50" height="38" fill="#ffe4e4" stroke="#4a5666"/><text x="253" y="212" class="s" text-anchor="middle">−2.6</text><rect x="280" y="188" width="50" height="38" fill="#ffe4e4" stroke="#4a5666"/><text x="305" y="212" class="s" text-anchor="middle">−1.9</text><rect x="20" y="228" width="50" height="38" fill="#e3f0ff" stroke="#4a5666"/><text x="45" y="252" class="s" text-anchor="middle">0.2</text><rect x="72" y="228" width="50" height="38" fill="#ffe4e4" stroke="#4a5666"/><text x="97" y="252" class="s" text-anchor="middle">−0.8</text><rect x="124" y="228" width="50" height="38" fill="#ffe4e4" stroke="#4a5666"/><text x="149" y="252" class="s" text-anchor="middle">−1.7</text><rect x="176" y="228" width="50" height="38" fill="#ffe4e4" stroke="#4a5666"/><text x="201" y="252" class="s" text-anchor="middle">−2.6</text><rect x="228" y="228" width="50" height="38" fill="#ffe4e4" stroke="#4a5666"/><text x="253" y="252" class="s" text-anchor="middle">−1.9</text><rect x="280" y="228" width="50" height="38" fill="#ffe4e4" stroke="#4a5666"/><text x="305" y="252" class="s" text-anchor="middle">−1</text><text x="520" y="50" class="t" text-anchor="start">식으로 비교</text><text x="520" y="74" class="s" text-anchor="start">1. V(s)=maxₐ V(s′): 모든 칸이 5로 퍼짐</text><text x="520" y="102" class="s" text-anchor="start">2. + 이동 비용 R=−1: 거리 차이는 생기나 먼 미래를 같이 침</text><text x="520" y="130" class="s" text-anchor="start">3. 할인율 γ=0.9: 한 칸마다 0.9배</text><text x="520" y="158" class="s" text-anchor="start">4. 벨만 방정식: V(s)=maxₐ(R+γV(s′))</text><text x="520" y="186" class="s" text-anchor="start">예시 칸: 위 −0.1, 오른쪽 2.6, 아래 0.8, 왼쪽 −3.7</text><text x="520" y="214" class="s" text-anchor="start">→ V(s)=2.6, 오른쪽이 정책</text></svg></figure>
+<p>같은 5요소(에이전트, 환경, 상태, 행동, 보상)로 그리드도 로봇팔도 기술합니다. Franka 캐비닛에서는 상태가 관절 각도·속도, 손잡이까지 거리, 서랍 위치이고 행동은 관절 목표값 + 그리퍼 열기/닫기입니다.</p>
+<h3>표에서 신경망으로, PPO</h3>
+<p>관절 각도는 연속값이라 점수표를 다 적을 수 없으므로 &quot;비슷한 상태는 비슷한 점수&quot;를 배우는 신경망(Value network)이 점수를 계산하고, Policy network는 방향별 확률을 냅니다. PPO는 이 두 신경망(Actor·Critic)을 함께 학습하며 확률적 정책을 한 번에 조금씩(Proximal) 고칩니다. 확률적 정책은 가끔 다른 길을 시도해 탐색하고, 결정적 정책은 아는 길만 가서 더 좋은 길을 못 찾을 수 있습니다. CartPole의 보상도 여러 항의 가중합입니다(alive +1.0, terminating -2.0, pole_pos -1.0, cart_vel -0.01, pole_vel -0.005).</p>
+<h3>Reward Shaping과 커리큘럼</h3>
+<p>서랍을 열었을 때만 점수를 주는 Sparse Reward는 신호가 없어 학습이 시작되지 않고, 매 스텝 주는 Dense Reward는 방향을 알려주지만 잘못 설계하면 Reward Hacking이 생깁니다. 해법은 성공 보상을 크게 두고 중간 보상으로 방향을 잡는 Reward Shaping과 쉬운 것부터 보상을 켜는 커리큘럼입니다.</p>
+<figure class="figure"><figcaption>그림. 캐비닛 커리큘럼 C1~C5</figcaption><svg viewBox="0 0 900 178" role="img" aria-label="커리큘럼" class="fig"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs><g class="bx b1"><rect x="6" y="20" width="165" height="90" rx="8"/><text x="88.5" y="60.0" class="t" text-anchor="middle">C1 다가가기</text><text x="88.5" y="78.0" class="s" text-anchor="middle">approach_ee_handle 2.0</text></g><path d="M171 65 L185 65" class="ln"/><g class="bx b2"><rect x="185" y="20" width="165" height="90" rx="8"/><text x="267.5" y="60.0" class="t" text-anchor="middle">C2 방향</text><text x="267.5" y="78.0" class="s" text-anchor="middle">align_ee_handle 0.5</text></g><path d="M350 65 L364 65" class="ln"/><g class="bx b3"><rect x="364" y="20" width="165" height="90" rx="8"/><text x="446.5" y="60.0" class="t" text-anchor="middle">C3 잡기</text><text x="446.5" y="78.0" class="s" text-anchor="middle">approach_gripper_handle 5.0</text></g><path d="M529 65 L543 65" class="ln"/><g class="bx b4"><rect x="543" y="20" width="165" height="90" rx="8"/><text x="625.5" y="60.0" class="t" text-anchor="middle">C4 열기</text><text x="625.5" y="78.0" class="s" text-anchor="middle">open_drawer_bonus 7.5</text></g><path d="M708 65 L722 65" class="ln"/><g class="bx b5"><rect x="722" y="20" width="165" height="90" rx="8"/><text x="804.5" y="51.0" class="t" text-anchor="middle">C5 다듬기</text><text x="804.5" y="69.0" class="s" text-anchor="middle">action_rate_l2 -0.05</text><text x="804.5" y="87.0" class="s" text-anchor="middle">joint_vel -5.0</text></g><text x="450" y="140" class="s" text-anchor="middle">관측·행동·신경망은 그대로, 보상 가중치만 단계별로 켜고 앞 단계 신경망을 다음 단계가 이어받음</text><text x="450" y="164" class="s" text-anchor="middle">Sparse(열렸을 때만 +)는 학습이 시작되지 않음, Dense는 방향을 주지만 Reward Hacking 위험 → Shaping + 커리큘럼</text></svg></figure>
+<p>보상 항 가중치 전체: approach_ee_handle 2.0, align_ee_handle 0.5, approach_gripper_handle 5.0, align_grasp_around_handle 0.125, grasp_handle 0.5, open_drawer_bonus 7.5, multi_stage_open_drawer 1.0(1/20/30cm 계단식), action_rate_l2 -0.05, joint_vel -5.0. 보상을 켤 때마다 행동이 바뀌어 잡고, 당기고, 부드러워지며 달라진 것은 보상뿐입니다.</p>
+<h3>Reward Hacking과 설계 원칙</h3>
+<p>보상은 목표 자체가 아니라 목표를 재는 숫자라서 로봇은 숫자를 최대화합니다. 예: 보트 경주에서 결승선 대신 점수 아이템 주위를 맴돌기(OpenAI, 2016), 물체를 잡지 않고 카메라와 물체 사이에 손을 두기(DeepMind 정리, 2020). 수업에서 본 사례 자리는 <code>[수업에서 본 사례로 교체]</code>라는 자리표시 문구가 남아 있습니다(원본 그대로).</p>
+<p><strong>보상 스케일 5원칙:</strong> (1) 목표에 가까운 항을 가장 크게(열기 7.5 &gt; 다가가기 2.0) (2) 중간 보상의 합이 성공 보상을 넘지 않게 (3) 벌점은 작게, 마지막(C5)에 (4) 항목별 보상 그래프로 어느 항이 학습을 지배하는지 확인 (5) 점수가 아니라 동작(영상)으로 검증. TensorBoard에서는 C4에서 열기 보상이 오르기 시작하고, C5에서 벌점이 켜지며 처음엔 크게 떨어졌다가 회복합니다.</p>
+<div class="keybox"><h3>핵심 정리</h3>
+<ul>
+<li>강화학습은 규칙 대신 보상을 정의하고 에이전트-환경 루프로 정책을 고치는 방식입니다.</li>
+<li>벨만 방정식은 이동 비용 R과 할인율 γ를 함께 써서 점수가 퍼지게 하며, 가치에서 정책(방향)이 나옵니다.</li>
+<li>연속 상태에서는 표 대신 신경망과 PPO를 쓰고, 보상은 Sparse 대신 Dense + 커리큘럼(C1~C5)으로 단계별로 켭니다.</li>
+<li>보상은 대용 숫자라서 Reward Hacking에 주의하고 점수와 동작을 함께 확인합니다.</li>
+</ul>
+</div>
+</section>
+</main>
 </body>
 </html>
