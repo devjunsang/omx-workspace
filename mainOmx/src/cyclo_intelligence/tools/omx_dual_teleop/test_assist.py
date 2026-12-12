@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import assist as assist_module  # noqa: E402
 from assist import CONFIG, HOLD_MAX_S, AssistLogic, forward_kinematics, quarter  # noqa: E402
 
 DT = 0.01
@@ -345,3 +346,15 @@ def test_failed_pick_gives_the_arm_back():
     assert rig.logic.command('pick 0.15 0.08 0.4', rig.t)[0]
     rig.run(0.69, 20.0, arm=home)
     assert rig.logic.misses == 1 and rig.logic.job is None and rig.out == home + [0.69]
+
+
+def test_planning_is_fast_enough_for_the_stale_check():
+    import time
+    tip = forward_kinematics(URDF_ARM)
+    home = CONFIG['right']['start']
+    for x, y in ((0.22, 0.17), (0.15, 0.05), (0.40, 0.00)):
+        logic = AssistLogic('right', tip)
+        logic.step(home, home, 1.0)
+        start = time.perf_counter()
+        logic.command(f'move {x} {y} 0.4 0.18 0.13 1.0', 1.0)
+        assert time.perf_counter() - start < assist_module.STATE_STALE_S / 2

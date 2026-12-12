@@ -186,19 +186,40 @@ def move_tip(tip, q, goal, most=0.45):
     return None
 
 
-def reach(tip, goal, wrist, pitches=PICK_PITCHES, near=None):
-    """Joints with the hand pointing down at goal and joint5 - joint1 = wrist, or None."""
+def in_range(q):
+    return all(low <= v <= high for v, (low, high) in zip(q, JOINT_RANGE))
+
+
+def stretched(tip, goal, pitch):
+    """True when goal is too far for the two long links with the hand at this pitch."""
+    side = lambda a, b, c: (lambda p: (p[0], p[2]))(tip([0.0, a, b, c, 0.0]))
+    all_, pi = side(0, 0, 0), math.pi
+    upper, fore, hand = ([(a - b) / 2 for a, b in zip(all_, side(*q))] for q in ((pi, -pi, 0), (0, pi, -pi), (0, 0, pi)))
+    base = [t - u - f - h for t, u, f, h in zip(all_, upper, fore, hand)]
+    c, s = math.cos(pitch), math.sin(pitch)
+    wrist = (math.hypot(*goal[:2]) - c * hand[0] - s * hand[1], goal[2] + s * hand[0] - c * hand[1])
+    return math.dist(wrist, base) > math.hypot(*upper) + math.hypot(*fore) - 0.001
+
+
+def point_down(tip, goal, pitches=PICK_PITCHES, near=None):
+    """Joints with the hand pointing down at goal, wrist straight; the first pitch that works.
+    Stops at the first solution: the joint states wait while this runs (0.3 s is too long)."""
     around = math.atan2(goal[1], goal[0])
+    seeds = [(near[1], near[2])] if near else []
     for pitch in pitches:
-        found = []
-        for a, b in ((-1.2, 1.2), (-0.5, 0.8), (0.0, 0.9), (0.2, 0.2), (0.5, -0.3), (0.4, -0.8)):
-            q = move_tip(tip, [around, a, b, pitch - a - b, wrist + around], goal, 9.0)
-            q = q and move_tip(tip, q[:4] + [wrist + q[0]], goal, 9.0)
-            if q and all(low <= v <= high for v, (low, high) in zip(q, JOINT_RANGE)) and abs(q[4]) <= WRIST_MAX_RAD:
-                found.append(q)
-        if found:
-            return min(found, key=lambda q: max(abs(a - b) for a, b in zip(q[:4], near or q[:4])))
+        if stretched(tip, goal, pitch):
+            continue
+        for a, b in seeds + [(0.2, 0.2), (-0.5, 0.8), (0.5, -0.3), (-1.2, 1.2), (0.0, 0.9), (0.4, -0.8)]:
+            q = move_tip(tip, [around, a, b, pitch - a - b, 0.0], goal, 9.0)
+            if q and in_range(q):
+                return q
     return None
+
+
+def turned(tip, q, goal, wrist):
+    """q with joint5 - joint1 = wrist and the tip still at goal, or None."""
+    q = q and move_tip(tip, q[:4] + [wrist + q[0]], goal, 9.0)
+    return q if q and in_range(q) and abs(q[4]) <= WRIST_MAX_RAD else None
 
 
 class AssistLogic:
@@ -290,19 +311,23 @@ class AssistLogic:
         turn = v[5] if words[0] == 'move' else 0.0
         if abs(turn) > math.pi / 2 + 1e-3:
             return False, 'turn at most a quarter per move'
+        low, high = (*goal, PICK_Z), (*goal, OVER_Z)
+        down = point_down(self.tip, low)
+        pitch = down and sum(down[1:4])
+        over = down and point_down(self.tip, high, (pitch, *(p for p in (*PICK_PITCHES, 1.05) if p < pitch)), down)
+        spot = lay = None
+        if over and words[0] == 'move':                       # lay it down as level as it was taken
+            spot = (*v[3:5], LAY_Z)
+            lay = point_down(self.tip, spot, (pitch,), down)
         best = None
-        for k in range(-3, 4):                                # the same grip, hand turned by k steps
+        for k in range(-3, 4) if over and (lay or not spot) else ():     # same grip, hand turned by k steps
             wrist = v[2] + k * step
-            down = reach(self.tip, (*goal, PICK_Z), wrist)
-            over = down and reach(self.tip, (*goal, OVER_Z), wrist, (sum(down[1:4]), *PICK_PITCHES, 1.05), down)
-            lay = down
-            if over and words[0] == 'move':
-                pitch = sum(down[1:4])                        # lay it down as level as it was taken
-                lay = reach(self.tip, (*v[3:5], LAY_Z), wrist + turn, (pitch,))
-            if over and lay:
-                cost = max(abs(down[4]), abs(lay[4]))
-                if best is None or cost < best[0]:
-                    best = cost, down, over, wrist
+            if abs(wrist + down[0]) > WRIST_MAX_RAD:
+                continue
+            a, b = turned(self.tip, down, low, wrist), turned(self.tip, over, high, wrist)
+            c = turned(self.tip, lay, spot, wrist + turn) if spot else a
+            if a and b and c and (best is None or max(abs(a[4]), abs(c[4])) < best[0]):
+                best = max(abs(a[4]), abs(c[4])), a, b, wrist
         if best is None:
             return False, 'out of reach'
         _, down, over, wrist = best
@@ -318,9 +343,9 @@ class AssistLogic:
         _, spot, wrist = self.job
         here, pitch = self.tip(actual[:5]), sum(actual[1:4])
         pitches = (pitch, pitch - 0.1, pitch - 0.2, pitch - 0.3)
-        up = reach(self.tip, (*here[:2], OVER_Z), actual[4] - actual[0], pitches, actual)
-        over = reach(self.tip, (*spot, OVER_Z), wrist, pitches, up)
-        down = reach(self.tip, (*spot, LAY_Z), wrist, pitches, over)
+        points = (*here[:2], OVER_Z), (*spot, OVER_Z), (*spot, LAY_Z)
+        up, over, down = (turned(self.tip, point_down(self.tip, p, pitches, actual), p, w)
+                          for p, w in zip(points, (actual[4] - actual[0], wrist, wrist)))
         if not (up and over and down):
             return False
         path = [((*here[:2], OVER_Z), up, LIFT_VEL), ((*spot, OVER_Z), over, CARRY_VEL), ((*spot, LAY_Z), down, LIFT_VEL)]
