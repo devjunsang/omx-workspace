@@ -15,7 +15,9 @@ GOAL_PX = (316, 264)                 # box centre in the right_T demos
 GOAL_OK_PX = 45                      # about 3 cm
 PIXEL_TO_XY = {'left': ((-4.9e-05, 0.000803, -0.062615), (0.000800, 0.000116, -0.506569)),
                'right': ((-7.9e-05, 0.000832, -0.078388), (0.000873, 3.7e-05, -0.070461))}
-MISSES_BEFORE_RETRY, MAX_RETRIES = 3, 4
+# A missed T is usually pushed away and turned: look again at once (rand4_Test).
+MISSES_BEFORE_RETRY, MAX_RETRIES = {'left': 3, 'right': 1}, 4
+WORK_MAX_S = 60.0                    # longest wait for a grasp in the good runs: 27 s
 BACK_OFF_S = 0.2                     # assist.py lifts the hand itself after releasing
 HOLE_DARK_PX = 25
 FOLDED_M = 0.085                     # hand this close to its base: out of the camera's way
@@ -87,6 +89,7 @@ class AutoPlan:
         """What to do with the T (parts[0]) and the box (parts[1]) as they lie now."""
         part, box = parts
         if self._t_ok(part):
+            self.moves = 0
             return self._begin('right' if self._box_ok(box) else 'left', parts, status)
         if not self._box_ok(box) and math.dist(box, T_PX) < CROWDED_PX:      # the box is in the way: it goes first
             if math.dist(part, GOAL_PX) < CROWDED_PX:
@@ -116,6 +119,7 @@ class AutoPlan:
 
     def _look(self, parts, status):
         self.seen = {k: status[self.side][k] for k in ('misses', 'lost', 'released')}
+        self.work_t = None
         part = parts[0] if self.side == 'right' else parts[-1]
         said = f'{self.side}: part at {part[0]:.0f},{part[1]:.0f}'
         extra, angle = [], ()
@@ -155,8 +159,11 @@ class AutoPlan:
                 self.state, self.t = 'back_off', now
                 return [('say', f'{self.side}: released')]
             bad = mine['misses'] + mine['lost'] - self.seen['misses'] - self.seen['lost']
-            if bad >= MISSES_BEFORE_RETRY and mine['mode'] == 'PASS':
+            if bad >= MISSES_BEFORE_RETRY[self.side] and mine['mode'] == 'PASS':
                 return self._fold(now, mine, f'{bad} missed grasps')
+            self.work_t = now if self.work_t is None else self.work_t
+            if now - self.work_t > WORK_MAX_S and mine['mode'] == 'PASS':
+                return self._fold(now, mine, f'no grasp in {WORK_MAX_S:.0f} s')
         elif self.state == 'job':
             if mine['jobs'] == self.seen['jobs']:             # not taken yet
                 self.job_t = now if self.job_t is None else self.job_t
@@ -172,6 +179,9 @@ class AutoPlan:
                 return [('say', f'{self.side}: {self.task} done')]
             if mine['mode'] == 'PASS':
                 return self._fold(now, mine, f'{self.task} failed')
+        elif self.state == 'back_off' and mine['mode'] == 'RETRY':      # assist.py folds by itself
+            self.state, self.t, self.before, self.refolds = 'fold', now, -1, 0
+            return [('say', f'{self.side}: folding, check the result')]
         elif self.state == 'back_off' and now - self.t >= BACK_OFF_S and mine['mode'] == 'PASS':
             return self._fold(now, mine, 'check the result')
         elif self.state == 'fold':

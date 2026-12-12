@@ -260,7 +260,7 @@ def wrist(q):
 def test_wrist_turns_to_the_box_faces_above_the_box(off):
     rig = Rig()
     rig.logic.tip = planar_tip
-    rig.logic.cfg = {**rig.logic.cfg, 'grasp_pitch': None}
+    rig.logic.cfg = {**rig.logic.cfg, 'grasp_pitch': None, 'take_over_z': None}     # as the left hand
     rig.run(0.5, 0.3)
     x, y, _ = planar_tip(rig.actual)
     start = wrist(rig.actual)
@@ -358,3 +358,57 @@ def test_planning_is_fast_enough_for_the_stale_check():
         start = time.perf_counter()
         logic.command(f'move {x} {y} 0.4 0.18 0.13 1.0', 1.0)
         assert time.perf_counter() - start < assist_module.STATE_STALE_S / 2
+
+
+def near_t(side_m, height=0.06):
+    """Right hand near an aimed T, real link lengths; the policy never asks to close."""
+    rig = Rig(stop=0.05)
+    tip = rig.logic.tip = forward_kinematics(URDF_ARM)
+    pose = assist_module.move_tip(tip, ARM, (0.175, 0.128, height), 9.0)
+    rig.actual[:5] = pose
+    assert rig.logic.command(f'aim 0.175 {0.128 + side_m:.4f}', rig.t)[0]
+    return rig, tip, pose
+
+
+def test_t_is_taken_over_before_the_policy_hand_pushes_it():
+    rig, tip, pose = near_t(0.03)
+    for _ in range(1500):
+        rig.run(0.6, DT, arm=pose)
+        x, y, z = tip(rig.actual[:5])
+        assert math.dist((x, y), (0.175, 0.158)) < 0.006 or z > 0.055       # down only over the T
+        if rig.logic.mode == 'CLOSING':
+            break
+    assert rig.logic.mode == 'CLOSING'
+    assert math.dist(tip(rig.actual[:5]), (0.175, 0.158, CONFIG['right']['grasp_z'])) < 0.006
+    assert abs(sum(rig.actual[1:4]) - CONFIG['right']['grasp_pitch']) < 0.02
+
+
+def test_t_is_not_taken_by_a_wrong_side():
+    rig, _, pose = near_t(0.05)                               # rand4_Test: closed 4.6 cm away
+    rig.run(0.6, 0.5, arm=pose)
+    assert rig.run(-0.15, 3.0, arm=pose)[5] >= CONFIG['right']['open_rad']
+    assert rig.logic.misses == 1 and rig.logic.holds == 0
+    rig.logic.command('aim 0.175 0.128', rig.t)              # looked again: free to grasp
+    rig.run(0.6, 0.5, arm=pose)
+    assert rig.logic.mode == 'ALIGN'
+
+
+def test_policy_gets_no_turn_between_letting_go_and_folding():
+    rig, arm = carried()
+    modes = []
+    for _ in range(6000):
+        rig.run(0.5, DT, arm=[v - 0.5 for v in arm])
+        modes.append(rig.logic.mode)
+        if rig.logic.released and modes[-1] == 'PASS':
+            break
+    kept = [m for i, m in enumerate(modes) if not i or m != modes[i - 1]]
+    assert kept[-3:] == ['ALIGN', 'RETRY', 'PASS'] and rig.logic.released == 1
+
+
+def test_fold_starts_from_the_arm_not_from_a_far_policy_command():
+    rig = Rig()
+    rig.run(0.6, 0.1)
+    here = list(rig.actual[:5])
+    rig.logic.last_out = [v + 0.4 for v in here] + [0.6]
+    assert rig.logic.command('retry', rig.t)[0]
+    assert max(abs(a - b) for a, b in zip(rig.run(0.6, DT)[:5], here)) < 0.01

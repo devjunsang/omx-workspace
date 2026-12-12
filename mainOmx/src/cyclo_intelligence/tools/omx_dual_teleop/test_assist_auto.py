@@ -256,3 +256,26 @@ def test_t_direction_on_drawn_pictures():
     box = np.full((480, 640, 3), (120, 130, 40), 'uint8')
     cv2.rectangle(box, (182, 282), (218, 318), (250, 250, 250), -1)
     assert lie(box, (200, 300)) is None
+
+
+def test_right_looks_again_after_one_miss_or_a_long_wait():
+    w = World((T, GOAL))
+    w.step()
+    w.status['right']['misses'] = 1
+    assert ('retry', 'right') in w.step()
+    w = World((T, GOAL))
+    w.step()
+    w.step()
+    assert ('retry', 'right') in w.step(dt=61)
+
+
+def test_fold_made_by_the_assistant_is_followed_by_the_check():
+    w = World((T, GOAL))
+    w.step()
+    w.status['right'].update(released=1, mode='RETRY')
+    w.step(parts=False)
+    assert w.kinds(w.step(parts=False)) == []                # it folds already: no second request
+    w.status['right'].update(mode='PASS', tip_xyz_m=[0.07, 0.0, 0.04])
+    w.parts = [GOAL]
+    w.step(hole=False)
+    assert w.plan.result.startswith('done')

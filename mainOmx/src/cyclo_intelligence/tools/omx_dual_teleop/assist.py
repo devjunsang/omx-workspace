@@ -51,6 +51,10 @@ CONFIG = {
               # (3 robot runs); the demo hand touched it at 0.033 (median).
               'fine_z': (0.075, 0.090),       # hover points just above the box: wait until exact
               'grasp_z': 0.034, 'grasp_pitch': 0.50, 'open_rad': 0.35,
+              # The policy hand pushed and turned the T before it asked to close (rand4_Test), so
+              # with an aim the last centimetres are taken over from this high; joint5 as in the
+              # grasps that were inserted (act7, act12, rand2, rand3: 0.00-0.09).
+              'take_over_z': 0.075, 'grasp_wrist': 0.04,
               'lift_z': 0.110, 'retreat': 2, 'approach': [
                   (0.008, -0.052, 0.096, [0.90, -0.12, 0.08, 1.40, 0.09]),
                   (0.004, -0.017, 0.093, [1.02, 0.11, -0.16, 1.51, 0.10]),
@@ -70,6 +74,7 @@ CONFIG = {
              'start': [-0.03, -1.38, 1.43, 1.45, -0.01, 0.45],
              'fine_z': (0.0, 0.0),
              'grasp_z': 0.027, 'grasp_pitch': None, 'open_rad': 0.45,
+             'take_over_z': None, 'grasp_wrist': None,
              'lift_z': 0.085, 'retreat': 0, 'approach': [
                  (0.0, 0.0, 0.085, [-0.982, 0.287, 0.005, 1.002, -0.413]),
                  (0.0, 0.0, 0.033, [-0.982, 0.287, 0.005, 1.002, -0.413])],
@@ -87,6 +92,7 @@ RETRY_OPEN_S, RETRY_VEL, RETRY_TOL, RETRY_MAX_S = 1.0, 0.3, 0.10, 12.0
 ALIGN_VEL, ALIGN_MAX_S = 0.3, 6.0                            # rad/s, s
 ALIGN_XY_M, ALIGN_DROP_M, ALIGN_JOINT_RAD = 0.04, 0.045, 0.8  # larger errors are left to the policy
 ALIGN_SKIP_M = 0.004
+TAKE_OVER_AGAIN_S = 0.2
 # The hand was 35 deg off the box faces in act10_Test: it gripped the corners and put the box
 # down turned, so the T did not fit. Larger turns than SKIP go up and over, not beside the box.
 TURN_SKIP_RAD, TURN_MAX_RAD, TURN_CLEAR_Z, TURN_MAX_S = 0.12, 0.80, 0.085, 14.0
@@ -232,6 +238,7 @@ class AssistLogic:
         self.aim = self.aim_angle = self.job = None
         self.turn, self.jobs, self.moved = 0.0, 0, 0
         self.place = self.cfg['release_xy']
+        self.tried, self.keep_open = -math.inf, False
         self.last_t = self.last_actual = None
         self.last_out = None
         self._to('PASS', 0.0, 'start')
@@ -262,6 +269,7 @@ class AssistLogic:
             if not (math.isfinite(x) and math.isfinite(y) and 0.08 < math.hypot(x, y) < 0.32):
                 return False, 'aim is outside 0.08-0.32 m from the base'
             self.aim, self.aim_angle = (x, y), angle[0] if angle else None
+            self.keep_open = False
             return True, f'aim {x:.3f} {y:.3f}'
         if name.startswith('place'):
             try:
@@ -285,7 +293,10 @@ class AssistLogic:
                 return False, f'retry refused in {self.mode}' + (' (release first)' if self.mode == 'HOLD' else '')
             if self.last_out is None:
                 return False, 'no policy command yet'
-            self.target = list(self.last_out)
+            # Start from where the arm is, not from a policy command it has not reached yet.
+            arm = (self.last_actual or self.last_out)[:5]
+            near = max(abs(a - b) for a, b in zip(arm, self.last_out)) < 0.15
+            self.target = list(self.last_out) if near else list(arm) + [self.last_out[5]]
             self.retries += 1
             self._to('RETRY', now, 'retry command')
         elif name == 'pass':
@@ -332,6 +343,7 @@ class AssistLogic:
             return False, 'out of reach'
         _, down, over, wrist = best
         self.jobs += 1
+        self.aim, self.keep_open = None, False               # the part will not be there any more
         self._start_path(actual, [((*goal, OVER_Z), over, CARRY_VEL), ((*goal, PICK_Z), down, LIFT_VEL)],
                          self.cfg['start'][5], 'close', now, f'{words[0]} from above', check=False)
         self.limit = PLACE_MAX_S
@@ -380,6 +392,20 @@ class AssistLogic:
     def _pass(self, policy, actual, now, dt):
         if policy[5] > OPEN_CMD and actual[5] > OPEN_CMD:
             self.armed = True
+        guided = self.aim and self.cfg['take_over_z']
+        if guided and self.armed and not self.keep_open and now - self.tried >= TAKE_OVER_AGAIN_S:
+            here = self.tip(actual[:5])
+            if here[2] <= self.cfg['take_over_z'] and math.dist(here[:2], self.aim) <= ALIGN_XY_M:
+                self.tried = now
+                if self._start_take_over(actual, here, now):
+                    return self._align(policy, actual, now, dt)
+        if guided and self.armed and policy[5] < CLOSE_CMD and (
+                math.dist(self.tip(actual[:5])[:2], self.aim) > ALIGN_XY_M):
+            self.keep_open = True            # it would take the part by a wrong side (rand4_Test)
+            self.misses += 1
+            self._to('PASS', now, 'close refused: too far from the part')
+        if self.keep_open:
+            return policy[:5] + [max(policy[5], self.cfg['open_rad'])]
         if self.armed and policy[5] < CLOSE_CMD:
             x, y, z = self.tip(actual[:5])
             goal = (*(self.aim or (x, y)), self.cfg['grasp_z'])
@@ -389,6 +415,20 @@ class AssistLogic:
             self.frozen = list(policy[:5])
             return self.frozen + [self.cfg['hold_cmd']]
         return policy
+
+    def _start_take_over(self, actual, here, now):
+        """Up, over the part, straight down with the hand as in the demos, then close."""
+        goal, clear = (*self.aim, self.cfg['grasp_z']), max(here[2], TURN_CLEAR_Z)
+        ready = list(actual[:4]) + [self.cfg['grasp_wrist']]
+        ready[3] += self.cfg['grasp_pitch'] - sum(ready[1:4])
+        path, q = [], ready
+        for point in ((*here[:2], clear), (*goal[:2], clear), goal):
+            q = move_tip(self.tip, q, point, PLACE_JOINT_RAD)
+            if not q:
+                return False
+            path.append((point, q, ALIGN_VEL))
+        return self._start_path(actual, path, self.cfg['open_rad'], 'close', now,
+                                f'take over {math.dist(here[:2], goal[:2]) * 100:.1f} cm from the part')
 
     def _start_align(self, actual, goal, grip, now):
         """Correct the hand before closing. False when the error is tiny, large or unreachable."""
@@ -496,8 +536,12 @@ class AssistLogic:
             error < (FINE_M if fine else REACHED_M) or now - self.t_there >= (FINE_MAX_S if fine else SETTLE_MAX_S))
         expired = now - self.since >= limit
         if there and self.opened:                             # hand is back up
+            # Fold at once: with the policy in between the hand came down again and hit the T
+            # it had just laid down (rand4_Test).
             self._to('PASS', now, self.done)
-            return policy
+            self._to('RETRY', now, 'fold after letting go')
+            self.target = list(self.target[:5]) + [self.grip]
+            return self._retry(policy, actual, now, dt)
         if there and len(self.path) > 1:
             self.path.pop(0)
             self.t_there = None
