@@ -25,6 +25,9 @@ SERVO_PITCH_DEG = 10.0  # the reference view holds near the demonstrations' pitc
 SERVO_DONE_RAD = math.radians(1.5)
 SERVO_STEP_M = 0.006  # per step; the open fingers clear the block by ~8 mm a side
 SERVO_STEP_RAD = math.radians(10)
+MIDPOINT_MIN_IOU = 0.85
+MIDPOINT_DONE_M = 0.002
+MIDPOINT_MAX_MOVES = 2
 CARRY_HEIGHT_M = 0.09
 FINGER_CLEARANCE_M = 0.002
 # Measured gripper value above this (robot frame) means something is between the fingers.
@@ -289,6 +292,46 @@ class Skills:
             closing, rotation, q = next_closing, turn * rotation, next_q
         return point, origin, rotation, closing, q
 
+    def _center_on_gripper_reference(self, part, rotation, origin, point, pre, pitch,
+                                     closing, q, reference):
+        from . import wrist
+
+        fitted_origin = origin
+        for step in range(MIDPOINT_MAX_MOVES + 1):
+            image = wrist.undistort(self.rig.wrist_image(self.side), self.rig.config, self.side)
+            camera = wrist.wrist_camera(self.rig.config, self.side, self.arm, self.current())
+            fit = wrist.grasp_midpoint_error(part, rotation, origin, point, closing,
+                                            image, camera, reference)
+            if fit is None or fit['iou'] < MIDPOINT_MIN_IOU:
+                if step:
+                    raise PlanError(f'{self.side}: could not confirm alignment after wrist correction')
+                self.log(f'{self.side}: gripper midpoint: block fit insufficient; keeping planned grasp')
+                break
+            error = fit['error_xy_m']
+            fitted_origin = np.r_[fit['origin_xy_m'], origin[2]]
+            distance = np.linalg.norm(error)
+            self.log(f'{self.side}: gripper midpoint error_xy_mm {np.round(error * 1000, 2).tolist()}, '
+                     f'fit IoU {fit["iou"]:.3f}')
+            if distance <= MIDPOINT_DONE_M:
+                break
+            if step == MIDPOINT_MAX_MOVES:
+                raise PlanError(f'{self.side}: grasp remains off the saved gripper midpoint')
+            shift = np.r_[error * min(1.0, SERVO_STEP_M / distance), 0.0]
+            next_point, next_pre = point + shift, pre + shift
+            next_q = self.solve(next_point, pitch, closing, q[4])
+            next_approach = self.solve(next_pre, pitch, closing, next_q[4])
+            seed = self.seed
+            try:
+                self.seed = next_approach
+                self._straight_ik(next_pre, next_point, pitch, closing, next_q[4], 4, clearance=True)
+            finally:
+                self.seed = seed
+            self.straight(point, pre, pitch, closing, q[4])
+            self.go(next_approach)
+            self.straight(next_pre, next_point, pitch, closing, next_q[4])
+            point, pre, q = next_point, next_pre, next_q
+        return point, fitted_origin, q
+
     def grasp(self, part, rotation, origin, point, pitch, closing, destination=None, *,
               use_grasp_servo=True, precheck_path=False, open_rad=None, before_close=None):
         """Open, approach, close on a block and lift; returns Held or None if empty.
@@ -313,13 +356,19 @@ class Skills:
                 self._straight_ik(point, lift, pitch, closing, q[4], 3, clearance=True)
             finally:
                 self.seed = seed
-        self.rig.gripper(self.side, self.open_rad if open_rad is None else open_rad, 0.3)
+        midpoint_refs = getattr(self.rig, 'grasp_midpoint_reference', None)
+        midpoint = midpoint_refs.get((self.side, part)) if midpoint_refs is not None else None
+        opening = self.open_rad if midpoint is None else midpoint['grasp_opening_rad']
+        self.rig.gripper(self.side, opening if open_rad is None else open_rad, 0.3)
         self.go(approach_q if approach_q is not None else self.solve(pre, pitch, closing, q[4]))
         self.straight(pre, point, pitch, closing, q[4])
         reference = None
-        if use_grasp_servo:
+        if use_grasp_servo and midpoint is None:
             reference = getattr(self.rig, 'grasp_view_reference', {}).get((self.side, part))
-        if reference and abs(math.degrees(pitch) - reference['pitch_deg']) > SERVO_PITCH_DEG:
+        if midpoint is not None:
+            point, origin, q = self._center_on_gripper_reference(part, rotation, origin, point, pre,
+                                                                  pitch, closing, q, midpoint)
+        elif reference and abs(math.degrees(pitch) - reference['pitch_deg']) > SERVO_PITCH_DEG:
             self.log(f'{self.side}: grasp servo skipped: pitch {math.degrees(pitch):.0f} deg vs '
                      f'reference {reference["pitch_deg"]:.0f} +- {SERVO_PITCH_DEG:.0f}')
         elif reference:

@@ -43,8 +43,6 @@ HOLDING_MIN_RAD = {'right': -0.01, 'left': None}
 # Gripper close command = the Leader fully squeezed (Task_6 left / Task_5 right demos).
 # gripper_guard still clamps it to devices.json gripper_limits_rad min.
 GRIPPER_CLOSE_RAD = {'left': -0.181, 'right': -0.199}
-# Task_6 episode 3 was open to 0.419 rad before a confirmed left U grasp.
-LEFT_SOCKET_TRIAL_OPEN_RAD = 0.42
 # Wrist view (undistorted px, wrist.block_blob) of the block between the fingers just
 # after they stopped on it in good real demonstrations: median centre, edge angle, area,
 # and the grasp pitch it holds for. Task_6 left socket top-down: 26 holds (cx IQR
@@ -101,7 +99,9 @@ class RealRig:
         self.envelope = np.asarray(JOINT_ENVELOPE_RAD, float)
         self.holding_min_rad = dict(HOLDING_MIN_RAD)
         self.gripper_close_rad = dict(GRIPPER_CLOSE_RAD)
-        self.left_socket_trial_open_rad = LEFT_SOCKET_TRIAL_OPEN_RAD
+        refs = json.loads(Path(__file__).with_name('gripper_reference.json').read_text())
+        self.grasp_midpoint_reference = {('left', 'female'): refs['left'],
+                                         ('right', 'male'): refs['right']}
         self.grasp_view_reference = dict(GRASP_VIEW_REFERENCE)
 
     # -------------------------------------------------------------------- connection

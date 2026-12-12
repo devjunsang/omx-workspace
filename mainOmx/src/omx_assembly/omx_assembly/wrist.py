@@ -260,6 +260,19 @@ def grasp_view(part, rotation, origin, image, camera, pad_z, max_shift_m=0.02):
     middle = np.mean((left + right) / 2, axis=0)
     closing = np.mean(right - left, axis=0)
     closing /= np.linalg.norm(closing)
+    fit = _fit_grasp_silhouette(part, rotation, origin, image, camera, max_shift_m)
+    if fit is None:
+        return None
+    turned, centre, iou = fit
+    # Block face direction closest to the closing axis, as a signed angle (mod 90 deg).
+    axis_x = turned.apply([1.0, 0, 0])[:2]
+    angle = math.atan2(closing[0] * axis_x[1] - closing[1] * axis_x[0], closing @ axis_x)
+    dyaw = (angle + math.pi / 4) % (math.pi / 2) - math.pi / 4
+    return {'shift_m': (centre[:2] - middle).tolist(), 'dyaw_rad': float(dyaw),
+            'iou': iou, 'middle_xy': middle.tolist()}
+
+
+def _fit_grasp_silhouette(part, rotation, origin, image, camera, max_shift_m):
     v = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)[..., 2]
     mask = _blob_near(v > BLOCK_MIN_V, camera, np.asarray(origin, float))
     if mask is None:
@@ -287,12 +300,35 @@ def grasp_view(part, rotation, origin, image, camera, pad_z, max_shift_m=0.02):
         if best is None or fit.fun < best.fun:
             best = fit
     turned, centre = pose(best.x)
-    # Block face direction closest to the closing axis, as a signed angle (mod 90 deg).
-    axis_x = turned.apply([1.0, 0, 0])[:2]
-    angle = math.atan2(closing[0] * axis_x[1] - closing[1] * axis_x[0], closing @ axis_x)
-    dyaw = (angle + math.pi / 4) % (math.pi / 2) - math.pi / 4
-    return {'shift_m': (centre[:2] - middle).tolist(), 'dyaw_rad': float(dyaw),
-            'iou': -float(best.fun), 'middle_xy': middle.tolist()}
+    return turned, centre, -float(best.fun)
+
+
+def grasp_midpoint_error(part, rotation, origin, point, closing, image, camera, reference):
+    """Measure the correction along the jaws' closing axis using the saved image column."""
+    if image.shape[1::-1] != tuple(reference['image_size_px']):
+        return None
+    x_px = reference['pad_midpoint_px'][0]
+    image_centerline = np.cross(camera.ray([x_px, 0]), camera.ray([x_px, image.shape[0] - 1]))
+    axis_xy = np.asarray(closing, float)[:2]
+    norm = np.linalg.norm(axis_xy)
+    if norm < 1e-6:
+        return None
+    axis_xy = axis_xy / norm
+    normal_component = image_centerline[:2] @ axis_xy
+    if abs(normal_component) < 1e-6:
+        return None
+    fit = _fit_grasp_silhouette(part, rotation, origin, image, camera, TOP_OUTLINE_MAX_SHIFT_M)
+    if fit is None:
+        return None
+    fitted_rotation, fitted_origin, iou = fit
+    target = fitted_origin + fitted_rotation.apply(rotation.inv().apply(point - origin))
+    target[2] = point[2]
+    distance = image_centerline @ (target - camera.position) / normal_component
+    error = distance * axis_xy
+    if not np.isfinite(error).all():
+        return None
+    return {'error_xy_m': error, 'target_px': camera.project(target)[0],
+            'origin_xy_m': fitted_origin[:2], 'iou': iou}
 
 
 def block_vs_tool(part, rotation, tool, mat_z, image, camera, closing, max_shift_m=0.025):

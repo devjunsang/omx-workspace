@@ -1,0 +1,24 @@
+{
+  "left": {
+    "camera": "camera1",
+    "image_size_px": [640, 480],
+    "inner_edges_px": [[226, 164], [603, 164]],
+    "pad_midpoint_px": [414.5, 164.0],
+    "reference_opening_rad": 0.19328,
+    "grasp_opening_rad": 0.50,
+    "source_task": "Task_scripted_TU_assembly_left_grasp_MCAP",
+    "source_episode": 4,
+    "source_frame": 657
+  },
+  "right": {
+    "camera": "camera2",
+    "image_size_px": [640, 480],
+    "inner_edges_px": [[167, 321], [563, 321]],
+    "pad_midpoint_px": [365.0, 321.0],
+    "reference_opening_rad": 0.21322,
+    "grasp_opening_rad": 0.60,
+    "source_task": "Task_5_right_T_MCAP",
+    "source_episode": 38,
+    "source_frame": 192
+  }
+}

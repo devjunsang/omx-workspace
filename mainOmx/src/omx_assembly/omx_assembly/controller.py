@@ -231,9 +231,7 @@ class Assembly:
                 return Outcome(False, reason=f'left wrist view: {look["skipped"]}')
             grasp, _, _ = self._socket_grasp(female)
             self.log('left: starting one socket grasp and lift')
-            held = self._grasp_socket(grasp, precheck_path=True,
-                                      open_rad=getattr(self.rig, 'left_socket_trial_open_rad', None),
-                                      before_close=self._record_left_preclose)
+            held = self._grasp_socket(grasp, precheck_path=True, before_close=self._record_left_preclose)
         except PlanError as error:
             return Outcome(False, reason=str(error))
         steps = ['grasp and lift attempted']

@@ -109,7 +109,7 @@ class App:
             root.bind(key, lambda _event: self.stop())
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.root.after(100, self.poll)
-        self.write('왼팔 U 파지: 하강 전 손목 카메라 윗면 외곽으로 XY 보정')
+        self.write('왼팔 U와 오른팔 T: 닫기 전 각 손목 영상의 좌우 중점으로 그리퍼 닫힘 방향 보정')
         self.write(f'최대 관절 속도 {args.max_speed} rad/s, 중력 피드포워드 '
                    f'{"켬" if args.gravity_ff else "끔"}. 물리 전원 차단/E-Stop을 손 닿는 곳에 두세요.')
 

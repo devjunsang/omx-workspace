@@ -8,6 +8,7 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 from omx_assembly.cameras import Camera
+from omx_assembly import wrist
 from omx_assembly.face_vision import (Projection, TopFaceTracker, fit_socket_faces,
                                       project_socket_top, top_face_status, top_outline_delta_xy)
 
@@ -152,3 +153,23 @@ def test_top_outline_delta_projects_observed_corners_to_the_horizontal_plane():
                                displaced[:2], atol=1e-9)
     fit.support['+z'] = (True, False, False, False)
     assert top_outline_delta_xy(camera, rotation, nominal, fit) is None
+
+
+def test_saved_gripper_row_does_not_enter_the_lateral_correction(monkeypatch):
+    camera = Camera('wrist', np.array([0., 0., .2]), np.diag([1., -1., -1.]),
+                    np.array([[500., 0., 320.], [0., 500., 240.], [0., 0., 1.]]), (640, 480))
+    rotation = Rotation.identity()
+    origin = np.zeros(3)
+    point = np.array([0., 0., .025])
+    fitted = np.array([.006, -.009, 0.])
+    image = np.zeros((480, 640, 3), dtype=np.uint8)
+    monkeypatch.setattr(wrist, '_fit_grasp_silhouette', lambda *args: (rotation, fitted, .9))
+
+    def correction(row, closing):
+        return wrist.grasp_midpoint_error('female', rotation, origin, point, closing, image, camera,
+                                          {'image_size_px': [640, 480], 'pad_midpoint_px': [320, row]})
+
+    for row in (164, 321):
+        fit = correction(row, np.array([1., 0., 0.]))
+        np.testing.assert_allclose(fit['error_xy_m'], [.006, 0.], atol=1e-9)
+    assert correction(164, np.array([0., 1., 0.])) is None
