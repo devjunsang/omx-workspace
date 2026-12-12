@@ -54,6 +54,7 @@ class AutoPlan:
     def __init__(self):
         self.side, self.state, self.retries = None, 'start', 0
         self.result = None
+        self.hands = 0
 
     def _finish(self, text):
         self.result = text
@@ -77,13 +78,17 @@ class AutoPlan:
             angle = (self.mouth[1] - GRIP_OFFSET_RAD,)
         return extra + [('aim', self.side, *hand_xy(self.side, part), *angle), ('say', said)]
 
-    def step(self, now, status, parts, hole=True, mouth=None, white=0):
+    def step(self, now, status, parts, hole=True, mouth=None, white=0, hand=False):
         """parts: centres left to right, or None when the view could not be judged.
         hole: the dark outline of the box opening is visible, so nothing is in it.
-        mouth: opening() of the box, or None. white: white_area() of the box."""
+        mouth: opening() of the box, or None. white: white_area() of the box.
+        hand: a hand is over the table; seen twice in a row it stops the run."""
         self.mouth = mouth
         if self.result:
             return []
+        self.hands = self.hands + 1 if hand else 0
+        if self.hands >= 2 and self.state != 'start':
+            return self._finish('a hand is over the table: stopped')
         if self.state == 'start':
             if not parts:
                 return []
@@ -271,7 +276,8 @@ def main():
             recent.clear()
             return None
         image = cv2.imdecode(np.frombuffer(got['image'][1], np.uint8), 1)
-        if hand_visible(image):
+        got['hand'] = hand_visible(image)
+        if got['hand']:
             recent.clear()
             return None
         got['view'] = image
@@ -309,7 +315,8 @@ def main():
             hole = bool(parts) and hole_visible(got['view'], parts[-1])
             mouth = opening(got['view'], parts[-1]) if parts else None
             white = white_area(got['view'], parts[-1]) if parts else 0.0
-            for action in plan.step(now, {s: got[s][1] for s in ('left', 'right')}, parts, hole, mouth, white):
+            for action in plan.step(now, {s: got[s][1] for s in ('left', 'right')}, parts, hole, mouth, white,
+                                    got.get('hand', False)):
                 kind, rest = action[0], action[1:]
                 if kind == 'say':
                     say(rest[0])

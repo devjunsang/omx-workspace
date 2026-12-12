@@ -174,3 +174,13 @@ def test_opening_angle_and_area_on_a_drawn_box():
         assert abs((math.degrees(angle) - deg + 45) % 90 - 45) < 3
         assert 1200 < white_area(view, (319, 261)) < 1500
     assert opening(np.full((480, 640, 3), 250, 'uint8'), (319, 261)) is None
+
+
+def test_hand_over_the_table_stops_the_run():
+    w = World((T, GOAL))
+    assert w.plan.step(0.1, w.status, None, hand=True) == []       # nothing moves yet
+    assert w.plan.step(0.3, w.status, None, hand=True) == []
+    w.step()
+    assert w.plan.step(1.0, w.status, None, hand=True) == []       # one look may be wrong
+    assert w.plan.step(1.2, w.status, None, hand=True)[0] == ('pause',)
+    assert 'hand' in w.plan.result and w.step() == []
