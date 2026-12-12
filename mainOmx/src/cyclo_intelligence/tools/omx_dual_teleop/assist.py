@@ -18,8 +18,10 @@ a policy message: when the policy stops, it stops too and the smoother goes to W
            the demo release zone, hold_max_s passes, or the operator says release
   RETRY    (operator command only) open, then fold slowly to the training start pose
 
-Commands, std_msgs/String on /omx/<side>/assist/command: release | retry | pass | aim X Y | place X Y
-(aim: where the hand should grasp, m in the arm base frame; without it only height is corrected).
+Commands, std_msgs/String on /omx/<side>/assist/command: release | retry | pass | aim X Y [ANGLE] | place X Y [TURN]
+(aim: where the hand should grasp, m in the arm base frame; without it only height is corrected;
+ANGLE: wrist direction joint5 - joint1 in rad, modulo a quarter turn, for a square part.
+TURN: extra joint5 in rad while placing, for a box that stands turned).
 Status, JSON std_msgs/String on /omx/<side>/assist/status.
 
 All numbers below come from the Task 7 demos (right_T, left_U; box goal at the
@@ -44,6 +46,7 @@ CONFIG = {
               'start': [0.00, -1.54, 1.47, 1.47, 0.01, 0.69],
               # Closes above 0.054 m missed the T, closes at 0.035-0.045 m held it
               # (3 robot runs); the demo hand touched it at 0.033 (median).
+              'fine_z': (0.075, 0.090),       # hover points just above the box: wait until exact
               'grasp_z': 0.034, 'grasp_pitch': 0.50, 'open_rad': 0.35,
               'lift_z': 0.110, 'retreat': 2, 'approach': [
                   (0.008, -0.052, 0.096, [0.90, -0.12, 0.08, 1.40, 0.09]),
@@ -62,6 +65,7 @@ CONFIG = {
     # gripped across its corner stopped at 0.163 (act2_Test) and must count as held.
     'left': {'held': (0.087, 0.300), 'hold_cmd': 0.078, 'release_xy': (0.132, -0.218),
              'start': [-0.03, -1.38, 1.43, 1.45, -0.01, 0.45],
+             'fine_z': (0.0, 0.0),
              'grasp_z': 0.027, 'grasp_pitch': None, 'open_rad': 0.45,
              'lift_z': 0.085, 'retreat': 0, 'approach': [
                  (0.0, 0.0, 0.085, [-0.982, 0.287, 0.005, 1.002, -0.413]),
@@ -80,6 +84,10 @@ RETRY_OPEN_S, RETRY_VEL, RETRY_TOL, RETRY_MAX_S = 1.0, 0.3, 0.10, 12.0
 ALIGN_VEL, ALIGN_MAX_S = 0.3, 6.0                            # rad/s, s
 ALIGN_XY_M, ALIGN_DROP_M, ALIGN_JOINT_RAD = 0.04, 0.045, 0.8  # larger errors are left to the policy
 ALIGN_SKIP_M = 0.004
+# The hand was 35 deg off the box faces in act10_Test: it gripped the corners and put the box
+# down turned, so the T did not fit. Larger turns than SKIP go up and over, not beside the box.
+TURN_SKIP_RAD, TURN_MAX_RAD, TURN_CLEAR_Z, TURN_MAX_S = 0.12, 0.80, 0.085, 14.0
+FINE_M, FINE_MAX_S = 0.0015, 3.0
 # After a grasp the policy jerked the box 3.5 cm sideways and 3 cm up in 0.4 s and it turned
 # over in the gripper (act4_Test): stand still first, then carry it here, slowly.
 CARRY_AFTER_S = 0.6
@@ -138,6 +146,11 @@ def forward_kinematics(urdf, tip='end_effector_link'):
     return solve
 
 
+def quarter(angle):
+    """The same direction of a square within +-45 deg."""
+    return (angle + math.pi / 4) % (math.pi / 2) - math.pi / 4
+
+
 def move_tip(tip, q, goal, most=0.45):
     """Joints that put the tip at goal, keeping hand pitch and wrist angle. None if not close by."""
     q, pitch = list(q), q[1] + q[2] + q[3]
@@ -172,7 +185,8 @@ class AssistLogic:
         self.cfg, self.tip = CONFIG[side], tip
         self.events = []
         self.holds = self.misses = self.lost = self.retries = self.aligns = self.released = 0
-        self.aim = None
+        self.aim = self.aim_angle = None
+        self.turn = 0.0
         self.place = self.cfg['release_xy']
         self.last_t = None
         self.last_out = None
@@ -193,21 +207,25 @@ class AssistLogic:
         """Operator/assistant request. Returns (accepted, message)."""
         if name.startswith('aim'):
             try:
-                x, y = (float(v) for v in name.split()[1:])
+                x, y, *angle = (float(v) for v in name.split()[1:])
             except ValueError:
-                return False, 'use: aim X Y'
+                return False, 'use: aim X Y [ANGLE]'
+            if len(angle) > 1 or not all(math.isfinite(v) for v in angle):
+                return False, 'use: aim X Y [ANGLE]'
             if not (math.isfinite(x) and math.isfinite(y) and 0.08 < math.hypot(x, y) < 0.32):
                 return False, 'aim is outside 0.08-0.32 m from the base'
-            self.aim = (x, y)
+            self.aim, self.aim_angle = (x, y), angle[0] if angle else None
             return True, f'aim {x:.3f} {y:.3f}'
         if name.startswith('place'):
             try:
-                x, y = (float(v) for v in name.split()[1:])
+                x, y, *turn = (float(v) for v in name.split()[1:])
             except ValueError:
-                return False, 'use: place X Y'
+                return False, 'use: place X Y [TURN]'
+            if len(turn) > 1 or not all(abs(v) <= TURN_MAX_RAD for v in turn):
+                return False, f'turn must be within +-{TURN_MAX_RAD} rad'
             if not math.dist((x, y), self.cfg['release_xy']) <= PLACE_SHIFT_M:
                 return False, 'place is too far from the demo release point'
-            self.place = (x, y)
+            self.place, self.turn = (x, y), turn[0] if turn else 0.0
             return True, f'place {x:.3f} {y:.3f}'
         if name == 'release':
             if self.mode not in ('HOLD', 'CLOSING', 'ALIGN'):
@@ -270,11 +288,28 @@ class AssistLogic:
         """Correct the hand before closing. False when the error is tiny, large or unreachable."""
         here = self.tip(actual[:5])
         side, drop = math.dist(here[:2], goal[:2]), here[2] - goal[2]
-        if side > ALIGN_XY_M or abs(drop) > ALIGN_DROP_M or max(side, abs(drop)) < ALIGN_SKIP_M:
+        if side > ALIGN_XY_M or abs(drop) > ALIGN_DROP_M or (
+                max(side, abs(drop)) < ALIGN_SKIP_M and self.aim_angle is None):
             return False
         ready = list(actual[:5])
         if self.cfg['grasp_pitch'] is not None:
             ready[3] += max(-0.4, min(0.4, self.cfg['grasp_pitch'] - sum(ready[1:4])))
+        turn, path = 0.0, []
+        if self.aim_angle is not None:
+            level = move_tip(self.tip, ready, goal, PLACE_JOINT_RAD)
+            turn = quarter(self.aim_angle - (level[4] - level[0])) if level else 0.0
+        if abs(turn) > TURN_SKIP_RAD:
+            clear = max(here[2], TURN_CLEAR_Z)
+            up = move_tip(self.tip, ready, (*here[:2], clear), PLACE_JOINT_RAD)
+            over = up and move_tip(self.tip, up[:4] + [up[4] + turn], (*goal[:2], clear), PLACE_JOINT_RAD)
+            last = over and move_tip(self.tip, over, goal, PLACE_JOINT_RAD)
+            if last and self._start_path(
+                    actual, [((*here[:2], clear), up, ALIGN_VEL), ((*goal[:2], clear), over, ALIGN_VEL),
+                             (goal, last, ALIGN_VEL)], grip, 'close', now,
+                    f'{side * 100:.1f} cm sideways, {drop * 100:.1f} cm down, wrist {math.degrees(turn):.0f} deg'):
+                return True
+        elif max(side, abs(drop)) < ALIGN_SKIP_M:
+            return False
         over = (goal[0], goal[1], max(here[2], goal[2]))
         first = move_tip(self.tip, ready, over, PLACE_JOINT_RAD)
         last = first and move_tip(self.tip, first, goal, PLACE_JOINT_RAD)
@@ -297,6 +332,7 @@ class AssistLogic:
         pitch = sum(actual[1:4])
         for k, (dx, dy, height, ready) in enumerate(self.cfg['approach']):
             ready = list(ready)
+            ready[4] += self.turn
             if self.cfg['keep_pitch']:
                 ready[3] += max(-0.3, min(0.3, pitch - sum(ready[1:4])))
             goal = (self.place[0] + dx, self.place[1] + dy, height)
@@ -313,6 +349,7 @@ class AssistLogic:
         if then == 'close' and max(abs(a - b) for a, b in zip(path[0][1], actual[:5])) > ALIGN_JOINT_RAD:
             return False
         self.path, self.grip, self.then = list(path), grip, then
+        self.limit = PLACE_MAX_S if then == 'open' else TURN_MAX_S if len(path) > 2 else ALIGN_MAX_S
         self.back = path[self.cfg['retreat'] - len(self.cfg['approach'])] if then == 'open' else None
         self.target, self.bias, self.t_there, self.opened = list(actual[:5]), [0.0] * 3, None, False
         self.aligns += 1
@@ -320,7 +357,7 @@ class AssistLogic:
         return True
 
     def _align(self, policy, actual, now, dt):
-        limit = ALIGN_MAX_S if self.then == 'close' else PLACE_MAX_S
+        limit = self.limit
         if self.then == 'open' and not self.opened:
             if actual[5] < self.cfg['held'][0] - LOST_MARGIN:
                 self.lost_since = now if self.lost_since is None else self.lost_since
@@ -343,8 +380,10 @@ class AssistLogic:
         if part == 1.0 and self.t_there is None:
             self.t_there = now
         error = math.dist(here, goal)
+        low, high = self.cfg['fine_z']
+        fine = self.then == 'open' and not self.opened and low <= goal[2] <= high
         there = self.t_there is not None and now - self.t_there >= 0.3 and (
-            error < REACHED_M or now - self.t_there >= SETTLE_MAX_S)
+            error < (FINE_M if fine else REACHED_M) or now - self.t_there >= (FINE_MAX_S if fine else SETTLE_MAX_S))
         expired = now - self.since >= limit
         if there and self.opened:                             # hand is back up
             self._to('PASS', now, 'opened in the release zone')

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from assist import CONFIG, HOLD_MAX_S, AssistLogic  # noqa: E402
+from assist import CONFIG, HOLD_MAX_S, AssistLogic, quarter  # noqa: E402
 
 DT = 0.01
 ARM = [0.63, -0.23, 1.02, -0.20, 0.01]
@@ -249,3 +249,43 @@ def test_object_is_released_at_the_place_point():
             break
     assert math.dist(opened, (*rig.logic.place, 0.06)) < 0.006
     assert rig.logic.released == 1
+
+
+def wrist(q):
+    return q[4] - q[0]
+
+
+@pytest.mark.parametrize('off', [0.6, -0.6, 0.0, math.pi / 2 + 0.05])
+def test_wrist_turns_to_the_box_faces_above_the_box(off):
+    rig = Rig()
+    rig.logic.tip = planar_tip
+    rig.logic.cfg = {**rig.logic.cfg, 'grasp_pitch': None}
+    rig.run(0.5, 0.3)
+    x, y, _ = planar_tip(rig.actual)
+    start = wrist(rig.actual)
+    assert rig.logic.command(f'aim {x:.4f} {y:.4f} {start + off:.4f}', rig.t)[0]
+    want = quarter(off)
+    for _ in range(1600):
+        rig.run(0.0, DT)
+        moving = 0.1 < abs(wrist(rig.actual) - start) < abs(want) - 0.1
+        assert not moving or planar_tip(rig.actual)[2] > 0.07
+        if rig.logic.mode == 'CLOSING':
+            break
+    assert rig.logic.mode == 'CLOSING'
+    assert abs(quarter(wrist(rig.actual) - start - off)) < 0.13
+
+
+def test_place_turn_is_added_and_limited():
+    rig, arm = carried()
+    assert not rig.logic.command('place 0.2 0.1 1.0', rig.t)[0]
+    assert not rig.logic.command('place 0.2 0.1 nan', rig.t)[0]
+    x, y = rig.logic.cfg['release_xy']
+    assert rig.logic.command(f'place {x} {y} -0.5', rig.t)[0]
+    assert rig.logic.turn == -0.5
+    rig, arm = carried()
+    rig.logic.turn = -0.5
+    for _ in range(4000):
+        rig.run(0.5, DT, arm=arm)
+        if rig.logic.mode == 'ALIGN' and rig.logic.grip > 0.2:
+            break
+    assert abs(rig.actual[4] - (rig.logic.cfg['approach'][-1][3][4] - 0.5)) < 0.02

@@ -3,8 +3,11 @@ import math
 from pathlib import Path
 import sys
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from assist_auto import GOAL_PX, MAX_RETRIES, AutoPlan, hand_xy, place_xy  # noqa: E402
+from assist_auto import (GOAL_PX, MAX_RETRIES, MOUTH_PX, MOUTH_RAD, AutoPlan, hand_xy, opening, place_xy,  # noqa: E402
+                         white_area)  # noqa: E402
 
 T, BOX, GOAL = (219, 327), (465, 377), (322, 258)
 
@@ -135,3 +138,39 @@ def test_fallen_box_stops_the_run():
     w.fold('left')
     w.parts = [T, GOAL]
     assert w.kinds(w.step(hole=False)) == ['pause'] and 'fell over' in w.plan.result
+
+
+def test_t_on_top_of_the_box_is_not_done():
+    w = World((T, GOAL))
+    w.step()
+    w.status['right']['released'] = 1
+    w.step(parts=False)
+    w.fold('right')
+    w.t += 0.2
+    w.parts = [GOAL]
+    assert w.plan.step(w.t, w.status, w.parts, False, None, 1840)[0] == ('pause',)     # act9_Test
+    assert 'not in it' in w.plan.result
+
+
+def test_turned_box_turns_the_hand():
+    w = World((T, GOAL))
+    actions = w.plan.step(0.1, w.status, w.parts, True, (MOUTH_PX, MOUTH_RAD - 0.6))
+    place = next(a for a in actions if a[0] == 'place')
+    assert math.dist(place[2:4], (0.108, 0.210)) < 1e-9 and abs(place[4] + 0.6) < 1e-9
+    w = World()
+    actions = w.plan.step(0.1, w.status, w.parts, True, (BOX, 0.37))
+    assert len(next(a for a in actions if a[0] == 'aim')) == 5
+
+
+def test_opening_angle_and_area_on_a_drawn_box():
+    cv2, np = pytest.importorskip('cv2'), pytest.importorskip('numpy')
+    for deg in (0, 20, 45, 70):
+        view = np.full((480, 640, 3), (120, 130, 40), 'uint8')
+        for size, colour, line in ((36, (250, 250, 250), -1), (23, (40, 40, 40), 2)):
+            corners = cv2.boxPoints(((318.0, 260.0), (size, size), deg)).astype('int32')
+            cv2.drawContours(view, [corners], 0, colour, line)
+        centre, angle = opening(view, (319, 261))
+        assert math.dist(centre, (318, 260)) < 1.0
+        assert abs((math.degrees(angle) - deg + 45) % 90 - 45) < 3
+        assert 1200 < white_area(view, (319, 261)) < 1500
+    assert opening(np.full((480, 640, 3), 250, 'uint8'), (319, 261)) is None
