@@ -47,3 +47,20 @@ def test_three_visible_faces_form_a_six_vertex_silhouette():
     assert not fit.outline_clipped
     assert fit.aperture_status == 'hidden'
     assert all(sum(fit.support[name]) >= 2 for name in faces)
+
+
+def test_ransac_fits_cropped_outline_without_using_frame_edge():
+    face = np.array([[-65, 35], [155, 70], [142, 190], [-46, 166]])
+    image = np.full((240, 320, 3), (118, 116, 99), dtype=np.uint8)
+    cv2.fillConvexPoly(image, face, (230, 230, 230))
+    # A small irregular contour fragment should not drag the fitted line.
+    cv2.circle(image, (154, 102), 7, (230, 230, 230), -1)
+    fit = fit_socket_faces(image, Projection({'+z': face}, aperture=None))
+    assert fit.frame_cut_sides == ('left',)
+    assert not fit.search_cut
+    assert len(fit.outer_segments) == 3
+    assert all(np.min(segment[:, 0]) >= 5 for segment in fit.outer_segments)
+    longest = max(fit.outer_segments, key=lambda s: min(s[:, 0]))
+    delta = face[2] - face[1]
+    dx, dy = (longest - face[1]).T
+    assert max(abs(dx * delta[1] - dy * delta[0])) / np.linalg.norm(delta) < 2

@@ -46,12 +46,6 @@ def annotate(image, fit):
     out = image.copy()
     if fit is None:
         return out
-    if fit.white_outline is not None:
-        height, width = out.shape[:2]
-        for a, b in zip(fit.white_outline, np.roll(fit.white_outline, -1, axis=0)):
-            same_border = np.any((np.maximum(a, b) <= 3) | (np.minimum(a, b) >= [width - 4, height - 4]))
-            if not same_border:
-                cv2.line(out, tuple(a), tuple(b), (230, 230, 230), 1, cv2.LINE_AA)
     polygons = dict(fit.projection.faces)
     if fit.projection.aperture is not None:
         polygons['aperture'] = fit.projection.aperture
@@ -79,6 +73,15 @@ def annotate(image, fit):
             if 10 < x < width - 50 and 15 < y < height - 10:
                 cv2.putText(out, name, (x - 8, y), cv2.FONT_HERSHEY_SIMPLEX, 0.62, bright, 2,
                             cv2.LINE_AA)
+    for segment in fit.outer_segments:
+        a, b = np.rint(segment).astype(int)
+        cv2.line(out, tuple(a), tuple(b), (250, 250, 250), 2, cv2.LINE_AA)
+    frame_edges = {'left': ((1, 0), (1, height - 1)),
+                   'right': ((width - 2, 0), (width - 2, height - 1)),
+                   'top': ((0, 1), (width - 1, 1)),
+                   'bottom': ((0, height - 2), (width - 1, height - 2))}
+    for side in fit.frame_cut_sides:
+        cv2.line(out, *frame_edges[side], (0, 177, 255), 2, cv2.LINE_AA)
     if fit.aperture_center_px is not None:
         center = tuple(np.rint(fit.aperture_center_px).astype(int))
         cv2.drawMarker(out, center, RIM[::-1], cv2.MARKER_CROSS, 22, 3)
@@ -92,6 +95,9 @@ def result_record(fit):
     return dict(status=fit.aperture_status,
                 white_outline_vertices=len(fit.white_outline) if fit.white_outline is not None else 0,
                 white_outline_clipped=fit.outline_clipped,
+                outer_segments_px=[segment.tolist() for segment in fit.outer_segments],
+                frame_cut_sides=fit.frame_cut_sides,
+                search_cut=fit.search_cut,
                 aperture_center_px=(fit.aperture_center_px.tolist()
                                     if fit.aperture_center_px is not None else None),
                 aperture_corners_px=aperture.tolist() if aperture is not None else None,
@@ -153,7 +159,7 @@ def montage(samples, output):
     canvas = Image.new('RGB', (1228, 56 + 236 * len(samples)), '#f5f7f9')
     draw = ImageDraw.Draw(canvas)
     draw.text((16, 10), '실물 손목 영상 · 접근부터 파지까지', fill='#172334', font=font)
-    draw.text((16, 37), '흰색은 블록 외곽 · 면마다 다른 색 · 분홍색은 구멍 · 실선은 영상 에지 · 점선은 모델 추정',
+    draw.text((16, 37), '흰색은 RANSAC 외곽 · 주황색은 화면 잘림 · 분홍색은 구멍 · 점선은 모델 추정',
               fill='#405369', font=small)
     for row, (image, overlay, result) in enumerate(samples):
         y = 56 + 236 * row
@@ -174,6 +180,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('episode', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--attempt', type=int, help='Review only this one-based grasp attempt')
     args = parser.parse_args()
     cv2.setNumThreads(1)
     config = read_config(BASE_SCENE)
@@ -190,12 +197,17 @@ def main():
     robot_joints = np.array([[float(row[f'pos.{joint}']) for joint in JOINTS] for row in rows])
     grasp = np.array([float(row['cmd.gripper_joint_1']) for row in rows])
     crossings = np.where((grasp[:-1] >= .299) & (grasp[1:] < .299))[0] + 1
+    if args.attempt is not None and not 1 <= args.attempt <= len(crossings):
+        parser.error(f'--attempt must be between 1 and {len(crossings)}')
     capture = cv2.VideoCapture(str(args.episode / 'videos/0_0/camera1.mp4'))
     audits = []
     first = []
-    first_start = PHASES[0][1]
+    movie = None
+    movie_samples = []
     try:
         for attempt, index in enumerate(crossings):
+            if args.attempt is not None and attempt + 1 != args.attempt:
+                continue
             block = fixed_pose(args.episode, attempt, cameras, config)
             if block is None:
                 audits.append({'attempt': attempt + 1, 'error': 'no fixed-camera socket pose'})
@@ -204,11 +216,11 @@ def main():
             look = looks.get(f'{3 * attempt + 3:05d}_wrist_left.jpg')
             if look is not None and look - ticks_time[index] < phases[0][1]:
                 phases.insert(0, ('사전 손목 확인', look - ticks_time[index]))
-            if attempt == 0:
-                first_start = phases[0][1]
+            if movie is None:
+                movie = (ticks_time[index], block, phases[0][1])
             sequence = frames_for_attempt(capture, ticks_time[index], phases, frames, ticks_time,
                                           robot_joints, arm, to_sim, config, block,
-                                          first if attempt == 0 else None)
+                                          first if not first else None)
             samples = [result for result, _ in sequence]
             audits.append({'attempt': attempt + 1, 'starting_state': block.state, 'samples': samples})
             print(attempt + 1, block.state, [item['status'] for item in samples], flush=True)
@@ -216,8 +228,7 @@ def main():
             montage(first, args.output / 'real-face-aperture-review.png')
             # Refit at four frames per second. Each row in the montage above uses
             # its unrounded timestamp, while this clip shows the intervening frames.
-            start = ticks_time[crossings[0]]
-            block = fixed_pose(args.episode, 0, cameras, config)
+            start, block, first_start = movie
             review_times = [('sequence', float(value)) for value in np.arange(first_start, 2.751, .25)]
             writer = cv2.VideoWriter(str(args.output / 'real-face-aperture-review.mp4'),
                                      cv2.VideoWriter_fourcc(*'mp4v'), 4, (640, 480))
@@ -226,6 +237,7 @@ def main():
                     raise OSError('Could not open the review video writer')
                 for result, canvas in frames_for_attempt(capture, start, review_times, frames, ticks_time,
                                                           robot_joints, arm, to_sim, config, block, None):
+                    movie_samples.append(result)
                     caption = f'{result["offset_s"]:+.2f}s   aperture: {result["status"]}'
                     cv2.rectangle(canvas, (0, 446), (640, 480), (25, 25, 25), -1)
                     cv2.putText(canvas, caption, (12, 470), cv2.FONT_HERSHEY_SIMPLEX, .65,
@@ -235,7 +247,8 @@ def main():
                 writer.release()
     finally:
         capture.release()
-    report = {'episode': args.episode.name, 'phase_offsets_s': PHASES, 'attempts': audits}
+    report = {'episode': args.episode.name, 'phase_offsets_s': PHASES,
+              'attempts': audits, 'movie_samples': movie_samples}
     (args.output / 'real-face-aperture-review.json').write_text(json.dumps(report, indent=2, ensure_ascii=False))
 
 

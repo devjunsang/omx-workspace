@@ -15,6 +15,8 @@ DIRECTIONS = 8
 EDGE_SAMPLES = np.linspace(0.10, 0.90, 17)
 EDGE_TOLERANCE_PX = 4.0
 UNMATCHED_COST_PX = 12.0
+FRAME_MARGIN_PX = 6
+OUTLINE_INLIER_PX = 2.5
 
 
 @dataclass(frozen=True)
@@ -27,12 +29,23 @@ class Projection:
 class FaceFit:
     projection: Projection
     white_outline: np.ndarray | None
-    outline_clipped: bool
+    outer_segments: tuple
+    frame_cut_sides: tuple
+    search_cut: bool
     support: dict
     observed_segments: dict
     shift: np.ndarray
     aperture_status: str
     aperture_center_px: np.ndarray | None
+
+    @property
+    def outline_clipped(self):
+        return bool(self.frame_cut_sides or self.search_cut)
+
+
+def _inside_frame(x, y, width, height):
+    margin = FRAME_MARGIN_PX
+    return (x >= margin) & (x < width - margin) & (y >= margin) & (y < height - margin)
 
 
 def project_socket(camera, rotation, origin):
@@ -72,6 +85,9 @@ def _distance_fields(image):
         angle = k * np.pi / DIRECTIONS
         deviation = abs((tangent - angle + np.pi / 2) % np.pi - np.pi / 2)
         samples = edges & (deviation <= np.pi / 8)
+        margin = FRAME_MARGIN_PX
+        samples[:margin] = samples[-margin:] = False
+        samples[:, :margin] = samples[:, -margin:] = False
         fields.append(cv2.distanceTransform((~samples).astype(np.uint8), cv2.DIST_L2, 5))
     return np.stack(fields)
 
@@ -107,7 +123,7 @@ def _sample_evidence(projection, fields):
     samples = start[:, :, None, :] + delta[:, :, None, :] * EDGE_SAMPLES[None, None, :, None]
     x, y = samples[..., 0], samples[..., 1]
     _, height, width = fields.shape
-    visible = (x >= 3) & (x < width - 3) & (y >= 3) & (y < height - 3)
+    visible = _inside_frame(x, y, width, height)
     distance = map_coordinates(fields, [orientation, y, x], order=1, mode='constant',
                                cval=UNMATCHED_COST_PX, prefilter=False)
     return names, visible, distance
@@ -140,7 +156,7 @@ def _refine_dark_rim(image, corners):
         sample_width = np.clip(length * 0.065, 5.0, 15.0)
         across = points[:, :, None, :] + np.array([-sample_width, 0, sample_width])[None, None, :, None] * normal
         x, y = across[..., 0], across[..., 1]
-        valid = ((x >= 2) & (x < width - 2) & (y >= 2) & (y < height - 2)).all(axis=-1)
+        valid = _inside_frame(x, y, width, height).all(axis=-1)
         outside, ridge, inside = np.moveaxis(map_coordinates(gray, [y, x], order=1,
                                                              prefilter=False), -1, 0)
         contrast = np.minimum(outside - ridge, inside - ridge)
@@ -168,9 +184,47 @@ def _refine_dark_rim(image, corners):
     return points, np.stack(matched)
 
 
+def _ransac_segments(points):
+    """Fit long, contiguous lines to outer contour pixels and refine the inliers."""
+    rng = np.random.default_rng(0)
+    segments = []
+    for _ in range(6):
+        if len(points) < 20:
+            break
+        pairs = rng.integers(len(points), size=(160, 2))
+        starts, ends = points[pairs[:, 0]], points[pairs[:, 1]]
+        vectors = ends - starts
+        lengths = np.linalg.norm(vectors, axis=1)
+        valid = lengths >= 24
+        if not valid.any():
+            break
+        directions = vectors[valid] / lengths[valid, None]
+        offsets = points[None] - starts[valid, None]
+        distances = abs(offsets[..., 0] * directions[:, 1, None]
+                        - offsets[..., 1] * directions[:, 0, None])
+        inliers = distances <= OUTLINE_INLIER_PX
+        best = int(np.argmax(inliers.sum(axis=1)))
+        indices = np.flatnonzero(inliers[best])
+        along = offsets[best, indices] @ directions[best]
+        order = np.argsort(along)
+        groups = np.split(indices[order], np.flatnonzero(np.diff(along[order]) > 16) + 1)
+        run = max(groups, key=len)
+        if len(run) < 20:
+            break
+        samples = points[run]
+        vx, vy, x, y = cv2.fitLine(samples, cv2.DIST_HUBER, 0, 0.01, 0.01).ravel()
+        direction = np.array([vx, vy])
+        origin = np.array([x, y])
+        extent = (samples - origin) @ direction
+        if np.ptp(extent) >= 24:
+            segments.append(origin + np.array([extent.min(), extent.max()])[:, None] * direction)
+        points = np.delete(points, run, axis=0)
+    return tuple(segments)
+
+
 def _white_outline(image, silhouette):
-    """Find the pale outline near the predicted block and mark truncated contours."""
-    candidates, _, _ = segment(image)
+    """Measure outer lines and report sensor clipping separately from search-window clipping."""
+    candidates, _, mat = segment(image)
     # The real teal mat can become desaturated in the wrist view. A small
     # blue-red difference still distinguishes it from white and pink plastic.
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
@@ -180,29 +234,42 @@ def _white_outline(image, silhouette):
     candidates &= ~shadowed_mat
     expected = np.zeros(candidates.shape, dtype=np.uint8)
     cv2.fillConvexPoly(expected, np.rint(silhouette).astype(np.int32), 1)
-    radius = int(np.clip(0.28 * np.sqrt(cv2.contourArea(silhouette)), 32, 110))
-    neighborhood = cv2.dilate(expected, cv2.getStructuringElement(cv2.MORPH_ELLIPSE,
-                                                                 (2 * radius + 1, 2 * radius + 1)))
+    # Reacquire after a large apparent shift during descent. The component
+    # still has to overlap the projected socket and border the mat to fit a line.
+    radius = np.clip(0.55 * np.sqrt(cv2.contourArea(silhouette)), 50, 190)
+    from_model = cv2.distanceTransform(1 - expected, cv2.DIST_L2, 5)
+    neighborhood = from_model <= radius
     candidates = (candidates & (neighborhood != 0)).astype(np.uint8)
     candidates = cv2.morphologyEx(candidates, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     candidates = cv2.morphologyEx(candidates, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
     count, labels, stats, _ = cv2.connectedComponentsWithStats(candidates)
     if count < 2:
-        return None, None, False
+        return None, None, (), (), False
     overlap = np.bincount(labels[expected != 0], minlength=count)
-    index = 1 + np.argmax(overlap[1:] + 0.25 * stats[1:, cv2.CC_STAT_AREA])
+    candidates = np.flatnonzero((overlap[1:] > 0) & (stats[1:, cv2.CC_STAT_AREA] >= 2000)) + 1
+    if not candidates.size:
+        return None, None, (), (), False
+    index = candidates[np.argmax(overlap[candidates])]
     mask = labels == index
-    if stats[index, cv2.CC_STAT_AREA] < 2000:
-        return None, None, False
     contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL,
-                                   cv2.CHAIN_APPROX_SIMPLE)
-    hull = cv2.convexHull(max(contours, key=cv2.contourArea))
+                                   cv2.CHAIN_APPROX_NONE)
+    contour = max(contours, key=cv2.contourArea)
+    hull = cv2.convexHull(contour)
     polygon = cv2.approxPolyDP(hull, 0.021 * cv2.arcLength(hull, True), True).reshape(-1, 2)
     height, width = mask.shape
-    near_roi_edge = cv2.erode(neighborhood, np.ones((5, 5), np.uint8))
-    clipped = bool(((polygon <= 3) | (polygon >= [width - 4, height - 4])).any()
-                   or np.any(near_roi_edge[polygon[:, 1], polygon[:, 0]] == 0))
-    return mask, polygon, clipped
+    points = contour.reshape(-1, 2)
+    x, y = points.T
+    cuts = {'left': x < FRAME_MARGIN_PX, 'right': x >= width - FRAME_MARGIN_PX,
+            'top': y < FRAME_MARGIN_PX, 'bottom': y >= height - FRAME_MARGIN_PX}
+    frame_cut_sides = tuple(side for side, near in cuts.items() if np.count_nonzero(near) >= 6)
+    in_frame = _inside_frame(x, y, width, height)
+    in_search = from_model[y, x] <= radius - 4
+    # A mask can split along a dark rim or finger, exposing interior edges.
+    # Only the silhouette against the table mat gives an outer line here.
+    to_mat = cv2.distanceTransform((~(mat | shadowed_mat)).astype(np.uint8), cv2.DIST_L2, 5)
+    exterior = to_mat[y, x] <= 8
+    segments = _ransac_segments(points[in_frame & in_search & exterior].astype(np.float32))
+    return mask, polygon, segments, frame_cut_sides, bool(np.any(in_frame & ~in_search))
 
 
 def _observed_rim(image, expected, block_mask):
@@ -240,7 +307,7 @@ def _silhouette_distance(faces, white_distance):
     along = points[:, None, :] + delta[:, None, :] * EDGE_SAMPLES[None, :, None]
     x, y = along[..., 0], along[..., 1]
     height, width = white_distance.shape
-    on_screen = (x >= 3) & (x < width - 3) & (y >= 3) & (y < height - 3)
+    on_screen = _inside_frame(x, y, width, height)
     if not on_screen.any():
         return UNMATCHED_COST_PX
     offsets = map_coordinates(white_distance, [y[on_screen], x[on_screen]],
@@ -254,12 +321,14 @@ def fit_socket_faces(image, prior, previous=None):
         return None
     fields = _distance_fields(image)
     silhouette = cv2.convexHull(np.vstack(list(prior.faces.values())).astype(np.float32)).reshape(-1, 2)
-    mask, white, outline_clipped = _white_outline(image, silhouette)
+    mask, white, segments, frame_cuts, search_cut = _white_outline(image, silhouette)
     pivot = silhouette.mean(axis=0)
     white_distance = None
-    if white is not None and len(white) >= 3:
+    if segments:
         outline_image = np.ones(fields.shape[1:], dtype=np.uint8)
-        cv2.polylines(outline_image, [white], True, 0, 1)
+        for first, last in segments:
+            cv2.line(outline_image, tuple(np.rint(first).astype(int)),
+                     tuple(np.rint(last).astype(int)), 0, 1)
         white_distance = cv2.distanceTransform(outline_image, cv2.DIST_L2, 5)
     prior_parameters = np.zeros(4) if previous is None else np.asarray(previous, dtype=float)
     # A dark gripper can have its own nearly square edges. Anchor alignment in the
@@ -285,7 +354,9 @@ def fit_socket_faces(image, prior, previous=None):
     bounds = [(-128, 128), (-110, 110), (-0.35, 0.35), (-0.4, 0.4)]
     low, high = np.array(bounds).T
     starts = [np.clip(prior_parameters + [x, y, 0, 0], low, high) for x, y in offsets]
-    if white is not None and not outline_clipped and len(white) in (4, 5, 6):
+    if previous is not None:
+        starts.append(np.zeros(4))
+    if white is not None and not (frame_cuts or search_cut) and len(white) in (4, 5, 6):
         area = cv2.contourArea(silhouette)
         if area > 0 and cv2.contourArea(white) > 0:
             scale = 0.5 * np.log(cv2.contourArea(white) / area)
@@ -311,7 +382,7 @@ def fit_socket_faces(image, prior, previous=None):
             _, usable, distances = _sample_evidence(Projection({}, rim), fields)
             rim_hits = usable[0] & (distances[0] <= EDGE_TOLERANCE_PX)
             height, width = image.shape[:2]
-            rim_clipped = bool(((rim <= 3) | (rim >= [width - 4, height - 4])).any())
+            rim_clipped = not _inside_frame(*rim.T, width, height).all()
             if rim_clipped:
                 refined_rim, stripe_hits = _refine_dark_rim(image, rim)
                 stripe_edges = stripe_hits.sum(axis=1) >= 5
@@ -342,5 +413,5 @@ def fit_socket_faces(image, prior, previous=None):
         status = 'inferred'
     center = (_intersect_diagonals(projection.aperture)
               if status in ('observed', 'partial') else None)
-    return FaceFit(projection, white, outline_clipped, support, dict(zip(names, matches)),
+    return FaceFit(projection, white, segments, frame_cuts, search_cut, support, dict(zip(names, matches)),
                    fit.x, status, center)
