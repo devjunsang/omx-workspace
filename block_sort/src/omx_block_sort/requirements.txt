@@ -1,0 +1,14 @@
+# 블럭 정리 UI용 venv (~/omx_color_sort_ws/.venv, Python 3.12). rclpy 는 ROS 를 source 해서 씀.
+#   python3 -m venv ~/omx_color_sort_ws/.venv && ~/omx_color_sort_ws/.venv/bin/pip install -r requirements.txt
+# 버전은 이 PC에서 확인한 값 (2026-12-07).
+numpy==2.5.5
+h5py==3.16.0
+opencv-python==5.1.0.95
+mujoco==4.1.0
+pyyaml==6.0.4
+xlsxwriter==3.2.5        # 녹화 Excel 보고서 (팀 모니터 session_report)
+reportlab==5.1.3         # 상자 전개도 PDF
+imageio==2.38.2
+# 경량 ACT 학습(train_ui.py)·실행: CPU torch
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+faster-whisper==1.2.1    # policy_run.py 말하기(v): 마이크 → 글자 (CPU, 처음 한 번 small 모델 약 0.5 GB 내려받음)

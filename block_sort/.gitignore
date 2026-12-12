@@ -1,0 +1,13 @@
+# 데이터·모델·실행 결과 (대용량, 저장소에 넣지 않음)
+datasets/
+models/
+rollouts/
+outputs/
+snapshots/
+.venv/
+.venv_lerobot/
+build/
+install/
+log/
+__pycache__/
+config/leader_calib.yaml
