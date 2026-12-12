@@ -124,6 +124,10 @@ python3 src/omx_assembly/experiments/wrist_face_review.py "$episode" "$out"
 MUJOCO_GL=egl python3 src/omx_assembly/experiments/sim_wrist_face_review.py "$out"
 ```
 
+동일한 윗면 추적기로 구멍이 위·옆·아래를 향한 세 배치를 비교할 때는 시뮬레이션 검토 명령에 `--seeds 11 22 21 --track-hz 6`을 붙인다. 단계 사이의 영상은 시뮬레이션 시간으로 초당 6장씩 추적하며, 네 단계의 비교 이미지와 상태별 프레임 수를 저장한다. 파지 궤적은 시뮬 정답 자세 기반이고 윗면 검출은 채점에만 사용한다.
+
+세 배치 모두 들어 올렸다. 윗면 확인은 시드 11에서 22/39장, 22에서 25/44장, 21에서 23/39장이었다. 세 배치 모두 접근·닫기 직전·닫는 중의 대표 프레임에서 윗면을 확인했고, 들어 올린 뒤의 대표 프레임은 22번만 일부 확인이었다. 결과는 `data/twin_validation/task2-face-rim-20261212/three-seeds/`에 있다.
+
 ## 실행
 
 랜덤 평가와 뷰어는 블록 원점과 파지 중심을 양쪽 `joint1` 중심 기준 265 mm 원의 교집합에서 뽑는다(`SIM_ONLY`, 기존 `TOP_DOWN_REACH_M`). 두 블록 원점은 70 mm 넘게 띄우고, 안정 자세와 yaw도 시드로 뽑는다. 이 조건은 평면 도달 거리 필터이며 개별 파지의 역기구학이나 충돌 검사 결과는 실행 로그에서 확인한다.
