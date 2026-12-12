@@ -298,3 +298,19 @@ def test_both_arms_out_stops_the_run():
     assert w.step() == []
     w.status['left']['tip_xyz_m'] = [0.13, -0.14, 0.09]
     assert w.step()[0] == ('pause',) and 'both arms' in w.plan.result
+
+
+def test_box_set_down_turned_is_taken_again_twice_at_most():
+    w = World()
+    w.step()
+    crooked = (GOAL, MOUTH_RAD - math.radians(23))
+    for i in range(3):
+        w.status['left']['released'] += 1
+        look(w)
+        w.fold('left')
+        w.parts = [T, GOAL]
+        actions = look(w, mouth=crooked)
+        assert ('instruct', 'left_U' if i < 2 else 'right_T') in actions
+        if i < 2:
+            assert look(w, mouth=crooked)[0][:2] == ('pick', 'left')
+            w.status['left']['jobs'] += 1

@@ -95,6 +95,9 @@ ALIGN_VEL, ALIGN_MAX_S = 0.3, 6.0                            # rad/s, s
 ALIGN_XY_M, ALIGN_DROP_M, ALIGN_JOINT_RAD = 0.04, 0.045, 0.8  # larger errors are left to the policy
 ALIGN_SKIP_M = 0.004
 TAKE_OVER_AGAIN_S = 0.2
+# The policy command shakes at 2-6 Hz and the arm followed it (rand6_Test: 6 mrad rms). On the way
+# to an aimed part a little lag does no harm: the last centimetres are the assistant's.
+CALM_S = 0.2
 # The hand was 35 deg off the box faces in act10_Test: it gripped the corners and put the box
 # down turned, so the T did not fit. Larger turns than SKIP go up and over, not beside the box.
 TURN_SKIP_RAD, TURN_MAX_RAD, TURN_CLEAR_Z, TURN_MAX_S = 0.12, 0.80, 0.085, 14.0
@@ -421,6 +424,9 @@ class AssistLogic:
             self.keep_open = True            # it would take the part by a wrong side (rand4_Test)
             self.misses += 1
             self._to('PASS', now, 'close refused: too far from the part')
+        if self.aim and self.last_out:
+            part = 1 - math.exp(-dt / CALM_S)
+            policy = [a + part * (b - a) for a, b in zip(self.last_out[:5], policy)] + [policy[5]]
         if self.keep_open:
             return policy[:5] + [max(policy[5], self.cfg['open_rad'])]
         if self.armed and policy[5] < CLOSE_CMD:

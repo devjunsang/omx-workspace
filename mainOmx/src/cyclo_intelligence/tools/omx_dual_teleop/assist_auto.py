@@ -38,6 +38,8 @@ INSERTED_MAX_PX = 1680
 T_PX, T_RAD, T_OK_PX, T_OK_RAD = (219, 329), math.radians(62), 14, math.radians(7)
 T_GRIP_M = -0.003                    # vertical grasps met the T this far from its centre, along the stem
 CROWDED_PX = 75
+# Opening 2-5 deg off went in (rand2, rand3), 23 deg off did not, even with the T turned (rand6_Test).
+MOUTH_OK_RAD, MAX_STRAIGHTEN = math.radians(10), 2
 JOB_WAIT_S = 2.0
 OUT_M = 0.13                         # both hands this far out never happened in a good run
 MAX_MOVES = 5
@@ -74,7 +76,7 @@ class AutoPlan:
     def __init__(self):
         self.side, self.state, self.retries = None, 'start', 0
         self.result = None
-        self.hands = self.moves = 0
+        self.hands = self.moves = self.straightened = 0
         self.lying = None
         self.refused = 0
 
@@ -228,6 +230,9 @@ class AutoPlan:
     def _box_ok(box):
         return math.dist(box, GOAL_PX) <= GOAL_OK_PX
 
+    def _pick_box(self, box, status):
+        return self._job('left', 'pick', ('pick', 'left', *hand_xy('left', box), self.mouth[1] - GRIP_OFFSET_RAD), status)
+
     def _judge(self, now, status, parts, hole, white):
         if self.task == 'move' and len(parts) == 2:
             return self._next(parts, status)
@@ -239,15 +244,20 @@ class AutoPlan:
             return self._finish(f'unclear: {len(parts)} parts in view')
         if self.side == 'left' and self._box_ok(parts[1]) and not hole:
             return self._finish('the box is at the goal but its opening is not up: it fell over')
+        off = quarter(self.mouth[1] - MOUTH_RAD) if self.mouth else 0.0
+        if self.side == 'left' and self._box_ok(parts[1]) and abs(off) > MOUTH_OK_RAD and (
+                self.straightened < MAX_STRAIGHTEN):
+            self.straightened += 1
+            return [('say', f'box at the goal but {math.degrees(off):.0f} deg off: take it again')] + self._pick_box(
+                parts[1], status)
         if self.side == 'left' and self._box_ok(parts[1]):
             return [('say', f'box at the goal {parts[1][0]:.0f},{parts[1][1]:.0f}')] + self._next(parts, status)
         self.retries += 1
         if self.retries > MAX_RETRIES:
             return self._finish(f'{self.side}: gave up after {MAX_RETRIES} retries')
         if self.side == 'left' and self.mouth:                # the policy missed: take it from above
-            x, y = hand_xy('left', parts[1])
-            return [('say', f'left: take the box at {parts[1][0]:.0f},{parts[1][1]:.0f} from above')] + self._job(
-                'left', 'pick', ('pick', 'left', x, y, self.mouth[1] - GRIP_OFFSET_RAD), status)
+            return [('say', f'left: take the box at {parts[1][0]:.0f},{parts[1][1]:.0f} from above')] + self._pick_box(
+                parts[1], status)
         if self.side == 'right' and not self._t_ok(parts[0]):  # the T was pushed away
             return self._next(parts, status)
         self.state, self.task = 'work', 'grasp'

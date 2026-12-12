@@ -436,3 +436,15 @@ def test_park_is_refused_with_a_part_in_the_hand_and_ends_on_a_pause():
     rig.run(0.6, 12.0)
     rig.t += 2.0
     assert rig.run(0.5, DT) == ARM + [0.5]
+
+
+def test_policy_shaking_is_calmed_on_the_way_to_an_aimed_part():
+    rig = Rig()
+    rig.logic.command('aim 0.20 0.20', rig.t)                 # far from the stand-in hand
+    rig.run(0.6, 1.0)
+    out = []
+    for i in range(300):
+        shaken = ARM[0] + 0.02 * math.sin(2 * math.pi * 4 * i * DT)
+        out.append(rig.run(0.6, DT, arm=[shaken] + ARM[1:])[0])
+    assert max(out[100:]) - min(out[100:]) < 0.3 * 0.04
+    assert abs(rig.run(0.6, 2.0, arm=[v + 0.3 for v in ARM])[0] - ARM[0] - 0.3) < 1e-3      # still gets there
