@@ -127,6 +127,20 @@ def top_face_status(fit):
     return 'partial' if any(edges) else 'inferred'
 
 
+def top_outline_delta_xy(camera, rotation, origin, fit):
+    """Recover a horizontal translation from an observed top face, in world metres."""
+    if top_face_status(fit) != 'observed':
+        return None
+    name, polygon = next(iter(fit.projection.faces.items()))
+    face = next(face for face in FACES['female'] if face.name == name)
+    center = origin + rotation.apply(np.asarray(face.center) / 1000)
+    if camera.position[2] <= center[2] or any(camera.ray(pixel)[2] >= -1e-6 for pixel in polygon):
+        return None
+    points = [camera.pixel_on_plane(pixel, center[2]) for pixel in polygon]
+    delta_xy = np.mean(points, axis=0)[:2] - center[:2]
+    return delta_xy if np.isfinite(delta_xy).all() else None
+
+
 class TopFaceTracker:
     """Recheck the top face in every image and use recent frames to seed the fit."""
 

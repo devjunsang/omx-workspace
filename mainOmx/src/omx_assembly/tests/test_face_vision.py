@@ -1,12 +1,15 @@
 """Image geometry tests for observed and inferred aperture edges."""
 
+from types import SimpleNamespace
+
 import cv2
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
+from omx_assembly.cameras import Camera
 from omx_assembly.face_vision import (Projection, TopFaceTracker, fit_socket_faces,
-                                      project_socket_top, top_face_status)
+                                      project_socket_top, top_face_status, top_outline_delta_xy)
 
 
 @pytest.mark.parametrize('occlusion, expected', [
@@ -135,3 +138,17 @@ def test_top_outline_ignores_parallel_edges_on_mat_and_aperture():
     fit, _ = TopFaceTracker().update(mat_only, Projection({'+z': face}, None))
     assert top_face_status(fit) == 'inferred'
     assert not fit.outer_segments
+
+
+def test_top_outline_delta_projects_observed_corners_to_the_horizontal_plane():
+    camera = Camera('left_wrist', np.array([0., 0., .2]), np.diag([1., -1., -1.]),
+                    np.array([[500., 0., 320.], [0., 500., 240.], [0., 0., 1.]]), (640, 480))
+    rotation = Rotation.identity()
+    nominal = np.zeros(3)
+    displaced = np.array([.004, -.003, 0.])
+    observed = project_socket_top(camera, rotation, displaced)
+    fit = SimpleNamespace(projection=observed, support={'+z': (True, True, True, True)})
+    np.testing.assert_allclose(top_outline_delta_xy(camera, rotation, nominal, fit),
+                               displaced[:2], atol=1e-9)
+    fit.support['+z'] = (True, False, False, False)
+    assert top_outline_delta_xy(camera, rotation, nominal, fit) is None

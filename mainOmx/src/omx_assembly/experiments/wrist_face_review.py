@@ -130,8 +130,10 @@ def frames_for_attempt(capture, start, time_range, frames, ticks_time, robot_joi
         if face_vision.top_face_status(fit) == 'observed':
             held_projection = fit.projection
         previous_frame = idx
+        delta_xy = face_vision.top_outline_delta_xy(camera, rotation, origin, fit) if offset < 0 else None
         result = dict(phase=label, offset_s=offset, frame_index=idx, nearest_ms=round(1000 * (shutter - requested), 2),
                       flow_inliers=inliers,
+                      proposed_top_xy_mm=None if delta_xy is None else (1000 * delta_xy).tolist(),
                       prior='previous grip view' if attached_prior else 'fixed camera pose projected from measured joints',
                       **result_record(fit))
         annotated = annotate(image, fit)
@@ -169,6 +171,7 @@ def main():
     parser.add_argument('episode', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--attempt', type=int, help='Review only this one-based grasp attempt')
+    parser.add_argument('--stills-only', action='store_true', help='Review phase samples without rendering a movie')
     args = parser.parse_args()
     cv2.setNumThreads(1)
     config = read_config(BASE_SCENE)
@@ -214,6 +217,7 @@ def main():
             print(attempt + 1, block.state, [item['status'] for item in samples], flush=True)
         if first:
             montage(first, args.output / 'real-face-aperture-review.png')
+        if first and not args.stills_only:
             # Fit each recorded frame in order, including the frames between the montage samples.
             start, block, first_start = movie
             video_times = frames['recv_ns'] / 1e9 - start

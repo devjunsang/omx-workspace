@@ -13,7 +13,6 @@ import numpy as np
 
 from omx_assembly import face_vision, skills, wrist
 from omx_assembly.controller import Assembly
-from omx_assembly.parts import FACES
 from omx_assembly.perception import grasp_faces
 from omx_assembly.real_rig import write_json
 from omx_assembly.skills import frame_matrix
@@ -104,18 +103,13 @@ def refine_top_outline(arm, rotation, origin, point, frame_path):
         preview = np.hstack((image, annotate(image, fit)))
         if not cv2.imwrite(str(frame_path.with_name(frame_path.stem + '_outline.png')), preview):
             raise OSError(f'could not save {frame_path}')
-    if record['top_status'] != 'observed':
+    delta_xy = face_vision.top_outline_delta_xy(camera, rotation, origin, fit)
+    if delta_xy is None:
         return None, record
-    face = next(face for face in FACES['female'] if face.name == record['top_face'])
-    center = origin + rotation.apply(np.asarray(face.center) / 1000)
-    quad = fit.projection.faces[face.name]
-    measured = np.mean([camera.pixel_on_plane(pixel, center[2]) for pixel in quad], axis=0)
-    delta = measured - center
-    delta[2] = 0
-    record['correction_xy_mm'] = (1000 * delta[:2]).tolist()
-    if not np.all(np.isfinite(delta)) or np.linalg.norm(delta) > TOP_OUTLINE_MAX_SHIFT_M:
+    record['correction_xy_mm'] = (1000 * delta_xy).tolist()
+    if np.linalg.norm(delta_xy) > TOP_OUTLINE_MAX_SHIFT_M:
         return None, record
-    return delta, record
+    return np.r_[delta_xy, 0.0], record
 
 
 def run_trial(seed, mode, depth_m, references=(), gain=0.5, frame_path=None):
