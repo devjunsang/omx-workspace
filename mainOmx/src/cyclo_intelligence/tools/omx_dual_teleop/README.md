@@ -449,6 +449,29 @@ python3 tools/omx_dual_teleop/omx.py start followers --armed --smooth
 > Follower 컨트롤러로 직접 전달된다. 저장 자세(Saved Pose)는 양팔 관절 이름이 겹쳐 지원하지 않는다(UNVERIFIED).
 > `verify`/`observe`는 Leader 토픽을 전제로 하므로 Follower 전용 모드에서는 Leader 항목이 실패로 표시된다.
 
+#### 조립 보조 (`--assist`, 기본 꺼짐)
+
+T를 U 큐브에 끼우는 작업(`left_U`, `right_T`) 전용이다. 정책 명령과 스무더 사이에 `assist.py`를 넣어, 집기 직전의 위치·손목 각도를
+맞추고 들어서 옮긴 뒤 놓는다. 속도 제한(smoother)과 집게 제한(gripper_guard)은 그대로 거친다.
+
+```bash
+python3 omx.py start followers --armed --smooth --assist   # Follower 구동: 팔 주변을 비운다
+python3 assist_ctl.py auto                                  # 대기 → Cyclo에서 추론 Start를 누르면 진행
+python3 assist_ctl.py status                                # 양팔 보조 상태
+python3 omx.py stop followers                               # 종료(토크 꺼짐)
+```
+
+- 경로: 정책 → `assist.py` → `/omx/<side>/assist/joint_trajectory` → smoother → gripper_guard → arm_controller.
+  명령은 `/omx/<side>/assist/command`, 상태는 `/omx/<side>/assist/status`(둘 다 `std_msgs/String`)이다.
+- `auto` 순서: camera3로 위치 확인 → T를 정해진 자리로 옮김 → 상자를 중앙에 놓음 → T를 끼움 → 결과 확인 후 추론 일시정지.
+  쉬는 팔은 접은 자세로 묶어 둔다.
+- 부품 자세: T는 위에서 봤을 때 T자가 보이게 눕히고, 상자는 구멍이 위로 오게 놓는다. 다른 자세면 시작하지 않는다.
+- `auto`가 멈추는 경우: 손이 두 번 연속 보임, 두 팔이 동시에 나옴, 부품 수가 다름, 상자가 넘어짐, T가 상자 위에 걸림, 420초 초과.
+  멈출 때는 추론만 일시정지하며 토크는 켜져 있다. **비상정지가 아니며 충돌 검사도 하지 않는다.**
+- 좌표 변환과 자세 값은 이 카메라 설치와 Task 7 시연에서 구했다. 카메라나 로봇을 옮기면 다시 구해야 한다(다른 환경은 **UNVERIFIED**).
+- 실물 결과(2026-12-12, SmolVLA 50k): 개발하며 버전을 계속 바꾼 기록이라 한 버전의 성공률이 아니다.
+  무작위 배치 8번 중 4번 완주, 마지막 두 번은 모두 완주. 성공한 네 번의 실행에서 정책이 움직인 시간은 19~28 %이고 나머지는 보조 동작이다.
+
 ## 비구동 검증
 
 실물 세트를 모두 종료한 상태에서만 같은 namespace의 mock 세트를 시작할 수 있다.
