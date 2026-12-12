@@ -23,9 +23,6 @@ PHASES = [('접근', -5.0), ('하강', -2.0), ('닫기 직전', -0.3), ('닫는 
           ('들기 시작', 0.95), ('들어 올린 뒤', 1.8), ('파지 유지 확인', 2.7)]
 JOINTS = [f'joint{i}' for i in range(1, 6)] + ['gripper_joint_1']
 RIM = (245, 100, 205)
-FACE_COLOR = {'+x': (75, 190, 255), '-x': (75, 190, 255),
-              '+y': (255, 204, 80), '-y': (255, 204, 80),
-              '+z': (110, 235, 132), '-z': (110, 235, 132)}
 
 
 def nearest(arr, target):
@@ -43,37 +40,25 @@ def frame_at(capture, frame_index):
 
 
 def annotate(image, fit):
-    """Solid strokes correspond to image edge hits, dashed strokes to the model."""
+    """Draw measured top outline lines and the separate aperture evidence."""
     out = image.copy()
     if fit is None:
         return out
-    polygons = dict(fit.projection.faces)
-    if fit.projection.aperture is not None:
-        polygons['aperture'] = fit.projection.aperture
     height, width = out.shape[:2]
-    for name, corners in polygons.items():
-        rgb = RIM if name == 'aperture' else FACE_COLOR[name]
-        bright = rgb[::-1]
-        dim = tuple(int(v * 0.7) for v in bright)
-        for start, end, seen in zip(corners, np.roll(corners, -1, axis=0), fit.observed_segments[name]):
+    if fit.aperture_center_px is not None:
+        corners = fit.projection.aperture
+        for start, end, seen in zip(corners, np.roll(corners, -1, axis=0),
+                                    fit.observed_segments['aperture']):
             delta = end - start
-            for k in range(len(seen)):
+            for k in np.flatnonzero(seen):
                 at = face_vision.EDGE_SAMPLES[k]
                 band = 0.5 / len(seen)
                 lo = (0 if k == 0 else at - band)
                 hi = (1 if k == len(seen) - 1 else at + band)
-                if not seen[k]:
-                    hi = lo + 0.58 * (hi - lo)
                 p0, p1 = [tuple(np.rint(start + f * delta).astype(int)) for f in (lo, hi)]
                 visible, p0, p1 = cv2.clipLine((0, 0, width, height), p0, p1)
                 if visible:
-                    cv2.line(out, p0, p1, bright if seen[k] else dim, 3 if seen[k] else 2,
-                             cv2.LINE_AA)
-        if name != 'aperture':
-            x, y = np.rint(corners.mean(axis=0)).astype(int)
-            if 10 < x < width - 50 and 15 < y < height - 10:
-                cv2.putText(out, name, (x - 8, y), cv2.FONT_HERSHEY_SIMPLEX, 0.62, bright, 2,
-                            cv2.LINE_AA)
+                    cv2.line(out, p0, p1, RIM[::-1], 2, cv2.LINE_AA)
     for segment in face_vision.top_outline_segments(fit):
         a, b = np.rint(segment).astype(int)
         cv2.line(out, tuple(a), tuple(b), (250, 250, 250), 2, cv2.LINE_AA)
@@ -161,7 +146,7 @@ def montage(samples, output):
     canvas = Image.new('RGB', (1228, 56 + 236 * len(samples)), '#f5f7f9')
     draw = ImageDraw.Draw(canvas)
     draw.text((16, 10), '실물 손목 영상 · 윗면 추적', fill='#172334', font=font)
-    draw.text((16, 37), '흰색은 윗면 외곽 · 주황색은 화면 잘림 · 분홍색은 구멍 · 점선은 추정',
+    draw.text((16, 37), '흰색은 관측된 윗면 외곽 · 주황색은 화면 잘림 · 분홍색은 구멍 림',
               fill='#405369', font=small)
     for row, (image, overlay, result) in enumerate(samples):
         y = 56 + 236 * row

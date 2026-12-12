@@ -116,3 +116,22 @@ def test_top_face_tracker_uses_motion_but_requires_current_frame_evidence():
     fit, inliers = tracker.update(image, prior)
     assert inliers == 0
     assert top_face_status(fit) == 'observed'
+
+
+def test_top_outline_ignores_parallel_edges_on_mat_and_aperture():
+    face = np.array([[110, 70], [266, 70], [266, 200], [110, 200]])
+    image = np.full((280, 380, 3), (126, 122, 43), dtype=np.uint8)
+    cv2.rectangle(image, (81, 45), (293, 225), (50, 83, 15), 6)
+    cv2.fillConvexPoly(image, face, (218, 218, 218))
+    rim = np.array([[135, 89], [241, 89], [241, 181], [135, 181]])
+    cv2.polylines(image, [rim], True, (20, 20, 20), 5)
+    shifted_prior = Projection({'+z': face - [20, 17]}, rim - [20, 17])
+    fit, _ = TopFaceTracker().update(image, shifted_prior)
+    assert top_face_status(fit) == 'observed'
+    np.testing.assert_allclose(fit.projection.faces['+z'], face, atol=3)
+
+    mat_only = np.full_like(image, (126, 122, 43))
+    cv2.polylines(mat_only, [face], True, (50, 83, 15), 6)
+    fit, _ = TopFaceTracker().update(mat_only, Projection({'+z': face}, None))
+    assert top_face_status(fit) == 'inferred'
+    assert not fit.outer_segments

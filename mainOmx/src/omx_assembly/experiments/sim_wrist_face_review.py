@@ -44,7 +44,7 @@ def review(seed, output):
                 prior = hold_prior
             else:
                 prior = face_vision.project_socket_top(camera, predicted_rotation, predicted_origin)
-            fit = face_vision.fit_socket_faces(image, prior)
+            fit = face_vision.fit_socket_faces(image, prior, strict_outline=True)
             if label == 'before_close' and fit is not None:
                 hold_prior = fit.projection
             # The exact aperture enters only here, after the camera fit.

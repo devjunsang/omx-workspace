@@ -141,13 +141,13 @@ class TopFaceTracker:
         if (self.projection is not None and self.gray.shape == gray.shape
                 and self.missed < 3 and prior.faces.keys() == self.projection.faces.keys()):
             propagated, count = _flow_projection(self.gray, gray, self.projection)
-        fit = fit_socket_faces(image, propagated or prior,
+        fit = fit_socket_faces(image, propagated or prior, strict_outline=True,
                                previous=np.zeros(4) if propagated is not None else None)
         if propagated is not None and top_face_status(fit) != 'observed':
             # Reacquire from the independent camera/held prior when flow has drifted.
             delta = (next(iter(propagated.faces.values())) - next(iter(prior.faces.values())))
             if np.mean(np.linalg.norm(delta, axis=1)) > 18:
-                fresh = fit_socket_faces(image, prior)
+                fresh = fit_socket_faces(image, prior, strict_outline=True)
                 if top_face_status(fresh) == 'observed':
                     fit, count = fresh, 0
         self.missed = 0 if top_face_status(fit) == 'observed' else self.missed + 1
@@ -329,10 +329,17 @@ def _white_outline(image, silhouette):
     if count < 2:
         return None, None, (), (), False
     overlap = np.bincount(labels[expected != 0], minlength=count)
-    candidates = np.flatnonzero((overlap[1:] > 0) & (stats[1:, cv2.CC_STAT_AREA] >= 2000)) + 1
-    if not candidates.size:
+    components = np.flatnonzero((overlap[1:] > 0) & (stats[1:, cv2.CC_STAT_AREA] >= 2000)) + 1
+    if not components.size:
         return None, None, (), (), False
-    index = candidates[np.argmax(overlap[candidates])]
+    to_mat = cv2.distanceTransform((~(mat | shadowed_mat)).astype(np.uint8), cv2.DIST_L2, 5)
+    # The black rim can isolate a bright interior larger than the white shell.
+    # Prefer components that actually reach the mat over that interior.
+    mat_contact = np.bincount(labels[to_mat <= 8], minlength=count)
+    outer = components[mat_contact[components] >= 20]
+    if outer.size:
+        components = outer
+    index = components[np.argmax(overlap[components])]
     mask = labels == index
     contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL,
                                    cv2.CHAIN_APPROX_NONE)
@@ -349,7 +356,6 @@ def _white_outline(image, silhouette):
     in_search = from_model[y, x] <= radius - 4
     # A mask can split along a dark rim or finger, exposing interior edges.
     # Only the silhouette against the table mat gives an outer line here.
-    to_mat = cv2.distanceTransform((~(mat | shadowed_mat)).astype(np.uint8), cv2.DIST_L2, 5)
     exterior = to_mat[y, x] <= 8
     segments = _ransac_segments(points[in_frame & in_search & exterior].astype(np.float32))
     return mask, polygon, segments, frame_cut_sides, bool(np.any(in_frame & ~in_search))
@@ -416,7 +422,21 @@ def top_outline_segments(fit):
     return tuple(selected)
 
 
-def fit_socket_faces(image, prior, previous=None):
+def _outline_fields(shape, segments):
+    """Distance to measured exterior lines with a compatible direction."""
+    masks = np.ones((DIRECTIONS, *shape), dtype=np.uint8)
+    for first, last in segments:
+        dx, dy = last - first
+        tangent = np.arctan2(dy, dx) % np.pi
+        a, b = (tuple(np.rint(point).astype(int)) for point in (first, last))
+        for k, mask in enumerate(masks):
+            angle = k * np.pi / DIRECTIONS
+            if abs((tangent - angle + np.pi / 2) % np.pi - np.pi / 2) <= np.pi / 8:
+                cv2.line(mask, a, b, 0, 1)
+    return np.stack([cv2.distanceTransform(mask, cv2.DIST_L2, 5) for mask in masks])
+
+
+def fit_socket_faces(image, prior, previous=None, *, strict_outline=False):
     """Match oriented edges and label the unmatched geometry as inferred."""
     if not prior.faces:
         return None
@@ -425,7 +445,9 @@ def fit_socket_faces(image, prior, previous=None):
     mask, white, segments, frame_cuts, search_cut = _white_outline(image, silhouette)
     pivot = silhouette.mean(axis=0)
     white_distance = None
-    if segments:
+    if strict_outline:
+        outer_fields = _outline_fields(image.shape[:2], segments)
+    elif segments:
         outline_image = np.ones(fields.shape[1:], dtype=np.uint8)
         for first, last in segments:
             cv2.line(outline_image, tuple(np.rint(first).astype(int)),
@@ -438,12 +460,17 @@ def fit_socket_faces(image, prior, previous=None):
 
     def loss(parameters):
         projected = _transform(prior, pivot, parameters)
-        _, visible, distance = _sample_evidence(projected, fields)
+        if strict_outline:
+            _, visible, distance = _sample_evidence(Projection(projected.faces, None), outer_fields)
+            fit_weights = 1
+        else:
+            _, visible, distance = _sample_evidence(projected, fields)
+            fit_weights = weights
         if visible.sum() < 20:
             return 40.0
         error = np.minimum(distance, UNMATCHED_COST_PX)
         # Clipped and unmatched edges give weak evidence, not an invented alignment.
-        cost = (error * visible * weights).sum() / (visible * weights).sum()
+        cost = (error * visible * fit_weights).sum() / (visible * fit_weights).sum()
         if white_distance is not None:
             cost += 0.5 * _silhouette_distance(projected.faces, white_distance)
         regularization = np.linalg.norm((parameters - prior_parameters) * [0.035, 0.035, 4, 5])
@@ -462,15 +489,21 @@ def fit_socket_faces(image, prior, previous=None):
         if area > 0 and cv2.contourArea(white) > 0:
             scale = 0.5 * np.log(cv2.contourArea(white) / area)
             starts.append(np.clip(np.r_[white.mean(axis=0) - pivot, 0.0, scale], low, high))
-    best = min(starts, key=loss)
-    simplex = np.vstack((best, best + np.diag([8, 8, 0.035, 0.035])))
-    fit = minimize(loss, best, method='Nelder-Mead',
-                   bounds=bounds,
-                   options={'maxiter': 110, 'xatol': 0.06, 'fatol': 0.005,
-                            'initial_simplex': simplex})
-    projection = _transform(prior, pivot, fit.x)
+    parameters = prior_parameters
+    if not strict_outline or segments:
+        best = min(starts, key=loss)
+        simplex = np.vstack((best, best + np.diag([8, 8, 0.035, 0.035])))
+        fit = minimize(loss, best, method='Nelder-Mead', bounds=bounds,
+                       options={'maxiter': 110, 'xatol': 0.06, 'fatol': 0.005,
+                                'initial_simplex': simplex})
+        parameters = fit.x
+    projection = _transform(prior, pivot, parameters)
     names, visible, distance = _sample_evidence(projection, fields)
     matches = visible & (distance <= EDGE_TOLERANCE_PX)
+    if strict_outline:
+        _, outer_visible, outer_distance = _sample_evidence(Projection(projection.faces, None),
+                                                           outer_fields)
+        matches[:len(projection.faces)] = outer_visible & (outer_distance <= EDGE_TOLERANCE_PX)
     # A tiny visible fragment is insufficient to mark a complete edge as observed.
     support = {name: tuple(np.count_nonzero(mask) >= 5 and np.count_nonzero(hit) >= max(
         4, 0.55 * np.count_nonzero(mask)) for mask, hit in zip(masks, hits))
@@ -515,4 +548,4 @@ def fit_socket_faces(image, prior, previous=None):
     center = (_intersect_diagonals(projection.aperture)
               if status in ('observed', 'partial') else None)
     return FaceFit(projection, white, segments, frame_cuts, search_cut, support, dict(zip(names, matches)),
-                   fit.x, status, center)
+                   parameters, status, center)
