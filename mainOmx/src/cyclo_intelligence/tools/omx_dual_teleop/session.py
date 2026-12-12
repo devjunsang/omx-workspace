@@ -33,6 +33,8 @@ def main():
                                          'mock-left-follower', 'mock-right-follower'])
     parser.add_argument('--smooth', action='store_true',
                         help='follower units: policy -> smoother.py -> Follower (FOLLOWER_SMOOTH limits)')
+    parser.add_argument('--assist', action='store_true',
+                        help='with --smooth: policy -> assist.py -> smoother.py (grasp hold and retry)')
     args = parser.parse_args()
     STATE.mkdir(exist_ok=True)
     record = STATE / f'{args.unit}.json'
@@ -74,6 +76,10 @@ def main():
             if not args.unit.endswith('-follower'):
                 raise SystemExit('--smooth here is for follower units; teleop uses dual.launch.py smooth:=true')
             command += [f'{k}:={v}' for k, v in FOLLOWER_SMOOTH.items()]
+        if args.assist:
+            if not args.smooth:
+                raise SystemExit('--assist needs --smooth')
+            command += ['assist:=true']
     stopped = False
 
     def stop(_sig, _frame):

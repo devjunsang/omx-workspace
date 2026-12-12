@@ -22,6 +22,9 @@ With leader:=false, smooth:=true puts the same smoother between the policy topic
 a paused policy returns it to WAIT and the next run starts with a slow SYNC again
 (omx.py start followers --smooth; values in session.py FOLLOWER_SMOOTH).
 
+With leader:=false smooth:=true, assist:=true puts assist.py in front of the smoother:
+policy -> assist -> smoother -> gripper_guard (omx.py start followers --smooth --assist).
+
 leader:=false starts the Follower alone for policy inference. Commands are then
 taken from its own /omx/<side>/follower/arm_controller/joint_trajectory and no
 Leader topic can drive it. In both modes the arm_controller itself listens on
@@ -53,6 +56,9 @@ def setup(context):
     mock = LaunchConfiguration('mock').perform(context).lower() == 'true'
     with_leader = LaunchConfiguration('leader').perform(context).lower() == 'true'
     smooth = LaunchConfiguration('smooth').perform(context).lower() == 'true'
+    assist = LaunchConfiguration('assist').perform(context).lower() == 'true'
+    if assist and (with_leader or not smooth):
+        raise ValueError('assist:=true needs leader:=false smooth:=true')
     cfg = json.loads((ROOT / 'devices.json').read_text())
     if not mock and not cfg['mapping_confirmed']:
         raise ValueError('Physical L/R mapping has not been confirmed')
@@ -113,11 +119,17 @@ def setup(context):
         if role == 'follower':
             follower_urdf = urdf
     if smooth:
-        actions.append(smoother_process(side, context, follower_urdf, with_leader))
+        actions.append(smoother_process(side, context, follower_urdf, with_leader, assist))
+    if assist:
+        actions.append(Node(executable='python3', arguments=['-B', str(ROOT / 'assist.py')],
+                            namespace=f'/omx/{side}', name='assist', output='screen',
+                            parameters=[{'side': side, 'robot_description': follower_urdf,
+                                         'input_topic': f'/omx/{side}/follower/arm_controller/joint_trajectory',
+                                         'output_topic': f'/omx/{side}/assist/joint_trajectory'}]))
     return actions
 
 
-def smoother_process(side, context, follower_urdf, with_leader=True):
+def smoother_process(side, context, follower_urdf, with_leader=True, assist=False):
     sync = float(LaunchConfiguration('smooth_sync_vel').perform(context))
     if not sync > 0:
         raise ValueError('smooth_sync_vel must be > 0')
@@ -136,6 +148,7 @@ def smoother_process(side, context, follower_urdf, with_leader=True):
     # stale input returns the smoother to WAIT and the next run starts with a
     # slow SYNC from the measured pose.
     source = (f'/omx/{side}/leader/joint_trajectory' if with_leader else
+              f'/omx/{side}/assist/joint_trajectory' if assist else
               f'/omx/{side}/follower/arm_controller/joint_trajectory')
     params += ['-p', f'resume_on_stale:={str(not with_leader).lower()}']
     return ExecuteProcess(name='smoother', output='screen', cmd=[
@@ -151,6 +164,7 @@ def generate_launch_description():
                               DeclareLaunchArgument('leader', default_value='true'),
                               DeclareLaunchArgument('trigger_ramp_s', default_value='6.0'),
                               DeclareLaunchArgument('smooth', default_value='false'),
+                              DeclareLaunchArgument('assist', default_value='false'),
                               DeclareLaunchArgument('smooth_sync_vel', default_value='0.2'),
                               DeclareLaunchArgument('smooth_track_ratio', default_value='1.0'),
                               DeclareLaunchArgument('smooth_filter_tau', default_value='0.0'),
