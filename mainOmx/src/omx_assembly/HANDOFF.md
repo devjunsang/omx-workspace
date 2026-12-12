@@ -128,6 +128,18 @@ MUJOCO_GL=egl python3 src/omx_assembly/experiments/sim_wrist_face_review.py "$ou
 
 세 배치 모두 들어 올렸다. 윗면 확인은 시드 11에서 22/39장, 22에서 25/44장, 21에서 23/39장이었다. 세 배치 모두 접근·닫기 직전·닫는 중의 대표 프레임에서 윗면을 확인했고, 들어 올린 뒤의 대표 프레임은 22번만 일부 확인이었다. 결과는 `data/twin_validation/task2-face-rim-20261212/three-seeds/`에 있다.
 
+### 윗면 검출을 실제 파지 입력으로 사용한 트윈 시험
+
+시뮬레이션에서 고정 카메라의 초기 XY 위치에 6 mm 오차를 준 뒤, 손목 영상에서 관측한 윗면의 네 점을 CAD 수평면에 역투영해 파지 XY를 보정했다. 피치와 그리퍼 방향은 기존 파지 계획을 사용했다. 대조군은 같은 초기 위치와 손목 접근에서 XY를 보정하지 않았다. 시뮬레이션 정답 자세는 채점에 사용했다.
+
+시드 11·22·21 모두 두 방식에서 2초 파지 유지 기준을 통과했다. 윗면 보정을 사용했을 때 닫기 직전 XY 오차는 각각 5.57→1.00 mm, 6.79→1.79 mm, 5.88→0.11 mm였다. 결과와 영상 프레임은 `data/twin_validation/task2-face-rim-20261212/top-outline-grasp/`에 있다. 실물 제어와 삽입은 이 시험에서 NOT RUN.
+
+```bash
+MUJOCO_GL=egl python3 src/omx_assembly/experiments/socket_grasp_benchmark.py \
+  data/twin_validation/task2-face-rim-20261212/top-outline-grasp-replay \
+  --top-outline-seeds 11 22 21
+```
+
 ## 실행
 
 랜덤 평가와 뷰어는 블록 원점과 파지 중심을 양쪽 `joint1` 중심 기준 265 mm 원의 교집합에서 뽑는다(`SIM_ONLY`, 기존 `TOP_DOWN_REACH_M`). 두 블록 원점은 70 mm 넘게 띄우고, 안정 자세와 yaw도 시드로 뽑는다. 이 조건은 평면 도달 거리 필터이며 개별 파지의 역기구학이나 충돌 검사 결과는 실행 로그에서 확인한다.

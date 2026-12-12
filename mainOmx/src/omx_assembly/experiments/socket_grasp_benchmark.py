@@ -11,14 +11,16 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from omx_assembly import skills, wrist
+from omx_assembly import face_vision, skills, wrist
 from omx_assembly.controller import Assembly
+from omx_assembly.parts import FACES
 from omx_assembly.perception import grasp_faces
 from omx_assembly.real_rig import write_json
 from omx_assembly.skills import frame_matrix
 from omx_assembly.twin_layouts import shared_reach_layout
 from omx_assembly.twin_rig import TwinRig
 
+from wrist_face_review import annotate, result_record
 
 # Each split includes a socket opening up, down, and sideways.
 TUNING_SEEDS = (0, 4, 11, 12, 21)
@@ -29,6 +31,7 @@ TUNING_GAINS = (0.5, 0.8)
 MIN_LIFT_M = 0.03
 MAX_SLIP_M = 0.002
 MAX_SLIP_RAD = math.radians(10)
+TOP_OUTLINE_MAX_SHIFT_M = 0.014
 
 
 @dataclass
@@ -91,6 +94,30 @@ def assess_lift(arm, start_z):
                            and angle <= MAX_SLIP_RAD)}
 
 
+def refine_top_outline(arm, rotation, origin, point, frame_path):
+    """Use the observed top plane to correct XY before descending."""
+    image, camera = wrist.look(arm, point)
+    prior = face_vision.project_socket_top(camera, rotation, origin)
+    fit, _ = face_vision.TopFaceTracker().update(image, prior)
+    record = result_record(fit)
+    if frame_path is not None:
+        preview = np.hstack((image, annotate(image, fit)))
+        if not cv2.imwrite(str(frame_path.with_name(frame_path.stem + '_outline.png')), preview):
+            raise OSError(f'could not save {frame_path}')
+    if record['top_status'] != 'observed':
+        return None, record
+    face = next(face for face in FACES['female'] if face.name == record['top_face'])
+    center = origin + rotation.apply(np.asarray(face.center) / 1000)
+    quad = fit.projection.faces[face.name]
+    measured = np.mean([camera.pixel_on_plane(pixel, center[2]) for pixel in quad], axis=0)
+    delta = measured - center
+    delta[2] = 0
+    record['correction_xy_mm'] = (1000 * delta[:2]).tolist()
+    if not np.all(np.isfinite(delta)) or np.linalg.norm(delta) > TOP_OUTLINE_MAX_SHIFT_M:
+        return None, record
+    return delta, record
+
+
 def run_trial(seed, mode, depth_m, references=(), gain=0.5, frame_path=None):
     cfg, states = shared_reach_layout(seed)
     details = {'seed': seed, 'mode': mode, 'state': states['female'],
@@ -113,6 +140,14 @@ def run_trial(seed, mode, depth_m, references=(), gain=0.5, frame_path=None):
             origin, point = origin + offset, point + offset
         start_z = rig.part_pose('female')[0][2]
         initial_xyz = rig.part_pose('female')[0]
+        if mode == 'top-outline':
+            delta, details['outline'] = refine_top_outline(arm, rotation, origin, point, frame_path)
+            if delta is None:
+                return {**details, 'error': 'no usable top outline correction'}
+            details['correction_mm'] = float(1000 * np.linalg.norm(delta))
+            origin, point = origin + delta, point + delta
+        elif mode == 'top-baseline':
+            wrist.look(arm, point)
         original_servo = skills.Skills.servo_grasp
 
         def observe_then_correct(worker, part, rotation, origin, point, pitch, closing, q):
@@ -127,7 +162,7 @@ def run_trial(seed, mode, depth_m, references=(), gain=0.5, frame_path=None):
                     details['feature'] = feature.tolist()
                     details['model_feature'] = expected.tolist()
                 return point, origin, rotation, closing, q
-            if mode == 'uncorrected':
+            if mode in ('uncorrected', 'top-baseline', 'top-outline'):
                 corrected = point, origin, rotation, closing, q
             else:
                 corrected = correct_from_image(worker, part, rotation, origin, point,
@@ -203,8 +238,24 @@ def summarize(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--top-outline-seeds', nargs='+', type=int,
+                        help='Run the top-outline and fixed-camera-only grasp on these seeds')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
+    if args.top_outline_seeds:
+        cv2.setNumThreads(1)
+        results = []
+        for seed in args.top_outline_seeds:
+            for mode in ('top-baseline', 'top-outline'):
+                frame = args.output / f'seed_{seed:02d}_{mode}.png'
+                row = attempt(seed, mode, 0.0, frame_path=frame)
+                results.append(row)
+                print(seed, mode, {key: row[key] for key in
+                                  ('stable', 'preclose_xy_error_mm', 'correction_mm', 'rise_mm',
+                                   'slip_mm', 'error') if key in row}, flush=True)
+        write_json(args.output / 'top-outline-grasp.json',
+                   {'position_perturbation_mm': 1000 * POSITION_ERROR_M, 'trials': results})
+        return
     demonstrations = {}
     for depth in ORACLE_DEPTHS_M:
         rows = []
