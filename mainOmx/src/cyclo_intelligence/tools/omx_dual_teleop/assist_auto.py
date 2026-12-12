@@ -19,7 +19,7 @@ MISSES_BEFORE_RETRY, MAX_RETRIES = 3, 4
 BACK_OFF_S = 0.2                     # assist.py lifts the hand itself after releasing
 HOLE_DARK_PX = 25
 FOLDED_M = 0.085                     # hand this close to its base: out of the camera's way
-TIME_LIMIT_S = 300.0
+TIME_LIMIT_S = 420.0
 
 
 RELEASE_XY = {'right': (0.108, 0.210)}   # demo release point for a box exactly at GOAL_PX
@@ -31,6 +31,13 @@ MOUTH_PX, MOUTH_RAD = (315.7, 260.5), math.radians(38.3)
 GRIP_OFFSET_RAD = math.radians(19.5)
 # White area at the goal: box with the T in it 1240-1530 px, with the T stuck on top 1840-1890.
 INSERTED_MAX_PX = 1680
+# Where the T must lie, and how, before the policy takes it for the insertion (demos and
+# act7_Test). Anywhere else it is first brought here from above, as the demos did.
+T_PX, T_RAD, T_OK_PX, T_OK_RAD = (219, 329), math.radians(62), 14, math.radians(7)
+T_GRIP_M = -0.003                    # vertical grasps met the T this far from its centre, along the stem
+CROWDED_PX = 75
+JOB_WAIT_S = 2.0
+MAX_MOVES = 5
 
 
 def quarter(angle):
@@ -48,19 +55,62 @@ def hand_xy(side, px):
     return tuple(a * px[0] + b * px[1] + c for a, b, c in PIXEL_TO_XY[side])
 
 
+def wrap(angle):
+    return (angle + math.pi) % (2 * math.pi) - math.pi
+
+
+def t_grip(px, lying):
+    """Hand position over a T at px whose stem points to lying (rad, clockwise from image right)."""
+    x, y = hand_xy('right', px)
+    return x + T_GRIP_M * math.sin(lying), y + T_GRIP_M * math.cos(lying)
+
+
 class AutoPlan:
     """Decisions only. step() returns (action, argument...) tuples to carry out."""
 
     def __init__(self):
         self.side, self.state, self.retries = None, 'start', 0
         self.result = None
-        self.hands = 0
+        self.hands = self.moves = 0
+        self.lying = None
+        self.refused = 0
 
     def _finish(self, text):
         self.result = text
         return [('pause',), ('say', text)]
 
+    def _t_ok(self, part):
+        return math.dist(part, T_PX) <= T_OK_PX and (
+            self.lying is None or abs(wrap(self.lying - T_RAD)) <= T_OK_RAD)
+
+    def _next(self, parts, status):
+        """What to do with the T (parts[0]) and the box (parts[1]) as they lie now."""
+        part, box = parts
+        if self._t_ok(part):
+            return self._begin('right' if self._box_ok(box) else 'left', parts, status)
+        if not self._box_ok(box) and math.dist(box, T_PX) < CROWDED_PX:      # the box is in the way: it goes first
+            if math.dist(part, GOAL_PX) < CROWDED_PX:
+                return self._finish('the T lies at the goal and the box where the T must go')
+            return self._begin('left', parts, status)
+        if self.lying is None:
+            return self._finish('cannot tell how the T lies')
+        self.moves += 1
+        if self.moves > MAX_MOVES:
+            return self._finish(f'the T is still not in place after {MAX_MOVES} moves')
+        turn = max(-math.pi / 2, min(math.pi / 2, wrap(T_RAD - self.lying)))
+        job = ('move', 'right', *t_grip(part, self.lying), self.lying - math.pi / 2,
+               *t_grip(T_PX, self.lying + turn), turn)
+        return [('say', f'T at {part[0]:.0f},{part[1]:.0f} lying {math.degrees(self.lying):.0f} deg: '
+                        f'bring it to its place, turn {math.degrees(turn):.0f} deg')] + self._job('right', 'move', job, status)
+
+    def _job(self, side, name, job, status):
+        self.side, self.state, self.task = side, 'job', name
+        self.seen = {k: status[side][k] for k in ('misses', 'lost', 'released', 'jobs', 'moved')}
+        self.job, self.job_t = job, None
+        return [('instruct', {'left': 'left_U', 'right': 'right_T'}[side])]
+
     def _begin(self, side, parts, status):
+        self.task = 'grasp'
         self.side, self.state, self.retries = side, 'work', 0
         return self._look(parts, status) + [('instruct', {'left': 'left_U', 'right': 'right_T'}[side])]
 
@@ -78,12 +128,13 @@ class AutoPlan:
             angle = (self.mouth[1] - GRIP_OFFSET_RAD,)
         return extra + [('aim', self.side, *hand_xy(self.side, part), *angle), ('say', said)]
 
-    def step(self, now, status, parts, hole=True, mouth=None, white=0, hand=False):
+    def step(self, now, status, parts, hole=True, mouth=None, white=0, hand=False, lying=None):
         """parts: centres left to right, or None when the view could not be judged.
         hole: the dark outline of the box opening is visible, so nothing is in it.
         mouth: opening() of the box, or None. white: white_area() of the box.
-        hand: a hand is over the table; seen twice in a row it stops the run."""
-        self.mouth = mouth
+        hand: a hand is over the table; seen twice in a row it stops the run.
+        lying: lie() of the T, or None."""
+        self.mouth, self.lying = mouth, lying
         if self.result:
             return []
         self.hands = self.hands + 1 if hand else 0
@@ -95,7 +146,7 @@ class AutoPlan:
             self.t0 = now
             if len(parts) != 2:
                 return self._finish(f'expected the T and the box, saw {len(parts)} parts')
-            return self._begin('right' if self._box_ok(parts[1]) else 'left', parts, status)
+            return self._next(parts, status)
         if now - self.t0 > TIME_LIMIT_S:
             return self._finish('time limit')
         mine = status[self.side]
@@ -106,6 +157,21 @@ class AutoPlan:
             bad = mine['misses'] + mine['lost'] - self.seen['misses'] - self.seen['lost']
             if bad >= MISSES_BEFORE_RETRY and mine['mode'] == 'PASS':
                 return self._fold(now, mine, f'{bad} missed grasps')
+        elif self.state == 'job':
+            if mine['jobs'] == self.seen['jobs']:             # not taken yet
+                self.job_t = now if self.job_t is None else self.job_t
+                if now - self.job_t > JOB_WAIT_S:
+                    self.refused = self.refused + 1
+                    if self.refused >= 2:
+                        return self._finish(f'{self.side}: {self.task} was refused (out of reach?)')
+                    return self._fold(now, mine, f'{self.task} not taken')
+                return [self.job]
+            self.refused = 0
+            if mine['moved'] + mine['released'] > self.seen['moved'] + self.seen['released']:
+                self.state, self.t = 'back_off', now
+                return [('say', f'{self.side}: {self.task} done')]
+            if mine['mode'] == 'PASS':
+                return self._fold(now, mine, f'{self.task} failed')
         elif self.state == 'back_off' and now - self.t >= BACK_OFF_S and mine['mode'] == 'PASS':
             return self._fold(now, mine, 'check the result')
         elif self.state == 'fold':
@@ -139,6 +205,8 @@ class AutoPlan:
         return math.dist(box, GOAL_PX) <= GOAL_OK_PX
 
     def _judge(self, now, status, parts, hole, white):
+        if self.task == 'move' and len(parts) == 2:
+            return self._next(parts, status)
         if self.side == 'right' and len(parts) == 1 and self._box_ok(parts[0]) and white > INSERTED_MAX_PX:
             return self._finish('the T lies on the box but is not in it')
         if self.side == 'right' and len(parts) == 1 and self._box_ok(parts[0]) and not hole:
@@ -148,11 +216,17 @@ class AutoPlan:
         if self.side == 'left' and self._box_ok(parts[1]) and not hole:
             return self._finish('the box is at the goal but its opening is not up: it fell over')
         if self.side == 'left' and self._box_ok(parts[1]):
-            return [('say', f'box at the goal {parts[1][0]:.0f},{parts[1][1]:.0f}')] + self._begin('right', parts, status)
+            return [('say', f'box at the goal {parts[1][0]:.0f},{parts[1][1]:.0f}')] + self._next(parts, status)
         self.retries += 1
         if self.retries > MAX_RETRIES:
             return self._finish(f'{self.side}: gave up after {MAX_RETRIES} retries')
-        self.state = 'work'
+        if self.side == 'left' and self.mouth:                # the policy missed: take it from above
+            x, y = hand_xy('left', parts[1])
+            return [('say', f'left: take the box at {parts[1][0]:.0f},{parts[1][1]:.0f} from above')] + self._job(
+                'left', 'pick', ('pick', 'left', x, y, self.mouth[1] - GRIP_OFFSET_RAD), status)
+        if self.side == 'right' and not self._t_ok(parts[0]):  # the T was pushed away
+            return self._next(parts, status)
+        self.state, self.task = 'work', 'grasp'
         return self._look(parts, status)
 
 
@@ -218,6 +292,42 @@ def white_area(image, box):
     shapes = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]
     return max((cv2.contourArea(c) for c in shapes if cv2.pointPolygonTest(c, tuple(map(float, box)), False) >= 0),
                default=0.0)
+
+
+T_SHAPE = (34.0, 16.0), (17.0, 19.0)     # px, bar and stem (width, length), fitted to demos and runs
+
+
+def lie(image, part):
+    """(direction of the stem in rad clockwise from image right, how T-like 0..1) or None."""
+    import cv2
+    import numpy as np
+    size, zoom = 26, 3
+    u, v = (int(round(c)) for c in part)
+    view = cv2.resize(image, (640, 480))[max(0, v - size):v + size + 1, max(0, u - size):u + size + 1]
+    if view.shape[:2] != (2 * size + 1, 2 * size + 1):
+        return None
+    view = cv2.resize(view, None, fx=zoom, fy=zoom, interpolation=cv2.INTER_CUBIC).astype(int)
+    white = ((view.min(2) > 150) & (view.max(2) - view.min(2) < 65)).astype('uint8')
+    n, label, stat, centre = cv2.connectedComponentsWithStats(white)
+    if n < 2:
+        return None
+    i = 1 + int(np.argmax(stat[1:, 4]))
+    white = label == i
+    (width, thick), (neck, length) = T_SHAPE
+    back = neck * length * (thick + length) / 2 / (width * thick + neck * length)
+
+    def overlap(deg):
+        f = np.array([math.cos(math.radians(deg)), math.sin(math.radians(deg))])
+        s, drawn = np.array([-f[1], f[0]]), np.zeros(white.shape, 'uint8')
+        for low, high, half in ((-thick / 2, thick / 2, width / 2), (thick / 2 - 1, thick / 2 + length, neck / 2)):
+            corners = [centre[i] + zoom * ((a - back) * f + b * s)
+                       for a, b in ((low, -half), (high, -half), (high, half), (low, half))]
+            cv2.fillPoly(drawn, [np.round(corners).astype('int32')], 1)
+        return float((white & (drawn > 0)).sum() / (white | (drawn > 0)).sum())
+    best = max(range(0, 360, 10), key=overlap)
+    best = max(range(best - 9, best + 10), key=overlap)
+    score, other = overlap(best), max(overlap(best + k) for k in (90, 180, 270))
+    return (math.radians(best % 360), score) if score > 0.70 and score - other > 0.08 else None
 
 
 def hand_visible(image):
@@ -312,15 +422,21 @@ def main():
                 running = True
                 say('policy running')
             parts = steady_parts()
+            t_lies = None
+            if parts and len(parts) == 2:                     # the T first, wherever it lies
+                a, b = (lie(got['view'], p) for p in parts)
+                if b and (not a or b[1] > a[1]):
+                    parts, a = parts[::-1], b
+                t_lies = a and a[0]
             hole = bool(parts) and hole_visible(got['view'], parts[-1])
             mouth = opening(got['view'], parts[-1]) if parts else None
             white = white_area(got['view'], parts[-1]) if parts else 0.0
             for action in plan.step(now, {s: got[s][1] for s in ('left', 'right')}, parts, hole, mouth, white,
-                                    got.get('hand', False)):
+                                    got.get('hand', False), t_lies):
                 kind, rest = action[0], action[1:]
                 if kind == 'say':
                     say(rest[0])
-                elif kind in ('aim', 'place'):
+                elif kind in ('aim', 'place', 'pick', 'move'):
                     pubs[rest[0]].publish(String(data=' '.join([kind, *(f'{v:.4f}' for v in rest[1:])])))
                 elif kind == 'retry':
                     pubs[rest[0]].publish(String(data='retry'))

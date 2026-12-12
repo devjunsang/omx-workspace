@@ -21,7 +21,10 @@ a policy message: when the policy stops, it stops too and the smoother goes to W
 Commands, std_msgs/String on /omx/<side>/assist/command: release | retry | pass | aim X Y [ANGLE] | place X Y [TURN]
 (aim: where the hand should grasp, m in the arm base frame; without it only height is corrected;
 ANGLE: wrist direction joint5 - joint1 in rad, modulo a quarter turn, for a square part.
-TURN: extra joint5 in rad while placing, for a box that stands turned).
+TURN: extra joint5 in rad while placing, for a box that stands turned),
+pick X Y ANGLE (take a square part from straight above, then carry it to the place point) and
+move X Y ANGLE X2 Y2 TURN (take the part from above, turn it by TURN and lay it down at X2 Y2;
+this is how the demos first brought a randomly placed T to their usual spot). Both need a folded arm.
 Status, JSON std_msgs/String on /omx/<side>/assist/status.
 
 All numbers below come from the Task 7 demos (right_T, left_U; box goal at the
@@ -88,6 +91,11 @@ ALIGN_SKIP_M = 0.004
 # down turned, so the T did not fit. Larger turns than SKIP go up and over, not beside the box.
 TURN_SKIP_RAD, TURN_MAX_RAD, TURN_CLEAR_Z, TURN_MAX_S = 0.12, 0.80, 0.085, 14.0
 FINE_M, FINE_MAX_S = 0.0015, 3.0
+# pick and move: 25 demos took a randomly placed T from above at pitch 1.45 and 0.027 m.
+OVER_Z, PICK_Z, LAY_Z = 0.100, 0.027, 0.030
+PICK_PITCHES = (1.45, 1.35, 1.25, 1.15)       # rad; far out the hand must tilt
+FOLDED_M, WRIST_MAX_RAD = 0.12, math.radians(138)   # demos turned the wrist up to 181 deg
+JOINT_RANGE = ((-1.4, 1.4), (-1.9, 1.5), (-1.6, 1.8), (-1.0, 2.0))
 # After a grasp the policy jerked the box 3.5 cm sideways and 3 cm up in 0.4 s and it turned
 # over in the gripper (act4_Test): stand still first, then carry it here, slowly.
 CARRY_AFTER_S = 0.6
@@ -178,6 +186,21 @@ def move_tip(tip, q, goal, most=0.45):
     return None
 
 
+def reach(tip, goal, wrist, pitches=PICK_PITCHES, near=None):
+    """Joints with the hand pointing down at goal and joint5 - joint1 = wrist, or None."""
+    around = math.atan2(goal[1], goal[0])
+    for pitch in pitches:
+        found = []
+        for a, b in ((-1.2, 1.2), (-0.5, 0.8), (0.0, 0.9), (0.2, 0.2), (0.5, -0.3), (0.4, -0.8)):
+            q = move_tip(tip, [around, a, b, pitch - a - b, wrist + around], goal, 9.0)
+            q = q and move_tip(tip, q[:4] + [wrist + q[0]], goal, 9.0)
+            if q and all(low <= v <= high for v, (low, high) in zip(q, JOINT_RANGE)) and abs(q[4]) <= WRIST_MAX_RAD:
+                found.append(q)
+        if found:
+            return min(found, key=lambda q: max(abs(a - b) for a, b in zip(q[:4], near or q[:4])))
+    return None
+
+
 class AssistLogic:
     """Pure state machine: no ROS, caller supplies the clock."""
 
@@ -185,20 +208,23 @@ class AssistLogic:
         self.cfg, self.tip = CONFIG[side], tip
         self.events = []
         self.holds = self.misses = self.lost = self.retries = self.aligns = self.released = 0
-        self.aim = self.aim_angle = None
-        self.turn = 0.0
+        self.aim = self.aim_angle = self.job = None
+        self.turn, self.jobs, self.moved = 0.0, 0, 0
         self.place = self.cfg['release_xy']
-        self.last_t = None
+        self.last_t = self.last_actual = None
         self.last_out = None
         self._to('PASS', 0.0, 'start')
 
     def _to(self, mode, now, why):
         self.mode, self.since = mode, now
         self.released += why == 'opened in the release zone'
+        self.moved += why == 'laid down'
         self.events.append((now, mode, why))
         self.events = self.events[-20:]
         self.open_since = self.lost_since = None
         self.history = []
+        if mode in ('PASS', 'RETRY'):
+            self.job = None
         if mode == 'PASS':
             self.armed = False            # a new close needs the policy to open first
             self.reason = why
@@ -227,6 +253,8 @@ class AssistLogic:
                 return False, 'place is too far from the demo release point'
             self.place, self.turn = (x, y), turn[0] if turn else 0.0
             return True, f'place {x:.3f} {y:.3f}'
+        if name.startswith(('pick', 'move')):
+            return self._command_job(name.split(), now)
         if name == 'release':
             if self.mode not in ('HOLD', 'CLOSING', 'ALIGN'):
                 return False, f'nothing to release in {self.mode}'
@@ -245,6 +273,59 @@ class AssistLogic:
             return False, f'unknown command {name!r}'
         return True, self.mode
 
+    def _command_job(self, words, now):
+        use = {'pick': 'pick X Y ANGLE', 'move': 'move X Y ANGLE X2 Y2 TURN'}.get(words[0])
+        try:
+            v = [float(w) for w in words[1:]]
+        except ValueError:
+            v = []
+        if not use or len(v) != len(use.split()) - 1 or not all(math.isfinite(x) for x in v):
+            return False, f'use: {use or "pick or move"}'
+        if self.mode not in ('PASS', 'RETRY') or self.last_actual is None:
+            return False, f'{words[0]} refused in {self.mode}'
+        actual = self.last_actual
+        if math.hypot(*self.tip(actual[:5])[:2]) > FOLDED_M:
+            return False, 'fold the arm first'
+        goal, step = v[:2], math.pi / 2 if words[0] == 'pick' else math.pi
+        turn = v[5] if words[0] == 'move' else 0.0
+        if abs(turn) > math.pi / 2 + 1e-3:
+            return False, 'turn at most a quarter per move'
+        best = None
+        for k in range(-3, 4):                                # the same grip, hand turned by k steps
+            wrist = v[2] + k * step
+            down = reach(self.tip, (*goal, PICK_Z), wrist)
+            over = down and reach(self.tip, (*goal, OVER_Z), wrist, (sum(down[1:4]), *PICK_PITCHES, 1.05), down)
+            lay = down
+            if over and words[0] == 'move':
+                pitch = sum(down[1:4])                        # lay it down as level as it was taken
+                lay = reach(self.tip, (*v[3:5], LAY_Z), wrist + turn, (pitch,))
+            if over and lay:
+                cost = max(abs(down[4]), abs(lay[4]))
+                if best is None or cost < best[0]:
+                    best = cost, down, over, wrist
+        if best is None:
+            return False, 'out of reach'
+        _, down, over, wrist = best
+        self.jobs += 1
+        self._start_path(actual, [((*goal, OVER_Z), over, CARRY_VEL), ((*goal, PICK_Z), down, LIFT_VEL)],
+                         self.cfg['start'][5], 'close', now, f'{words[0]} from above', check=False)
+        self.limit = PLACE_MAX_S
+        self.job = (words[0], v[3:5], wrist + turn) if words[0] == 'move' else (words[0],)
+        return True, self.mode
+
+    def _start_lay(self, actual, now):
+        """Second half of move: up, over, turn, lay down, let go, up."""
+        _, spot, wrist = self.job
+        here, pitch = self.tip(actual[:5]), sum(actual[1:4])
+        pitches = (pitch, pitch - 0.1, pitch - 0.2, pitch - 0.3)
+        up = reach(self.tip, (*here[:2], OVER_Z), actual[4] - actual[0], pitches, actual)
+        over = reach(self.tip, (*spot, OVER_Z), wrist, pitches, up)
+        down = reach(self.tip, (*spot, LAY_Z), wrist, pitches, over)
+        if not (up and over and down):
+            return False
+        path = [((*here[:2], OVER_Z), up, LIFT_VEL), ((*spot, OVER_Z), over, CARRY_VEL), ((*spot, LAY_Z), down, LIFT_VEL)]
+        return self._start_path(actual, path, self.cfg['hold_cmd'], 'open', now, 'turn and lay down', back=path[1])
+
     def in_release_zone(self, actual):
         x, y, _ = self.tip(actual[:5])
         return math.dist((x, y), self.cfg['release_xy']) < RELEASE_RADIUS_M
@@ -254,7 +335,7 @@ class AssistLogic:
         dt = 0.0 if self.last_t is None else now - self.last_t
         if dt > GAP_RESET_S and self.mode != 'PASS':
             self._to('PASS', now, 'policy paused')
-        self.last_t = now
+        self.last_t, self.last_actual = now, actual
         if actual is None:
             if self.mode != 'PASS':
                 self._to('PASS', now, 'joint state stale')
@@ -345,13 +426,17 @@ class AssistLogic:
             path.append((goal, q, LIFT_VEL if k > self.cfg['retreat'] else CARRY_VEL))
         return self._start_path(actual, path, self.cfg['hold_cmd'], 'open', now, why)
 
-    def _start_path(self, actual, path, grip, then, now, why):
-        if then == 'close' and max(abs(a - b) for a, b in zip(path[0][1], actual[:5])) > ALIGN_JOINT_RAD:
+    def _start_path(self, actual, path, grip, then, now, why, back=None, check=True):
+        if check and then == 'close' and max(abs(a - b) for a, b in zip(path[0][1], actual[:5])) > ALIGN_JOINT_RAD:
             return False
         self.path, self.grip, self.then = list(path), grip, then
         self.limit = PLACE_MAX_S if then == 'open' else TURN_MAX_S if len(path) > 2 else ALIGN_MAX_S
-        self.back = path[self.cfg['retreat'] - len(self.cfg['approach'])] if then == 'open' else None
-        self.target, self.bias, self.t_there, self.opened = list(actual[:5]), [0.0] * 3, None, False
+        self.back = back or (path[self.cfg['retreat'] - len(self.cfg['approach'])] if then == 'open' else None)
+        self.done = 'laid down' if back else 'opened in the release zone'
+        # Go on from the last command, not from the sagging arm: it would sag once more.
+        last = self.last_out[:5] if self.last_out else actual[:5]
+        near = max(abs(a - b) for a, b in zip(last, actual[:5])) < 0.15
+        self.target, self.bias, self.t_there, self.opened = list(last if near else actual[:5]), [0.0] * 3, None, False
         self.aligns += 1
         self._to('ALIGN', now, f'{then}: {why}')
         return True
@@ -386,7 +471,7 @@ class AssistLogic:
             error < (FINE_M if fine else REACHED_M) or now - self.t_there >= (FINE_MAX_S if fine else SETTLE_MAX_S))
         expired = now - self.since >= limit
         if there and self.opened:                             # hand is back up
-            self._to('PASS', now, 'opened in the release zone')
+            self._to('PASS', now, self.done)
             return policy
         if there and len(self.path) > 1:
             self.path.pop(0)
@@ -401,7 +486,7 @@ class AssistLogic:
             if self.grip == self.cfg['hold_cmd']:             # at the goal: let go
                 self.grip, self.t_open, self.off = self.cfg['open_rad'], now, error
             elif now - self.t_open >= PLACE_OPEN_S:
-                self.path, self.t_there, self.bias, self.opened = [self.back], None, [0.0] * 3, True
+                self.path, self.t_there, self.opened = [self.back], None, True     # keep the sag correction
         elif expired:
             self._to('PASS', now, 'place time limit')
             return policy
@@ -439,6 +524,11 @@ class AssistLogic:
             return self.frozen + [self.cfg['hold_cmd']]
         if not self.carried:
             self.carried = True
+            if self.job and self.job[0] == 'move':
+                if self._start_lay(actual, now):
+                    return self._align(policy, actual, now, dt)
+                self._to('PASS', now, 'cannot lay it down')
+                return policy
             if self._start_place(actual, now, 'lift slowly and carry to the goal'):
                 return self._align(policy, actual, now, dt)
         if self._sustained_open(policy, now):
@@ -471,7 +561,7 @@ class AssistLogic:
         tip = [round(v, 3) for v in self.tip(actual[:5])] if actual else None
         return {'mode': self.mode, 'for_s': round(now - self.since, 1), 'holds': self.holds,
                 'misses': self.misses, 'lost': self.lost, 'retries': self.retries,
-                'aligns': self.aligns, 'released': self.released, 'aim_xy_m': self.aim,
+                'aligns': self.aligns, 'jobs': self.jobs, 'moved': self.moved, 'released': self.released, 'aim_xy_m': self.aim,
                 'gripper_rad': round(actual[5], 3) if actual else None, 'tip_xyz_m': tip,
                 'in_release_zone': self.in_release_zone(actual) if actual else None,
                 'events': [f'{now - t:.1f}s ago {m}: {w}' for t, m, w in self.events[-6:]]}

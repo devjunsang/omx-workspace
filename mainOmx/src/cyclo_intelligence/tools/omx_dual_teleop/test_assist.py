@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from assist import CONFIG, HOLD_MAX_S, AssistLogic, quarter  # noqa: E402
+from assist import CONFIG, HOLD_MAX_S, AssistLogic, forward_kinematics, quarter  # noqa: E402
 
 DT = 0.01
 ARM = [0.63, -0.23, 1.02, -0.20, 0.01]
@@ -289,3 +289,59 @@ def test_place_turn_is_added_and_limited():
         if rig.logic.mode == 'ALIGN' and rig.logic.grip > 0.2:
             break
     assert abs(rig.actual[4] - (rig.logic.cfg['approach'][-1][3][4] - 0.5)) < 0.02
+
+
+def test_jobs_need_a_folded_arm_and_sane_numbers():
+    rig = RealRig()
+    rig.run(0.5, 0.1)
+    assert not rig.logic.command('pick 0.2 0.1 0.3', rig.t)[0]               # the arm is out
+    rig.logic.tip = lambda q: (0.06, 0.0, 0.04)
+    for bad in ('pick', 'pick 1 2', 'pick 0.2 nan 0', 'move 0.2 0.1 0', 'move 0.2 0.1 0 0.2 0.1 2.5', 'picking 0 0 0'):
+        assert not rig.logic.command(bad, rig.t)[0]
+    assert rig.logic.jobs == 0 and rig.logic.mode == 'PASS'
+
+
+URDF_ARM = '<robot name="r">' + ''.join(
+    f'<joint name="{n}" type="{k}"><parent link="{p}"/><child link="{c}"/><origin xyz="{o}"/><axis xyz="{a}"/></joint>'
+    for n, k, p, c, o, a in (
+        ('joint1', 'revolute', 'b', '1', '0 0 0.06', '0 0 1'), ('joint2', 'revolute', '1', '2', '0 0 0.04', '0 1 0'),
+        ('joint3', 'revolute', '2', '3', '0.04 0 0.11', '0 1 0'), ('joint4', 'revolute', '3', '4', '0.16 0 0', '0 1 0'),
+        ('joint5', 'revolute', '4', '5', '0.03 0 0', '1 0 0'),
+        ('tip', 'fixed', '5', 'end_effector_link', '0.10 0 0', '1 0 0'))) + '</robot>'
+
+
+@pytest.mark.parametrize('turn', [math.pi / 2, -0.7])
+def test_move_takes_turns_and_lays_down_then_returns_to_the_policy(turn):
+    rig = Rig(stop=0.05, grip=0.69)
+    tip = rig.logic.tip = forward_kinematics(URDF_ARM)
+    home = CONFIG['right']['start'][:5]
+    rig.actual[:5] = home
+    rig.run(0.69, 0.1, arm=home)
+    assert math.hypot(*tip(home)[:2]) < 0.12
+    ok, why = rig.logic.command(f'move 0.15 0.08 0.4 0.18 0.13 {turn:.4f}', rig.t)
+    assert ok, why
+    take = put = None
+    for _ in range(6000):
+        previous = list(rig.actual[:5])
+        rig.run(0.69, DT, arm=home)
+        if rig.logic.mode == 'PASS':
+            break
+        assert max(abs(a - b) for a, b in zip(rig.actual[:5], previous)) < 0.35 * DT + 1e-6
+        if rig.logic.mode == 'CLOSING' and not take:
+            take = tip(rig.actual[:5]), wrist(rig.actual)
+        if rig.logic.then == 'open' and rig.logic.grip > 0.2 and not put:
+            put = tip(rig.actual[:5]), wrist(rig.actual)
+    assert rig.logic.moved == 1 and rig.logic.released == 0 and rig.logic.job is None
+    assert math.dist(take[0], (0.15, 0.08, 0.027)) < 0.006 and math.dist(put[0], (0.18, 0.13, 0.030)) < 0.006
+    assert abs(put[1] - take[1] - turn) < 0.01
+
+
+def test_failed_pick_gives_the_arm_back():
+    rig = Rig(stop=-0.066, grip=0.69)                         # nothing between the fingers
+    rig.logic.tip = forward_kinematics(URDF_ARM)
+    home = CONFIG['right']['start'][:5]
+    rig.actual[:5] = home
+    rig.run(0.69, 0.1, arm=home)
+    assert rig.logic.command('pick 0.15 0.08 0.4', rig.t)[0]
+    rig.run(0.69, 20.0, arm=home)
+    assert rig.logic.misses == 1 and rig.logic.job is None and rig.out == home + [0.69]

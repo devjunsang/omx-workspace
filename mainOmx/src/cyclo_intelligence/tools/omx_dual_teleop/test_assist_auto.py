@@ -6,14 +6,14 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from assist_auto import (GOAL_PX, MAX_RETRIES, MOUTH_PX, MOUTH_RAD, AutoPlan, hand_xy, opening, place_xy,  # noqa: E402
+from assist_auto import (GOAL_PX, MAX_RETRIES, MOUTH_PX, MOUTH_RAD, AutoPlan, hand_xy, lie, opening, place_xy,  # noqa: E402
                          white_area)  # noqa: E402
 
 T, BOX, GOAL = (219, 327), (465, 377), (322, 258)
 
 
 def arm(**kw):
-    return {'mode': 'PASS', 'misses': 0, 'lost': 0, 'released': 0, 'retries': 0,
+    return {'mode': 'PASS', 'misses': 0, 'lost': 0, 'released': 0, 'retries': 0, 'jobs': 0, 'moved': 0,
             'tip_xyz_m': [0.2, 0.1, 0.04], **kw}
 
 
@@ -184,3 +184,75 @@ def test_hand_over_the_table_stops_the_run():
     assert w.plan.step(1.0, w.status, None, hand=True) == []       # one look may be wrong
     assert w.plan.step(1.2, w.status, None, hand=True)[0] == ('pause',)
     assert 'hand' in w.plan.result and w.step() == []
+
+
+def look(w, lying=None, **kw):
+    w.t += 0.2
+    return w.plan.step(w.t, w.status, w.parts, kw.pop('hole', True), lying=lying, **kw)
+
+
+def test_t_anywhere_is_first_brought_to_its_place():
+    w = World(((150, 300), BOX))
+    actions = look(w, math.radians(200))
+    assert w.kinds(actions) == ['instruct'] and ('instruct', 'right_T') in actions
+    job = look(w)[0]
+    assert job[:2] == ('move', 'right') and abs(abs(job[7]) - math.pi / 2) < 1e-9    # a quarter at a time
+    w.status['right'].update(jobs=1, mode='ALIGN')
+    assert look(w) == []
+    w.status['right'].update(moved=1, mode='PASS')
+    look(w)
+    w.fold('right')
+    w.parts = [(220, 330), BOX]
+    look(w, math.radians(200 - 90))                          # still turned: again
+    assert look(w)[0][0] == 'move'
+    w.status['right'].update(jobs=2, moved=2, mode='PASS')
+    look(w)
+    w.fold('right')
+    assert ('instruct', 'left_U') in look(w, math.radians(60))
+
+
+def test_box_in_the_way_of_the_t_goes_first():
+    assert ('instruct', 'left_U') in look(World(((100, 350), (240, 300))), 1.0)
+    w = World(((330, 260), (240, 300)))
+    assert ('pause',) in look(w, 1.0)
+
+
+def test_unreadable_t_is_not_touched():
+    w = World(((100, 350), BOX))
+    assert ('pause',) in look(w, None) and 'how the T lies' in w.plan.result
+
+
+def test_refused_job_stops_after_two_tries():
+    w = World(((100, 350), BOX))
+    look(w, 1.0)
+    for _ in range(40):
+        look(w, 1.0)
+    w.status['right'].update(retries=1, tip_xyz_m=[0.07, 0.0, 0.04])
+    for _ in range(40):
+        look(w, 1.0)
+    assert 'refused' in w.plan.result
+
+
+def test_missed_box_is_taken_from_above():
+    w = World()
+    w.step()
+    w.status['left']['misses'] = 3
+    w.fold('left')
+    look(w, mouth=(BOX, 0.5))
+    assert look(w)[0][:2] == ('pick', 'left')
+
+
+def test_t_direction_on_drawn_pictures():
+    cv2, np = pytest.importorskip('cv2'), pytest.importorskip('numpy')
+    for deg in range(0, 360, 35):
+        view = np.full((480, 640, 3), (120, 130, 40), 'uint8')
+        f = np.array([math.cos(math.radians(deg)), math.sin(math.radians(deg))])
+        s = np.array([-f[1], f[0]])
+        for low, high, half in ((-8, 8, 17), (7, 27, 8.5)):
+            corners = [np.array([200, 300]) + a * f + b * s for a, b in ((low, -half), (high, -half), (high, half), (low, half))]
+            cv2.fillPoly(view, [np.round(corners).astype('int32')], (250, 250, 250))
+        angle, _ = lie(view, np.array([200, 300]) + 7 * f)
+        assert abs((math.degrees(angle) - deg + 180) % 360 - 180) < 6
+    box = np.full((480, 640, 3), (120, 130, 40), 'uint8')
+    cv2.rectangle(box, (182, 282), (218, 318), (250, 250, 250), -1)
+    assert lie(box, (200, 300)) is None
