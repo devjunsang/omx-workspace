@@ -27,8 +27,12 @@ WHITE_MAX_SATURATION = 108
 WHITE_MIN_VALUE = 106
 MIN_BLOB_AREA_PX = 450
 # Pairing and tape rejection.
-MAX_RAY_GAP_M = 0.008
+# 2026-12-12 real (081724Z): the socket at the docking spot paired at a 9.7 mm ray gap.
+MAX_RAY_GAP_M = 0.012
 MIN_CENTROID_HEIGHT_M = 0.006
+# single_view_fallback (hardware): a pair just under MIN_CENTROID_HEIGHT_M (tape pairs sit
+# near 0) is not dropped; the view farther from its image border is tried alone instead.
+LOW_PAIR_FALLBACK_M = 0.003
 MAX_CENTROID_HEIGHT_M = 0.035
 UPSAMPLE = 2
 PAD_PX = 12
@@ -125,7 +129,13 @@ def blobs(image, camera, config):
     return found
 
 
-def pair_blobs(found, cameras, mat_z, images=None):
+def _border_margin(blob, camera):
+    x, y = blob['center_px']
+    w, h = camera.resolution
+    return min(x, y, w - 1 - x, h - 1 - y)
+
+
+def pair_blobs(found, cameras, mat_z, images=None, single_view_fallback=False):
     """Associate blobs across the two fixed cameras; reject flat or inconsistent ones."""
     names = list(cameras)
     a, b = names
@@ -144,11 +154,28 @@ def pair_blobs(found, cameras, mat_z, images=None):
         height = point[2] - mat_z
         if gap > MAX_RAY_GAP_M:
             continue
+        if single_view_fallback and LOW_PAIR_FALLBACK_M <= height < MIN_CENTROID_HEIGHT_M:
+            # Likely a block near a view edge with a biased centroid: keep the better view
+            # unused so the one-camera path below (stricter fit) can still accept it.
+            keep_a = _border_margin(found[a][i], cameras[a]) >= _border_margin(found[b][j],
+                                                                              cameras[b])
+            if keep_a:
+                used_b.add(j)
+            else:
+                used_a.add(i)
+            rejected.append({'reason': 'low pair; trying the single view',
+                             'height_m': float(height), 'xy_m': point[:2].tolist(),
+                             'kept_view': a if keep_a else b})
+            continue
         if not MIN_CENTROID_HEIGHT_M <= height <= MAX_CENTROID_HEIGHT_M:
             rejected.append({'reason': 'flat or out-of-range height (tape/paper)',
                              'height_m': float(height), 'xy_m': point[:2].tolist()})
-            used_a.add(i)
-            used_b.add(j)
+            if height < MIN_CENTROID_HEIGHT_M:
+                used_a.add(i)  # flat: tape or paper on the mat, both views of it
+                used_b.add(j)
+            # Too high: two unrelated rays met by chance (real 081724Z: the socket in camera3
+            # and the tape in camera4 met 93 mm above the mat at a 0.4 mm gap). Keep both
+            # blobs for their true partners later in the gap order.
             continue
         used_a.add(i)
         used_b.add(j)
@@ -421,11 +448,11 @@ def analyse_opening(images, blob_masks, cameras, ranked, mat_z, best_loss):
 
 
 # ---------------------------------------------------------------------------------- entry
-def detect_blocks(images, cameras, config):
+def detect_blocks(images, cameras, config, single_view_fallback=False):
     """Return (blocks, diagnostics) from BGR images keyed by fixed camera name."""
     mat_z = config['mat_m'][2]
     found = {name: blobs(images[name], cameras[name], config) for name in cameras}
-    pairs, rejected = pair_blobs(found, cameras, mat_z, images)
+    pairs, rejected = pair_blobs(found, cameras, mat_z, images, single_view_fallback)
     candidates = []
     for pair in pairs:
         shape = next(iter(images.values())).shape
@@ -437,8 +464,25 @@ def detect_blocks(images, cameras, config):
         candidates.append((pair, measured, fits))
     blocks = assign(candidates, images, cameras, mat_z)
     accepted = []
-    for block in blocks:
+    for block, (pair, _, _) in zip(blocks, candidates):
         threshold = MIN_FIT_IOU if len(block.cameras) > 1 else SINGLE_CAMERA_MIN_IOU
+        if (single_view_fallback and len(block.cameras) > 1
+                and min(block.fit_iou.values()) < threshold
+                and max(block.fit_iou.values()) >= SINGLE_CAMERA_MIN_IOU):
+            # One view fits well, the other not (calibration near a view edge): refit with
+            # the good view alone and hold it to the one-camera threshold.
+            good = max(block.fit_iou, key=block.fit_iou.get)
+            single = {good: pair[good], 'xyz_m': pair['xyz_m'], 'gap_m': None}
+            shape = next(iter(images.values())).shape
+            measured = {good: _crop(pair[good]['mask'], pair[good]['bbox'], shape)}
+            fits = {kind: fit_states(kind, measured, cameras, pair['xyz_m'][:2], mat_z)
+                    for kind in ('female', 'male')}
+            refit = assign([(single, measured, fits)], images, cameras, mat_z)
+            if refit and min(refit[0].fit_iou.values()) >= SINGLE_CAMERA_MIN_IOU:
+                rejected.append({'reason': 'one view fit poorly; kept the other view',
+                                 'kind': block.kind, 'iou': block.fit_iou, 'kept_view': good})
+                accepted.append(refit[0])
+                continue
         if min(block.fit_iou.values()) < threshold:
             rejected.append({'reason': 'poor silhouette fit', 'kind': block.kind,
                              'xy_m': block.position_m[:2], 'iou': block.fit_iou})
@@ -493,7 +537,7 @@ def _stack_silhouette(q, head_turn, camera, roi, shape, mat_z, with_male=True):
     return out
 
 
-def assembly_check(images, cameras, config, xy, yaw_rad):
+def assembly_check(images, cameras, config, xy, yaw_rad, min_iou=ASSEMBLED_MIN_IOU):
     """Compare 'T inserted in the socket' with 'socket alone' on the blob at xy.
 
     Returns {'assembled': bool, 'iou_assembled', 'iou_socket', 'xy_m', 'yaw_rad'}.
@@ -530,7 +574,7 @@ def assembly_check(images, cameras, config, xy, yaw_rad):
 
     iou_assembled, q = best(True)
     iou_socket, _ = best(False)
-    return {'assembled': bool(iou_assembled >= ASSEMBLED_MIN_IOU
+    return {'assembled': bool(iou_assembled >= min_iou
                               and iou_assembled - iou_socket >= ASSEMBLED_MIN_GAIN),
             'iou_assembled': iou_assembled, 'iou_socket': iou_socket,
             'xy_m': q[:2].tolist(), 'yaw_rad': float(np.radians(q[2])),

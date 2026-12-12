@@ -28,6 +28,11 @@ SERVO_STEP_RAD = math.radians(10)
 MIDPOINT_MIN_IOU = 0.85
 MIDPOINT_DONE_M = 0.002
 MIDPOINT_MAX_MOVES = 2
+GRASP_ROTATION_WAYPOINT_RAD = math.radians(15)
+# One-shot view correction (hardware): one look, one straight move along the closing axis.
+# The wrist view clips the block's top, so its vertical image centre is not trusted.
+ONE_SHOT_DEADBAND_PX = 15.0
+ONE_SHOT_MAX_M = 0.010
 CARRY_HEIGHT_M = 0.09
 FINGER_CLEARANCE_M = 0.002
 # Measured gripper value above this (robot frame) means something is between the fingers.
@@ -153,13 +158,19 @@ class Skills:
 
     def _correct(self, q, command):
         """Re-command by the measured joint error until the encoders agree with q."""
-        for _ in range(PRECISE_ITERATIONS):
+        iterations = getattr(self.rig, 'precise_iterations', PRECISE_ITERATIONS)
+        tolerance = getattr(self.rig, 'precise_tolerance_rad', PRECISE_TOLERANCE_RAD)
+        if not isinstance(iterations, int) or not isinstance(tolerance, float):
+            iterations, tolerance = PRECISE_ITERATIONS, PRECISE_TOLERANCE_RAD  # mocked rig
+        for _ in range(iterations):
             before = self.current()
             error = q - before
-            if np.max(np.abs(error)) < PRECISE_TOLERANCE_RAD:
+            if np.max(np.abs(error)) < tolerance:
                 break
             command = command + error
-            self.rig.move({self.side: self._robot(command)}, PRECISE_STEP_S)
+            step_s = getattr(self.rig, 'precise_step_s', PRECISE_STEP_S)
+            step_s = step_s if isinstance(step_s, float) else PRECISE_STEP_S
+            self.rig.move({self.side: self._robot(command)}, step_s)
             if np.max(np.abs(self.current() - before)) < PRECISE_BLOCKED_RAD:
                 break  # held by contact (e.g. a bottomed-out leg): do not push further
 
@@ -292,6 +303,81 @@ class Skills:
             closing, rotation, q = next_closing, turn * rotation, next_q
         return point, origin, rotation, closing, q
 
+    def _reach_further(self, part, point, closing):
+        """Shift the grasp point away from this arm's base, across the closing axis, by the
+        rig's `grasp_reach_extra_m[(side, part)]` (hardware only; the block stays put)."""
+        point = np.asarray(point, float)
+        extras = getattr(self.rig, 'grasp_reach_extra_m', None)
+        if not isinstance(extras, dict):
+            return point
+        extra = extras.get((self.side, part), 0.0)
+        if not extra:
+            return point
+        axis = np.asarray(closing, float)[:2]
+        axis = axis / max(np.linalg.norm(axis), 1e-9)
+        radial = self.arm.radial(point)
+        across = radial - (radial @ axis) * axis
+        if np.linalg.norm(across) < 0.5:  # the closing axis is almost radial: fingers centre it
+            self.log(f'{self.side}: reach extra skipped (closing axis nearly radial)')
+            return point
+        shift = np.r_[across / np.linalg.norm(across) * extra, 0.0]
+        self.log(f'{self.side}: grasp point {1000 * extra:+.0f} mm further from the base')
+        return point + shift
+
+    def one_shot_view_correction(self, part, origin, point, pitch, closing, q):
+        """Look once at grasp height (fingers open) and move once along the closing axis so
+        the block's image x matches the demos' pre-close view. Keeps the plan when unsure."""
+        from . import wrist
+        reference = getattr(self.rig, 'grasp_view_reference', {}).get((self.side, part))
+        if reference is None:
+            return point, origin, q
+        try:
+            self.rig.step_for(0.2)
+            image = wrist.undistort(self.rig.wrist_image(self.side), self.rig.config, self.side)
+            camera = wrist.wrist_camera(self.rig.config, self.side, self.arm, self.current())
+        except Exception as error:  # noqa: BLE001 - a failed look keeps the plan
+            self.log(f'{self.side}: view correction look failed ({error}); kept')
+            return point, origin, q
+        blob = wrist.block_blob(image)
+        if blob is None:
+            self.log(f'{self.side}: view correction: block not in view; kept')
+            return point, origin, q
+        cx, _, _, area = blob
+        error_px = cx - reference['cx']
+        if not 0.5 < area / reference['area'] < 2.0:
+            self.log(f'{self.side}: view correction: px {error_px:+.0f}, area '
+                     f'{area / reference["area"]:.2f} unlike the demos; kept')
+            return point, origin, q
+        if abs(error_px) <= ONE_SHOT_DEADBAND_PX:
+            self.log(f'{self.side}: view correction: px {error_px:+.0f} within '
+                     f'{ONE_SHOT_DEADBAND_PX:.0f}; no move')
+            return point, origin, q
+        axis = np.r_[np.asarray(closing, float)[:2], 0.0]
+        axis /= np.linalg.norm(axis)
+        jac, _ = wrist.pixel_jacobian(camera, origin, closing)
+        px_per_m = float(jac[0] @ axis[:2])
+        if abs(px_per_m) < 100.0:  # the closing axis barely moves the image x
+            self.log(f'{self.side}: view correction: image x insensitive to the closing axis; kept')
+            return point, origin, q
+        # Moving the fingers by m makes the block appear to move by -jac @ m.
+        along = float(np.clip(error_px / px_per_m, -ONE_SHOT_MAX_M, ONE_SHOT_MAX_M))
+        shift = along * axis
+        try:
+            next_q = self.solve(point + shift, pitch, closing, q[4])
+            seed = self.seed
+            try:
+                self._straight_ik(point, point + shift, pitch, closing, q[4], 3, clearance=True)
+            finally:
+                self.seed = seed
+        except PlanError as error:
+            self.log(f'{self.side}: view correction: px {error_px:+.0f}, move unreachable '
+                     f'({error}); kept')
+            return point, origin, q
+        self.log(f'{self.side}: view correction: px {error_px:+.0f} -> move '
+                 f'{1000 * along:+.1f} mm along the closing axis')
+        self.straight(point, point + shift, pitch, closing, q[4])
+        return point + shift, origin + shift, next_q
+
     def _center_on_gripper_reference(self, part, rotation, origin, point, pre, pitch,
                                      closing, q, reference):
         from . import wrist
@@ -319,18 +405,60 @@ class Skills:
             shift = np.r_[error * min(1.0, SERVO_STEP_M / distance), 0.0]
             next_point, next_pre = point + shift, pre + shift
             next_q = self.solve(next_point, pitch, closing, q[4])
-            next_approach = self.solve(next_pre, pitch, closing, next_q[4])
             seed = self.seed
             try:
-                self.seed = next_approach
+                self._straight_ik(point, pre, pitch, closing, q[4], 4, clearance=True)
+                self._straight_ik(pre, next_pre, pitch, closing, q[4], 4, clearance=True)
                 self._straight_ik(next_pre, next_point, pitch, closing, next_q[4], 4, clearance=True)
             finally:
                 self.seed = seed
             self.straight(point, pre, pitch, closing, q[4])
-            self.go(next_approach)
+            self.straight(pre, next_pre, pitch, closing, q[4])
             self.straight(next_pre, next_point, pitch, closing, next_q[4])
             point, pre, q = next_point, next_pre, next_q
         return point, fitted_origin, q
+
+    def _approach_grasp_orientation_first(self, pre, pitch, closing, roll):
+        """Finish turning the gripper above its current XY, then translate at that orientation."""
+        current = self.current()
+        start, frame = frame_matrix(self.arm, current)
+        start_pitch = self.arm.pitch_of(current)
+        current_closing = frame[:, 1]
+        start_yaw = math.atan2(current_closing[1], current_closing[0])
+        target_yaw = math.atan2(closing[1], closing[0])
+        yaw_delta = (target_yaw - start_yaw + math.pi) % (2 * math.pi) - math.pi
+        pitch_delta = pitch - start_pitch
+        steps = max(1, math.ceil(max(abs(yaw_delta), abs(pitch_delta)) / GRASP_ROTATION_WAYPOINT_RAD))
+        rotation_point = np.r_[start[:2], max(start[2], pre[2])]
+
+        seed = self.seed
+        try:
+            self.seed = current
+            raised = []
+            if rotation_point[2] > start[2]:
+                raised = self._straight_ik(start, rotation_point, start_pitch, current_closing,
+                                           current[4], 4, clearance=True)
+            turns = []
+            near = current[4] if not raised else raised[-1][4]
+            for step in range(1, steps + 1):
+                fraction = step / steps
+                yaw = start_yaw + yaw_delta * fraction
+                direction = closing if step == steps else np.array([math.cos(yaw), math.sin(yaw), 0.0])
+                q = self.solve(rotation_point, start_pitch + pitch_delta * fraction, direction,
+                               roll if step == steps else near)
+                turns.append(q)
+                self.seed, near = q, q[4]
+            transfer = self._straight_ik(rotation_point, pre, pitch, closing, near, 4, clearance=True)
+        finally:
+            self.seed = seed
+
+        if raised:
+            self.go_path(raised, max(0.8, (rotation_point[2] - start[2]) / STRAIGHT_SPEED_M_S),
+                         precise=True)
+        self.log(f'{self.side}: aligning gripper orientation before position')
+        self.go_path(turns, precise=True)
+        self.go_path(transfer, max(0.8, np.linalg.norm(pre - rotation_point) / STRAIGHT_SPEED_M_S),
+                     precise=True)
 
     def grasp(self, part, rotation, origin, point, pitch, closing, destination=None, *,
               use_grasp_servo=True, precheck_path=False, open_rad=None, before_close=None):
@@ -339,6 +467,7 @@ class Skills:
         `destination(held, near) -> roll` lets the grasp pick the finger sign whose later
         joint5 roll stays reachable with the least rotation (see `choose_roll`).
         """
+        point = self._reach_further(part, point, closing)
         roll_near = self.choose_roll(part, rotation, origin, point, pitch, closing,
                                      destination)
         q = self.solve(point, pitch, closing, roll_near, signed=False)
@@ -358,9 +487,14 @@ class Skills:
                 self.seed = seed
         midpoint_refs = getattr(self.rig, 'grasp_midpoint_reference', None)
         midpoint = midpoint_refs.get((self.side, part)) if midpoint_refs is not None else None
-        opening = self.open_rad if midpoint is None else midpoint['grasp_opening_rad']
+        opening = getattr(self.rig, 'grasp_opening_rad', {}).get((self.side, part), self.open_rad)
+        if midpoint is not None:
+            opening = midpoint['grasp_opening_rad']
         self.rig.gripper(self.side, opening if open_rad is None else open_rad, 0.3)
-        self.go(approach_q if approach_q is not None else self.solve(pre, pitch, closing, q[4]))
+        if midpoint is not None or getattr(self.rig, 'orientation_first_approach', False):
+            self._approach_grasp_orientation_first(pre, pitch, closing, q[4])
+        else:
+            self.go(approach_q if approach_q is not None else self.solve(pre, pitch, closing, q[4]))
         self.straight(pre, point, pitch, closing, q[4])
         reference = None
         if use_grasp_servo and midpoint is None:
@@ -371,6 +505,9 @@ class Skills:
         elif reference and abs(math.degrees(pitch) - reference['pitch_deg']) > SERVO_PITCH_DEG:
             self.log(f'{self.side}: grasp servo skipped: pitch {math.degrees(pitch):.0f} deg vs '
                      f'reference {reference["pitch_deg"]:.0f} +- {SERVO_PITCH_DEG:.0f}')
+        elif reference and getattr(self.rig, 'one_shot_view_correction', False):
+            point, origin, q = self.one_shot_view_correction(
+                part, np.asarray(origin, float), point, pitch, closing, q)
         elif reference:
             point, origin, rotation, closing, q = self.servo_grasp(
                 part, rotation, np.asarray(origin, float), point, pitch, closing, q)

@@ -12,6 +12,7 @@ else commands the Follower topics.
 Values tuned in the twin (gravity feedforward gains, friction compensation, gripper
 close/open, joint envelope) are UNVERIFIED on hardware.
 """
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import os
@@ -43,19 +44,29 @@ HOLDING_MIN_RAD = {'right': -0.01, 'left': None}
 # Gripper close command = the Leader fully squeezed (Task_6 left / Task_5 right demos).
 # gripper_guard still clamps it to devices.json gripper_limits_rad min.
 GRIPPER_CLOSE_RAD = {'left': -0.181, 'right': -0.199}
-# Wrist view (undistorted px, wrist.block_blob) of the block between the fingers just
-# after they stopped on it in good real demonstrations: median centre, edge angle, area,
-# and the grasp pitch it holds for. Task_6 left socket top-down: 26 holds (cx IQR
-# 452-456, cy IQR 212-247; pad 24-27 mm above the mat, pitch 81-87 deg). Task_5 right T
-# head lean grasp: 9 holds (pitch 27-33 deg, pad ~14 mm). Starting values for
-# Skills.servo_grasp (position only), to be refined on hardware. UNVERIFIED.
-# Source: data/twin_validation/task2-real-20261211/demo_grasp_pixels.py
+# Wrist view (undistorted px, wrist.block_blob) of the block just BEFORE the fingers close,
+# in the operator demos that held the block through a 30 mm lift. The operator was still
+# moving while closing (~12 mm), so each pre-close centre is carried to the camera pose at
+# the close (ray onto the block top plane, re-projected). Task_6 left U: 30 good closes
+# (21 with a measurable view; dropped ones were shallower, 30.5 vs 25.6 mm). Task_5 right T
+# lean grasp: 17 good closes (16 measurable). Medians; the only real grasp correction
+# (Skills.servo_grasp, position only). Refine from real runs. UNVERIFIED.
+# Source: data/twin_validation/task2-good-grasp-20261212/good_grasps.py
 GRASP_VIEW_REFERENCE = {
-    ('left', 'female'): {'cx': 454.5, 'cy': 228.0, 'angle': 2.5, 'area': 135312,
-                         'pitch_deg': 84.0},
-    ('right', 'male'): {'cx': 447.0, 'cy': 205.0, 'angle': -1.0, 'area': 72057,
-                        'pitch_deg': 28.0},
+    ('left', 'female'): {'cx': 378.0, 'cy': 265.0, 'angle': 4.1, 'area': 119306,
+                         'pitch_deg': 85.0},
+    ('right', 'male'): {'cx': 319.0, 'cy': 242.5, 'angle': -0.6, 'area': 94265,
+                        'pitch_deg': 33.0},
 }
+# Gripper opening before a grasp (rad, robot frame). Good demos opened 0.45 (U) and 0.59
+# (T); the wider 0.50 for U was confirmed by the user on hardware on 2026-12-12.
+GRASP_OPENING_RAD = {('left', 'female'): 0.50, ('right', 'male'): 0.60}
+# Grasp point moved away from the arm base (m), across the closing axis. Left U: the user saw
+# the left arm grasp short on 2026-12-12; that run's wrist view at grasp height needed about
+# 8.8 mm outward to match the good demos' pre-close view. Starting value, UNVERIFIED.
+GRASP_REACH_EXTRA_M = {('left', 'female'): 0.008}
+# Shown in the real UI and run.json so the operator can tell which grasp setup is running.
+GRASP_PROFILE = 'demo-preclose-v10'
 CYCLO_CONTAINER = 'cyclo_intelligence'
 # OMX_BRIDGE_DOMAIN overrides the domain for isolated mock tests only.
 ROS_ENV = ('source /opt/ros/jazzy/setup.bash; source /root/ros2_ws/install/setup.bash; '
@@ -71,8 +82,35 @@ CONTAINER_RUNS = '/workspace/assembly_runs'
 HOST_RUNS = Path(__file__).resolve().parents[3] / 'src/open_manipulator/docker/workspace/assembly_runs'
 WRIST_CAMERAS = {'left': 'camera1', 'right': 'camera2'}  # recorded_cameras.json mapping
 RATE_HZ = 100.0
-DEFAULT_MAX_SPEED_RAD_S = 0.5  # first hardware runs: half the twin's pace
+DEFAULT_MAX_SPEED_RAD_S = 1.0  # same as the twin (twin_rig.MAX_JOINT_SPEED_RAD_S), user 2026-12-12
 GRIPPER_SPEED_RAD_S = 1.5
+# Pacing between moves (user 2026-12-12: chain the motions quickly). The real servos never
+# met the twin's 0.002 rad, so every precise move spent all 4 corrections (~2 s).
+SETTLE_S = 0.03  # after each play, before the next state read (v6 0.15, v7 0.08)
+GRIPPER_SETTLE_S = 0.0  # extra wait after a gripper move (v6 0.2, v7 0.05)
+# Small moves (precise corrections, few-mm nudges) skip the 0.35 s ramp and 0.4 s minimum:
+# a 0.01 rad correction in 0.1 s peaks near 0.2 rad/s, far under the bridge's per-tick limit.
+SMALL_MOVE_RAD = 0.05
+SHORT_RAMP_S = 0.1
+PRECISE_STEP_REAL_S = 0.1
+PRECISE_ITERATIONS_REAL = 2
+PRECISE_TOLERANCE_REAL_RAD = 0.004  # ~1 mm at the tool for a 0.25 m lever
+# Run profiles the operator picks in the UI (user 2026-12-12: default v10, a button for v6).
+# v6 = the last version run on hardware (2026-12-12 04:33Z, inserted): its pacing and
+# precise-correction values, no perception reuse, no right-arm pre-grasp. Everything else
+# (grasp, socket, perception, parallel rule, assembled check 0.75) is shared by both.
+RUN_PROFILES = {
+    'v10': {'label': 'demo-preclose-v10', 'settle_s': SETTLE_S,
+            'gripper_settle_s': GRIPPER_SETTLE_S, 'short_ramp_s': SHORT_RAMP_S,
+            'precise_iterations': PRECISE_ITERATIONS_REAL,
+            'precise_tolerance_rad': PRECISE_TOLERANCE_REAL_RAD,
+            'precise_step_s': PRECISE_STEP_REAL_S, 'reuse_perception': True, 'pregrasp': True},
+    'v6': {'label': 'demo-preclose-v6', 'settle_s': 0.15, 'gripper_settle_s': 0.2,
+           'short_ramp_s': None,  # every move: 0.35 s ramp and 0.4 s minimum
+           'precise_iterations': 4, 'precise_tolerance_rad': 0.002, 'precise_step_s': 0.3,
+           'reuse_perception': False, 'pregrasp': False},
+}
+DEFAULT_RUN_PROFILE = 'v10'
 
 
 class Stopped(RuntimeError):
@@ -83,8 +121,10 @@ class RealRig:
     """Real Followers through the container bridge (robot joint frame, like TwinRig)."""
 
     def __init__(self, config, run_dir, max_speed_rad_s=DEFAULT_MAX_SPEED_RAD_S,
-                 port=47321, log=print):
+                 port=47321, log=print, profile=DEFAULT_RUN_PROFILE):
         self.config, self.log = config, log
+        self.profile_name = profile
+        self.profile = dict(RUN_PROFILES[profile])
         self.sim = Simulation(config=config)  # kinematics only
         self.to_sim, self.to_robot = joint_mapping(config.get('replay_calibration'))
         self.max_speed = float(max_speed_rad_s)
@@ -94,15 +134,29 @@ class RealRig:
         self.process = None
         self.connection = None
         self.stop_connection = None
+        self.right_connection = None  # the right arm's worker in a parallel phase
+        self.call_lock = threading.Lock()
+        self.right_call_lock = threading.Lock()
+        self.command_lock = threading.Lock()
+        self._local = threading.local()
         self.command = None
         self.operator_lock = threading.Lock()
         self.envelope = np.asarray(JOINT_ENVELOPE_RAD, float)
         self.holding_min_rad = dict(HOLDING_MIN_RAD)
         self.gripper_close_rad = dict(GRIPPER_CLOSE_RAD)
-        refs = json.loads(Path(__file__).with_name('gripper_reference.json').read_text())
-        self.grasp_midpoint_reference = {('left', 'female'): refs['left'],
-                                         ('right', 'male'): refs['right']}
+        # One grasp correction on hardware: the demo pre-close wrist view (servo_grasp).
+        # The gripper midpoint reference (gripper_reference.json) is no longer used here.
         self.grasp_view_reference = dict(GRASP_VIEW_REFERENCE)
+        self.grasp_opening_rad = dict(GRASP_OPENING_RAD)
+        self.orientation_first_approach = True
+        self.one_shot_view_correction = True  # one look, one move (no iterative servo)
+        self.precise_iterations = self.profile['precise_iterations']
+        self.precise_tolerance_rad = self.profile['precise_tolerance_rad']
+        self.precise_step_s = self.profile['precise_step_s']
+        self.settle_s = self.profile['settle_s']
+        self.gripper_settle_s = self.profile['gripper_settle_s']
+        self.short_ramp_s = self.profile['short_ramp_s']
+        self.grasp_reach_extra_m = dict(GRASP_REACH_EXTRA_M)
 
     # -------------------------------------------------------------------- connection
     def start_bridge(self):
@@ -129,10 +183,26 @@ class RealRig:
         address = ('127.0.0.1', self.port)
         self.connection = Client(address, authkey=self.key.encode())
         self.stop_connection = Client(address, authkey=self.key.encode())
+        self.right_connection = Client(address, authkey=self.key.encode())
+
+    @contextmanager
+    def acting_as(self, side):
+        """Route this thread's bridge calls through `side`'s connection (parallel arms)."""
+        previous = getattr(self._local, 'side', None)
+        self._local.side = side
+        try:
+            yield
+        finally:
+            self._local.side = previous
 
     def _call(self, request):
-        self.connection.send(request)
-        reply = self.connection.recv()
+        if getattr(self._local, 'side', None) == 'right' and self.right_connection is not None:
+            connection, lock = self.right_connection, self.right_call_lock
+        else:
+            connection, lock = self.connection, self.call_lock
+        with lock:  # never two requests on one connection (a send during a play = STOP)
+            connection.send(request)
+            reply = connection.recv()
         if reply.get('error'):
             raise RuntimeError(f'bridge: {reply["error"]}')
         return reply
@@ -244,7 +314,7 @@ class RealRig:
 
     def close(self):
         with self.operator_lock:
-            for connection in (self.connection, self.stop_connection):
+            for connection in (self.connection, self.right_connection, self.stop_connection):
                 try:
                     if connection is not None:
                         connection.send({'op': 'close'})
@@ -252,7 +322,7 @@ class RealRig:
                         connection.close()
                 except (OSError, EOFError):
                     pass
-            self.connection = self.stop_connection = None
+            self.connection = self.stop_connection = self.right_connection = None
         if self.process is not None:
             try:
                 self.process.wait(15)
@@ -302,14 +372,27 @@ class RealRig:
             if (arm < low - 1e-6).any() or (arm > high + 1e-6).any():
                 raise Stopped(f'{side}: setpoint outside the joint envelope - not sent')
 
-    def _play(self, goals, duration, path=None, max_speed=None):
-        """Send setpoints along a cruise profile; raises Stopped if the bridge stopped."""
-        start = self.command.copy()
-        sides = sorted({SIDES[i // 6] for i in np.flatnonzero(np.abs(goals - start) > 1e-9)})
+    def _play(self, goals, duration, path=None, max_speed=None, start=None, sides=None):
+        """Send setpoints along a cruise profile; raises Stopped if the bridge stopped.
+
+        `sides` names the arms this call moves; the other arm's slice is never sent, so two
+        threads can each move their own arm."""
+        if start is None:
+            with self.command_lock:
+                start = self.command.copy()
+        changed = {SIDES[i // 6] for i in np.flatnonzero(np.abs(goals - start) > 1e-9)}
         if path is not None:
             sides = [path[0]]
+        elif sides is None:
+            sides = sorted(changed)
+        else:
+            sides = sorted(set(sides) & changed)
         if not sides:
             return
+        own = [SIDES.index(s) * 6 + j for s in sides for j in range(6)]
+        others = np.setdiff1d(np.arange(12), own)
+        goals = goals.copy()
+        goals[others] = start[others]
         arm_span = max(np.abs(goals - start)[[i * 6 + j for i in range(2) for j in range(5)]])
         grip_span = max(abs(goals[5] - start[5]), abs(goals[11] - start[11]))
         if path is not None:
@@ -319,8 +402,13 @@ class RealRig:
             lengths = np.max(np.abs(np.diff(polyline, axis=0)), axis=1)
             arm_span = float(lengths.sum())
         speed = min(self.max_speed, max_speed or self.max_speed)
-        limit = max(arm_span / speed, grip_span / GRIPPER_SPEED_RAD_S) + RAMP_S
-        duration = max(limit, duration) if duration is not None else max(MIN_MOVE_S, limit)
+        short_ramp = getattr(self, 'short_ramp_s', SHORT_RAMP_S)
+        small = (short_ramp is not None and arm_span < SMALL_MOVE_RAD
+                 and grip_span < SMALL_MOVE_RAD)
+        limit = (max(arm_span / speed, grip_span / GRIPPER_SPEED_RAD_S)
+                 + (short_ramp if small else RAMP_S))
+        floor = limit if small else max(MIN_MOVE_S, limit)
+        duration = max(limit, duration) if duration is not None else floor
         profile = _cruise_profile(duration, 1.0 / RATE_HZ)
         points = {}
         for side in sides:
@@ -339,32 +427,38 @@ class RealRig:
             points[side] = rows
         self._check_envelope(points)
         reply = self._call({'op': 'play', 'points': points})
-        for side, rows in points.items():
-            i = SIDES.index(side) * 6
-            self.command[i:i + 6] = rows[-1]
+        with self.command_lock:
+            for side, rows in points.items():
+                i = SIDES.index(side) * 6
+                self.command[i:i + 6] = rows[-1]
         if reply['stopped']:
             raise Stopped(reply['stopped'])
-        self.step_for(0.15)
+        self.step_for(getattr(self, 'settle_s', SETTLE_S))
 
     def move(self, targets, duration=None, grippers=None, max_speed=None):
         """Move to robot-frame joint targets; `max_speed` can only slow the move down."""
-        goals = self.command.copy()
+        with self.command_lock:
+            start = self.command.copy()
+        goals = start.copy()
         for side, q in targets.items():
             i = SIDES.index(side) * 6
             goals[i:i + 5] = q
         for side, g in (grippers or {}).items():
             goals[SIDES.index(side) * 6 + 5] = g
-        self._play(goals, duration, max_speed=max_speed)
+        sides = set(targets) | set(grippers or {})
+        self._play(goals, duration, max_speed=max_speed, start=start, sides=sides)
 
     def move_path(self, side, waypoints, duration=None):
-        goals = self.command.copy()
+        with self.command_lock:
+            start = self.command.copy()
+        goals = start.copy()
         i = SIDES.index(side) * 6
         goals[i:i + 5] = waypoints[-1]
-        self._play(goals, duration, path=(side, waypoints))
+        self._play(goals, duration, path=(side, waypoints), start=start)
 
     def gripper(self, side, value, duration=0.5):
         self.move({}, duration, {side: value})
-        self.step_for(0.2)
+        self.step_for(getattr(self, 'gripper_settle_s', GRIPPER_SETTLE_S))
 
 
 def new_run_dir(root):

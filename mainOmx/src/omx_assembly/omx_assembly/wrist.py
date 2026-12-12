@@ -386,9 +386,26 @@ def segment(image):
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     h, s, v = (hsv[..., k].astype(np.int16) for k in range(3))
     finger = v < 70
-    mat = (h >= 70) & (h <= 110) & (s > 45) & ~finger
+    # 2026-12-12 real: under brighter light the mat's saturation fell to ~29-46 (V ~115),
+    # so S > 45 called most of the mat "block". The block stays far brighter (V ~250) and
+    # pinkish (H ~171): the mat is teal hue, S > 20, not bright.
+    mat = (h >= 70) & (h <= 110) & (s > 20) & (v < 200) & ~finger
     block = (v >= 100) & ((s < 60) | (v > 200)) & ~mat
     return block, finger, mat
+
+
+def enclosed_dark_fraction(image, camera, point):
+    """Pose-free rim check: dark pixels enclosed by the pale block blob nearest a World
+    point, as a fraction of the filled blob. An upward socket's dark rim is enclosed by its
+    white walls (real look-down views 0.10-0.11); a closed face shows none (0.0)."""
+    block, _, _ = segment(image)
+    mask = cv2.morphologyEx(np.uint8(block), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    filled = _blob_near(mask, camera, point)
+    if filled is None:
+        return None
+    lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)[..., 0]
+    dark = (lab < RIM_DARK_L) & filled & ~mask.astype(bool)
+    return float(dark.sum() / max(1, filled.sum()))
 
 
 def block_blob(image):

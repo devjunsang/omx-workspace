@@ -76,6 +76,8 @@ class Bridge:
                                           lambda m, n=name: self._image(n, m),
                                           qos_profile_sensor_data)
         self.stop_lock = threading.Lock()  # a STOP finishes before the recording closes
+        self.publish_lock = threading.Lock()  # two arm connections may play at once
+        self.record_lock = threading.Lock()
         self.spin = threading.Thread(target=self._spin, daemon=True)
         self.spin.start()
         self.recorder = None
@@ -165,10 +167,11 @@ class Bridge:
     # ------------------------------------------------------------------------- motion
     def _send(self, side, q):
         from trajectory_msgs.msg import JointTrajectoryPoint
-        if side not in self.publishers:
-            self.publishers[side] = self.node.create_publisher(
-                self.trajectory_type, self.command_topic(side), 10)
-            time.sleep(0.3)  # let discovery settle before the first setpoint
+        with self.publish_lock:
+            if side not in self.publishers:
+                self.publishers[side] = self.node.create_publisher(
+                    self.trajectory_type, self.command_topic(side), 10)
+                time.sleep(0.3)  # let discovery settle before the first setpoint
         msg = self.trajectory_type()
         msg.header.frame_id = TAG  # lets every watchdog tell our commands from others
         # header.stamp stays zero (= start now). A 'now' stamp with time_from_start 0 is
@@ -279,6 +282,12 @@ class Bridge:
         if self.ticks is None or self.tick_file.closed:
             return
         nan = [float('nan')] * 6
+        with self.record_lock:
+            self._tick_row(side, q, state, nan)
+
+    def _tick_row(self, side, q, state, nan):
+        if self.ticks is None or self.tick_file.closed:
+            return
         self.ticks.writerow([f'{self._ros_time():.6f}', side, *[f'{v:.5f}' for v in q],
                              *[f'{v:.5f}' for v in (state['position'] or nan)],
                              *[f'{v:.5f}' for v in (state['velocity'] or nan)],
@@ -290,9 +299,10 @@ class Bridge:
         msg = self.string_type()
         msg.data = json.dumps({'ros_time_s': self._ros_time(), 'kind': kind, 'text': text})
         self.events_publisher.publish(msg)
-        if self.ticks is not None and not self.events_file.closed:
-            self.events.writerow([f'{self._ros_time():.6f}', kind, text])
-            self.events_file.flush()
+        with self.record_lock:
+            if self.ticks is not None and not self.events_file.closed:
+                self.events.writerow([f'{self._ros_time():.6f}', kind, text])
+                self.events_file.flush()
 
     def record_stop(self):
         with self.stop_lock:
@@ -358,6 +368,11 @@ class Bridge:
         log('controller connected')
         stopper = listener.accept()  # the operator STOP channel
         threading.Thread(target=self.handle, args=(stopper, False), daemon=True).start()
+        # Second controller connection: the right arm's worker when both arms act at once.
+        # Each play checks its own side; a STOP or a lost controller stops both arms.
+        right = listener.accept()
+        log('right-arm controller connected')
+        threading.Thread(target=self.handle, args=(right, True), daemon=True).start()
         try:
             self.handle(controller, True)
         finally:

@@ -8,8 +8,11 @@ its leg pointing away from the right arm, grasp the head from the robot side, ti
 leg straight down and lower it into the socket. Every step is checked by perceiving the
 blocks again; failed steps are retried a bounded number of times.
 """
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 import math
+import threading
+import time
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -23,6 +26,20 @@ from .skills import block_points, PlanError, Skills, TOP_DOWN_REACH_M, VERTICAL
 SOCKET_TARGET_XY = np.array([0.0054, -0.0717])
 SOCKET_XY_TOLERANCE_M = 0.006
 SOCKET_YAW_TOLERANCE_RAD = math.radians(3.0)
+# Hardware (rough_socket): after the left arm placed the socket opening up, the right arm
+# docks at the socket's perceived pose, so a looser placement is accepted (user decision
+# 2026-12-12: place once and go on with the right arm). Starting values, UNVERIFIED.
+ROUGH_SOCKET_XY_TOLERANCE_M = 0.030
+# parallel (hardware): both arms act at once only when the socket is on the left arm's side,
+# the T on the right arm's side, each within its own arm's top-down reach, the T off the
+# docking spot, and the two blocks at least this far apart (user decision 2026-12-12).
+PARALLEL_MIN_GAP_M = 0.12
+# Hardware assembly check: the real fixed-camera silhouettes fit the stack at 0.776-0.781
+# after a confirmed insertion (043317Z, socket alone 0.726-0.729) and never above the
+# socket-alone fit before one, so the 0.84 twin threshold is lowered; the +0.04 gain over
+# the socket-alone fit, the loose-T test and the wrist rim check stay. UNVERIFIED.
+REAL_ASSEMBLED_MIN_IOU = 0.75
+ROUGH_SOCKET_YAW_TOLERANCE_RAD = math.radians(15.0)  # unused since v5 (yaw not checked)
 # Work spots on the mat at 0.2 m from each arm's base.
 TURN_STATION_BEARING_RAD = math.radians(75)
 STAGING_BEARING_RAD = math.radians(105)
@@ -44,9 +61,18 @@ SOCKET_GRASP_PITCH = math.radians(84.0)
 SOCKET_PAD_BELOW_TOP_M = 0.002
 RIM_UP_DARK = 0.3  # wrist look-down: dark rim fraction of an upward opening (~0.6)
 RIM_NOT_UP_DARK = 0.1
+# pose_free_rim (hardware): enclosed dark rim in the look-down view (wrist.enclosed_dark_fraction).
+# Real 2026-12-12: up 0.10-0.11, closed faces 0.0. The band check alone missed a clearly
+# upward socket when the pose estimate was off and turned it over.
+ENCLOSED_UP = 0.05
+ENCLOSED_NOT_UP = 0.02
 RIM_COVERED_DARK = 0.15  # after insertion the T head hides the socket rim  # socket fix-up and docking rounds
 # Hand-over spots inside both arms' top-down reach, clear of the socket target.
 HANDOVER_XY = {'female': np.array([-0.03, -0.11]), 'male': np.array([0.02, -0.13])}
+
+
+class NeedsOtherArm(RuntimeError):
+    """In a parallel phase, a step needs the other arm: finish it after the other arm."""
 
 
 @dataclass
@@ -69,9 +95,24 @@ def _top_z(part, rotation, origin):
 class Assembly:
     """Perceive-act-verify controller for both arms on one rig."""
 
-    def __init__(self, rig, config, log=print, *, socket_top_outline=False):
+    def __init__(self, rig, config, log=print, *, socket_top_outline=False, rough_socket=False,
+                 single_view_fallback=False, pose_free_rim=False, parallel=False,
+                 assembled_min_iou=None, pregrasp=False, reuse_perception=True):
         self.rig, self.config, self.log = rig, config, log
+        # Parallel phase: both workers start from the deciding perception, and the right arm
+        # docks from the left arm's last look (v7). False reproduces v6 (each looks again).
+        self.reuse_perception = reuse_perception
+        self.pregrasp = pregrasp  # parallel: the right arm holds the T while the socket goes
+        self._held_t = None  # Held T lifted at the staging spot, waiting to dock
+        self.assembled_min_iou = assembled_min_iou
+        self.parallel = parallel
+        self._phase = threading.local()  # .side: the only arm this thread may move
+        self.pose_free_rim = pose_free_rim
+        self.single_view_fallback = single_view_fallback
         self.socket_top_outline = socket_top_outline
+        self.rough_socket = rough_socket
+        self.socket_placed_up = False  # the left arm itself just put the socket opening up
+        self.socket_pose = None  # rough_socket: (xy, yaw) where the ready socket actually is
         self.mat_z = config['mat_m'][2]
         self.cameras = load_cameras(config)
         self.left = Skills(rig, 'left', self.mat_z, log)
@@ -131,7 +172,11 @@ class Assembly:
     # ------------------------------------------------------------------- perception
     def perceive(self):
         """Arms out of view, then blocks keyed by kind (best estimate each)."""
-        blocks, diagnostics = detect_blocks(self.rig.images(), self.cameras, self.config)
+        reuse = getattr(self, '_reuse', {}).pop(self._solo() or 'main', None)
+        if reuse is not None:  # a perception just made for this thread (parallel flow)
+            return reuse
+        blocks, diagnostics = detect_blocks(self.rig.images(), self.cameras, self.config,
+                                            getattr(self, 'single_view_fallback', False))
         found = {}
         for block in blocks:
             found.setdefault(block.kind, block)
@@ -142,6 +187,9 @@ class Assembly:
             self.socket_x_radial = wanted
             self.log(f'socket body turned to match the T head grasp '
                      f'({"x" if wanted else "y"} axis radial)')
+        if not hasattr(self, '_last_perception'):
+            self._last_perception = {}
+        self._last_perception[self._solo() or 'main'] = (found, diagnostics, time.monotonic())
         return found, diagnostics
 
     def _vertical_grasp_point(self, part, rotation, origin, centre):
@@ -174,12 +222,23 @@ class Assembly:
     def socket_ready(self, female):
         """Opening seen facing up, inside the docking region, yaw within the tolerance."""
         opening = female.opening
-        if opening.get('status') != 'seen' or not opening.get('up'):
-            return False
+        seen = opening.get('status') == 'seen'
+        trusted = self.rough_socket and self.socket_placed_up and not seen
+        if not (seen and opening.get('up')) and not trusted:
+            return False  # an opening seen facing elsewhere is never trusted
         xy_error = np.linalg.norm(np.array(female.position_m[:2]) - SOCKET_TARGET_XY)
         yaw_error = abs((female.yaw_rad - self.socket_target_yaw() + math.pi / 2) % math.pi
                         - math.pi / 2)
-        return xy_error <= SOCKET_XY_TOLERANCE_M and yaw_error <= SOCKET_YAW_TOLERANCE_RAD
+        if self.rough_socket:
+            # The right arm inserts at the socket's perceived pose (Skills.insert holds the leg
+            # vertical over the hole; the socket yaw is not needed), so wherever the left arm
+            # put it opening up near the docking spot is accepted (user, 2026-12-12). The yaw
+            # check made the T's flipping head estimate send the socket back to the left arm.
+            ready = bool(xy_error <= ROUGH_SOCKET_XY_TOLERANCE_M)
+            if ready:
+                self.socket_pose = (np.array(female.position_m[:2], float), float(female.yaw_rad))
+            return ready
+        return bool(xy_error <= SOCKET_XY_TOLERANCE_M and yaw_error <= SOCKET_YAW_TOLERANCE_RAD)
 
     def _socket_grasp(self, female):
         """Select the top-down socket grasp used by both assembly and the grasp test."""
@@ -329,6 +388,14 @@ class Assembly:
             dark = wrist.rim_dark_fraction(image, camera, refined.position_m[:2],
                                            refined.yaw_rad, self.mat_z)
             record['rim_dark'] = None if dark is None else round(dark, 2)
+            if getattr(self, 'pose_free_rim', False):
+                enclosed = wrist.enclosed_dark_fraction(
+                    image, camera, np.r_[refined.position_m[:2], self.mat_z + 0.02])
+                record['rim_enclosed'] = None if enclosed is None else round(enclosed, 3)
+                if enclosed is not None and enclosed >= ENCLOSED_UP:
+                    dark = max(dark or 0.0, RIM_UP_DARK)  # rim seen: up
+                elif enclosed is None or enclosed > ENCLOSED_NOT_UP:
+                    dark = None  # undecided: keep the fixed-camera opening
             if dark is not None and dark >= RIM_UP_DARK:
                 refined = rebuild_block(refined, refined.position_m[:2], refined.yaw_rad,
                                         self.mat_z, state='opening_up')
@@ -373,6 +440,8 @@ class Assembly:
         centre = self._grasp_point(block)
         if owner.reach(centre) <= TOP_DOWN_REACH_M:
             return None
+        if self._solo():
+            raise NeedsOtherArm(f'{owner.side}: the {block.kind} needs the {helper.side} arm')
         name = 'socket' if block.kind == 'female' else 'T'
         if helper.reach(centre) <= TOP_DOWN_REACH_M:
             block, _ = self.close_look(helper, block)
@@ -418,8 +487,13 @@ class Assembly:
         return f'{arm.side} arm dragged the {name} closer'
 
     def recover(self):
-        """After a failed plan: put any held block back down and send both arms home."""
+        """After a failed plan: put any held block back down and send both arms home
+        (only this thread's arm in a parallel phase)."""
         for arm in (self.left, self.right):
+            if self._solo() not in (None, arm.side):
+                continue
+            if arm is self.right:
+                self._held_t = None  # put_back below sets it down where it was picked up
             try:
                 arm.put_back()
             except PlanError as error:
@@ -446,9 +520,13 @@ class Assembly:
             try:
                 if male is not None and np.linalg.norm(
                         np.array(male.head_center_m[:2]) - SOCKET_TARGET_XY) < BLOCKING_T_M:
+                    if self._solo():
+                        raise NeedsOtherArm('left: the T blocks the docking spot')
                     outcome.steps.append('cleared the docking spot: ' + self.male_step(male))
                 else:
+                    self.socket_placed_up = False
                     outcome.steps.append(self.socket_step(female))
+                    self.socket_placed_up = outcome.steps[-1] == 'placed at the docking pose'
             except PlanError as error:
                 outcome.steps.append(f'plan failed: {error}')
                 self.recover()
@@ -540,6 +618,32 @@ class Assembly:
         self.right.home()
         return 'staged the T leg-outward'
 
+    def pregrasp_t(self, male):
+        """Right arm: lean-grasp the staged T and hold it at carry height above the staging
+        spot (away from the docking spot) until the socket is ready."""
+        male, _ = self.close_look(self.right, male)
+        rotation, origin = _rotation(male), np.array(male.position_m)
+        pair = self._head_pair(male)
+        if pair is None:
+            raise PlanError('no head grasp for the pre-grasp')
+        held, _ = self.right.grasp_lean('male', rotation, origin, np.array(pair['center_m']),
+                                        np.array(pair['closing_axis']))
+        if held is None:
+            self.right.home()
+            return 'pre-grasp missed; will grasp when docking'
+        self.right.carry_height()
+        self._held_t = held
+        return 'T held at the staging spot; waiting for the socket'
+
+    def dock_held(self, female):
+        """Insert the T already held (pre-grasp) at the socket's perceived pose."""
+        held, self._held_t = self._held_t, None
+        f_rotation = _rotation(female)
+        hole_top = np.array(female.position_m) + f_rotation.apply([0, 0, 0.027])
+        self.right.insert(held, hole_top)
+        self.right.home()
+        return True, 'inserted (pre-grasped T)'
+
     def dock(self, male, female):
         """Wrist looks at the socket and the T, lean head grasp, tip the leg down, insert."""
         female, look = self.close_look(self.right, female)
@@ -567,9 +671,19 @@ class Assembly:
         """Right-arm loop; docks only while the socket is ready, verifies the assembly."""
         outcome = Outcome(False)
         for _ in range(MAX_STEPS):
-            images = self.rig.images()
-            check = assembly_check(images, self.cameras, self.config, SOCKET_TARGET_XY,
-                                   self.socket_target_yaw())
+            if getattr(self, '_skip_first_check', False):
+                self._skip_first_check = False
+                check = {'assembled': False, 'skipped': 'T just staged'}
+            else:
+                images = self.rig.images()
+                if getattr(self, 'rough_socket', False) and self.socket_pose is not None:
+                    check_xy, check_yaw = self.socket_pose  # where the socket actually is
+                else:
+                    check_xy, check_yaw = SOCKET_TARGET_XY, self.socket_target_yaw()
+                limit = getattr(self, 'assembled_min_iou', None)
+                options = {} if limit is None else {'min_iou': limit}
+                check = assembly_check(images, self.cameras, self.config, check_xy, check_yaw,
+                                       **options)
             found, _ = self.perceive()
             loose = found.get('male')
             if loose is not None and np.linalg.norm(np.array(loose.head_center_m[:2])
@@ -588,6 +702,19 @@ class Assembly:
                                      f'{check["iou_socket"]:.2f})')
                 return outcome
             male, female = found.get('male'), found.get('female')
+            if getattr(self, '_held_t', None) is not None:
+                # The T is in the right hand (pre-grasp): dock as soon as the socket is ready.
+                if female is None or not self.socket_ready(female):
+                    outcome.reason = 'socket not ready'
+                    return outcome
+                try:
+                    _, message = self.dock_held(female)
+                except PlanError as error:
+                    message = f'plan failed: {error}'
+                    self.recover()
+                outcome.steps.append(message)
+                self.log('right: ' + message)
+                continue
             if male is None:
                 outcome.steps.append('T not found')
                 continue
@@ -614,11 +741,136 @@ class Assembly:
         outcome.reason = 'step budget exhausted'
         return outcome
 
+    # ---------------------------------------------------------------------- parallel
+    def _solo(self):
+        return getattr(self._phase, 'side', None)
+
+    def parallel_ready(self, found):
+        """(True, why) when both arms may act at once on the current layout."""
+        female, male = found.get('female'), found.get('male')
+        if female is None or male is None:
+            return False, 'both blocks not seen'
+        f_xy = np.array(female.position_m[:2], float)
+        m_xy = np.array(male.head_center_m[:2], float)
+
+        def left_side(xy):
+            return self.left.reach(xy) < self.right.reach(xy)
+
+        if not left_side(f_xy):
+            return False, 'socket not on the left arm side'
+        if left_side(m_xy):
+            return False, 'T not on the right arm side'
+        gap = float(np.linalg.norm(f_xy - m_xy))
+        if gap < PARALLEL_MIN_GAP_M:
+            return False, f'blocks {1000 * gap:.0f} mm apart'
+        if self.left.reach(self._grasp_point(female)) > TOP_DOWN_REACH_M:
+            return False, 'socket out of the left reach'
+        if self.right.reach(self._grasp_point(male)) > TOP_DOWN_REACH_M:
+            return False, 'T out of the right reach'
+        if np.linalg.norm(m_xy - SOCKET_TARGET_XY) < BLOCKING_T_M:
+            return False, 'T on the docking spot'
+        return True, f'blocks {1000 * gap:.0f} mm apart'
+
+    def prepare_male(self):
+        """Right arm: bring the T to the staged pose, then stop (docking waits for the socket)."""
+        outcome = Outcome(False)
+        for _ in range(MAX_STEPS):
+            found, _ = self.perceive()
+            male = found.get('male')
+            if male is None:
+                outcome.steps.append('T not found')
+                continue
+            if self.male_staged(male):
+                outcome.success = True
+                outcome.steps.append('T staged')
+                if getattr(self, 'pregrasp', False):
+                    try:
+                        outcome.steps.append(self.pregrasp_t(male))
+                    except PlanError as error:
+                        outcome.steps.append(f'pre-grasp skipped: {error}')
+                        self.recover()
+                    self.log('right: ' + outcome.steps[-1])
+                else:
+                    self.log('right: T staged; waiting for the left arm')
+                return outcome
+            try:
+                message = self.male_step(male)
+            except PlanError as error:
+                message = f'plan failed: {error}'
+                self.recover()
+            outcome.steps.append(message)
+            self.log('right: ' + message)
+        outcome.reason = 'step budget exhausted'
+        return outcome
+
+    def _run_parallel_phase(self):
+        """Left on the socket and right on the T at once; returns the left Outcome, or None
+        when the layout needs the arms one after the other."""
+        found, _ = self.perceive()
+        ok, why = self.parallel_ready(found)
+        self.log(f'parallel: {"both arms at once" if ok else "one arm at a time"} ({why})')
+        if not ok:
+            return None
+        results, finished = {}, {}
+        # Both workers start from this perception instead of each computing it again.
+        if getattr(self, 'reuse_perception', True):
+            self._reuse = {'left': (found, _), 'right': (found, _)}
+
+        def worker(side, task):
+            self._phase.side = side
+            route = getattr(self.rig, 'acting_as', None)
+            try:
+                with (route(side) if route else nullcontext()):
+                    results[side] = ('done', task())
+            except NeedsOtherArm as error:
+                results[side] = ('later', str(error))
+            except BaseException as error:  # noqa: BLE001 - re-raised after both stop
+                results[side] = ('error', error)
+                stop = getattr(self.rig, 'stop', None)
+                if stop is not None and not isinstance(error, PlanError):
+                    try:
+                        stop(f'{side} worker failed: {error}')  # halt the other arm too
+                    except Exception:  # noqa: BLE001 - already stopping
+                        pass
+            finally:
+                finished[side] = time.monotonic()
+                self._phase.side = None
+
+        threads = [threading.Thread(target=worker, args=('left', self.run_socket), daemon=True),
+                   threading.Thread(target=worker, args=('right', self.prepare_male),
+                                    daemon=True)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        for side in ('left', 'right'):
+            if results[side][0] == 'error':
+                raise results[side][1]
+        for side in ('left', 'right'):
+            if results[side][0] == 'later':
+                self.log(f'parallel: {results[side][1]}; finishing one arm at a time')
+        left = results['left'][1] if results['left'][0] == 'done' else self.run_socket()
+        self._reuse = {}
+        last = getattr(self, '_last_perception', {}).get('left')
+        if (getattr(self, 'reuse_perception', True)
+                and results['left'][0] == 'done' and results['right'][0] == 'done' and left.success
+                and results['right'][1].success and last is not None
+                and finished.get('right', math.inf) <= last[2]):
+            # The left arm's final look (socket ready) came after the T was staged: the right
+            # arm docks from it, and the T just staged needs no assembly check first.
+            self._reuse = {'main': last[:2]}
+            self._skip_first_check = True
+        return left
+
     def run(self):
-        """Socket first, then the T; a socket knocked out of place is fixed and retried."""
+        """Socket first, then the T; a socket knocked out of place is fixed and retried.
+
+        With `parallel`, the first round runs the socket and the T preparation at once when
+        the layout allows it; docking always waits for the socket."""
         right = Outcome(False, reason='socket failed')
+        first = self._run_parallel_phase() if getattr(self, 'parallel', False) else None
         for _ in range(MAX_ROUNDS):
-            left = self.run_socket()
+            left, first = (first, None) if first is not None else (self.run_socket(), None)
             if not left.success:
                 return left, right
             right = self.run_male()
