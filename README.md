@@ -15,6 +15,7 @@ omx-workspace/
 │   ├── scripts/        setup·check·컨테이너 래퍼 (lib.sh는 공용 함수)
 │   └── src/            open_manipulator, cyclo_intelligence (git subtree)
 ├── subOmx/src/     setup, teleop, camera, tools, moveit, runtime, desktop, monitor, control, isaac, hardware
+├── block_sort/     색 블럭 분류 (MuJoCo 시뮬 + ACT 실물), [block_sort/README.md](block_sort/README.md)
 └── Docs/<작성자>/  문서
 ```
 
