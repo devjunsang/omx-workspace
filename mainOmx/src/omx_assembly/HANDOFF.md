@@ -140,6 +140,17 @@ MUJOCO_GL=egl python3 src/omx_assembly/experiments/socket_grasp_benchmark.py \
   --top-outline-seeds 11 22 21
 ```
 
+트윈 삽입 시험은 같은 보정을 왼팔의 U 파지에 연결하고 전체 조립을 실행한다. 첫 U 파지에 6 mm XY 오차를 넣고, 삽입 채점에는 기존 배치 시험의 기하 판정과 U의 최대 평면 이동·회전을 사용한다.
+
+두 시드 모두 삽입과 정밀도 판정을 통과했다. 시드 11은 깊이 17.01 mm, 중심 오차 0.22 mm, 삽입 중 U의 최대 이동 0.43 mm·회전 2.41°였다. 시드 22는 깊이 17.01 mm, 중심 오차 0.25 mm, 최대 이동 1.37 mm·회전 8.98°였다. 결과는 `data/twin_validation/task2-face-rim-20261212/top-outline-insertion/top-outline-insertion.json`에 있다.
+
+```bash
+PYTHONPATH=src/omx_simulation:src/omx_assembly:data/twin_validation/task2-controller-20261211 \
+  MUJOCO_GL=egl python3 src/omx_assembly/experiments/socket_grasp_benchmark.py \
+  data/twin_validation/task2-face-rim-20261212/top-outline-insertion-replay \
+  --insert-seeds 11 22
+```
+
 ## 실행
 
 랜덤 평가와 뷰어는 블록 원점과 파지 중심을 양쪽 `joint1` 중심 기준 265 mm 원의 교집합에서 뽑는다(`SIM_ONLY`, 기존 `TOP_DOWN_REACH_M`). 두 블록 원점은 70 mm 넘게 띄우고, 안정 자세와 yaw도 시드로 뽑는다. 이 조건은 평면 도달 거리 필터이며 개별 파지의 역기구학이나 충돌 검사 결과는 실행 로그에서 확인한다.

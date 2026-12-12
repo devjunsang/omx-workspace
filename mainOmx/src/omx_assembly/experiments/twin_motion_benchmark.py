@@ -1,6 +1,7 @@
 """Compare twin motion profiles on separate tuning and evaluation seeds."""
 
 import argparse
+from contextlib import ExitStack
 import json
 from pathlib import Path
 from statistics import median
@@ -22,7 +23,7 @@ EVALUATION_SEEDS = (9, 22)
 CANDIDATES = {'baseline': None, **SIM_MOTION_PROFILES}
 
 
-def trial(seed, label, reference):
+def trial(seed, label, reference, *, grasp_override=None):
     config, _ = shared_reach_layout(seed)
     log = []
     try:
@@ -59,7 +60,10 @@ def trial(seed, label, reference):
                 finally:
                     watching_insertion = False
 
-            with patch.object(Skills, 'insert', observe_socket):
+            with ExitStack() as overrides:
+                overrides.enter_context(patch.object(Skills, 'insert', observe_socket))
+                if grasp_override is not None:
+                    overrides.enter_context(patch.object(Skills, 'grasp', grasp_override))
                 left, right = Assembly(rig, config, log=log.append).run()
             truth = assembled_truth(rig)
             success = left.success and right.success and truth['leg_down'] and truth['inside']

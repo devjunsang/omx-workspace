@@ -235,13 +235,59 @@ def summarize(rows):
                                if any('slip_mm' in row for row in rows) else None)}
 
 
+def insert_with_top_outline(seed, output):
+    """Run the unchanged assembly sequence with wrist XY correction on left U grasps."""
+    from twin_motion_benchmark import trial
+
+    corrections = []
+    grasp = skills.Skills.grasp
+
+    def grasp_from_outline(arm, part, rotation, origin, point, pitch, closing, destination=None):
+        if arm.side != 'left' or part != 'female':
+            return grasp(arm, part, rotation, origin, point, pitch, closing, destination)
+        first = not corrections
+        if first:
+            heading = seed * 2.399963229728653
+            perturbation = POSITION_ERROR_M * np.array([math.cos(heading), math.sin(heading), 0.0])
+            point, origin = point + perturbation, origin + perturbation
+        frame = output / f'seed_{seed:02d}_socket_grasp_{len(corrections) + 1:02d}.png'
+        delta, record = refine_top_outline(arm, rotation, origin, point, frame)
+        event = {'injected_xy_error_mm': 1000 * POSITION_ERROR_M if first else 0.0,
+                 'outline': record, 'correction_applied': delta is not None}
+        corrections.append(event)
+        if delta is None:
+            raise skills.PlanError('no usable top outline for left socket grasp')
+        held = grasp(arm, part, rotation, origin + delta, point + delta, pitch, closing, destination)
+        event['held'] = held is not None
+        return held
+
+    result = trial(seed, 'guarded', {}, grasp_override=grasp_from_outline)
+    applied = [event for event in corrections if event.get('held')]
+    return {**result, 'socket_grasps': corrections,
+            'outline_guided_insert': bool(result['precise'] and applied)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--top-outline-seeds', nargs='+', type=int,
-                        help='Run the top-outline and fixed-camera-only grasp on these seeds')
+    experiment = parser.add_mutually_exclusive_group()
+    experiment.add_argument('--top-outline-seeds', nargs='+', type=int,
+                            help='Run the top-outline and fixed-camera-only grasp on these seeds')
+    experiment.add_argument('--insert-seeds', nargs='+', type=int,
+                            help='Verify complete insertion after a top-outline-guided socket grasp')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
+    if args.insert_seeds:
+        cv2.setNumThreads(1)
+        results = []
+        for seed in args.insert_seeds:
+            row = insert_with_top_outline(seed, args.output)
+            results.append(row)
+            write_json(args.output / 'top-outline-insertion.json', {'trials': results})
+            print(seed, {key: row[key] for key in ('outline_guided_insert', 'tip_depth_mm',
+                                                  'tip_offset_mm', 'socket_peak_shift_mm',
+                                                  'sim_time_s', 'error') if key in row}, flush=True)
+        return
     if args.top_outline_seeds:
         cv2.setNumThreads(1)
         results = []
