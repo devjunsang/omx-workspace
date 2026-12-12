@@ -39,6 +39,7 @@ T_PX, T_RAD, T_OK_PX, T_OK_RAD = (219, 329), math.radians(62), 14, math.radians(
 T_GRIP_M = -0.003                    # vertical grasps met the T this far from its centre, along the stem
 CROWDED_PX = 75
 JOB_WAIT_S = 2.0
+OUT_M = 0.13                         # both hands this far out never happened in a good run
 MAX_MOVES = 5
 
 
@@ -151,6 +152,8 @@ class AutoPlan:
             if len(parts) != 2:
                 return self._finish(f'expected the T and the box, saw {len(parts)} parts')
             return self._next(parts, status)
+        if self._both_out(status):
+            return self._finish('both arms are out: stopped')
         if now - self.t0 > TIME_LIMIT_S:
             return self._finish('time limit')
         mine = status[self.side]
@@ -199,6 +202,17 @@ class AutoPlan:
                 self.t, self.before = now, mine['retries']
                 return [('say', f'{self.side}: view blocked, fold again'), ('retry', self.side)]
         return []
+
+    def idle(self, status):
+        """Commands that keep the arm not in use folded and set the one in use free."""
+        if self.result or self.side is None:
+            return []
+        other = 'left' if self.side == 'right' else 'right'
+        return ([('unpark', self.side)] if status[self.side].get('parked') else []) + (
+            [('park', other)] if not status[other].get('parked') else [])
+
+    def _both_out(self, status):
+        return all(s['tip_xyz_m'] and math.hypot(*s['tip_xyz_m'][:2]) > OUT_M for s in status.values())
 
     @staticmethod
     def _folded(arm):
@@ -442,14 +456,14 @@ def main():
             mouth = opening(got['view'], parts[-1]) if parts else None
             white = white_area(got['view'], parts[-1]) if parts else 0.0
             for action in plan.step(now, {s: got[s][1] for s in ('left', 'right')}, parts, hole, mouth, white,
-                                    got.get('hand', False), t_lies):
+                                    got.get('hand', False), t_lies) + plan.idle({s: got[s][1] for s in ('left', 'right')}):
                 kind, rest = action[0], action[1:]
                 if kind == 'say':
                     say(rest[0])
                 elif kind in ('aim', 'place', 'pick', 'move'):
                     pubs[rest[0]].publish(String(data=' '.join([kind, *(f'{v:.4f}' for v in rest[1:])])))
-                elif kind == 'retry':
-                    pubs[rest[0]].publish(String(data='retry'))
+                elif kind in ('retry', 'park', 'unpark'):
+                    pubs[rest[0]].publish(String(data=kind))
                 elif kind == 'instruct':
                     ok = call(SendCommand.Request.UPDATE_INSTRUCTION, rest[0])
                     say(f'instruction {rest[0]}: {"ok" if ok else "FAILED"}')

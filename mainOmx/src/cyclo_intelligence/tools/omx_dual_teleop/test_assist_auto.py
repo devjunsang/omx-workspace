@@ -14,7 +14,7 @@ T, BOX, GOAL = (219, 327), (465, 377), (322, 258)
 
 def arm(**kw):
     return {'mode': 'PASS', 'misses': 0, 'lost': 0, 'released': 0, 'retries': 0, 'jobs': 0, 'moved': 0,
-            'tip_xyz_m': [0.2, 0.1, 0.04], **kw}
+            'tip_xyz_m': [0.07, 0.0, 0.04], **kw}              # folded, as both arms are at the start
 
 
 class World:
@@ -113,7 +113,7 @@ def test_blocked_view_folds_again():
     w.step()
     w.status['left']['misses'] = 3
     assert ('retry', 'left') in w.step()
-    w.status['left'].update(retries=1, mode='PASS')          # came out again before the check
+    w.status['left'].update(retries=1, mode='PASS', tip_xyz_m=[0.2, 0.1, 0.04])      # came out again before the check
     w.parts = [T]                                            # the arm hides the box
     assert ('retry', 'left') in w.step(dt=1.2)
     assert not w.plan.result
@@ -279,3 +279,22 @@ def test_fold_made_by_the_assistant_is_followed_by_the_check():
     w.parts = [GOAL]
     w.step(hole=False)
     assert w.plan.result.startswith('done')
+
+
+def test_idle_arm_is_parked_and_the_working_one_is_free():
+    w = World((T, GOAL))
+    assert w.plan.idle(w.status) == []
+    w.step()
+    w.status['right']['parked'] = True
+    assert w.plan.idle(w.status) == [('unpark', 'right'), ('park', 'left')]
+    w.status['right']['parked'], w.status['left']['parked'] = False, True
+    assert w.plan.idle(w.status) == []
+
+
+def test_both_arms_out_stops_the_run():
+    w = World((T, GOAL))
+    w.step()
+    w.status['right']['tip_xyz_m'] = [0.145, 0.109, 0.074]
+    assert w.step() == []
+    w.status['left']['tip_xyz_m'] = [0.13, -0.14, 0.09]
+    assert w.step()[0] == ('pause',) and 'both arms' in w.plan.result

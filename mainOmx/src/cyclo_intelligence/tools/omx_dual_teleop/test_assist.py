@@ -412,3 +412,27 @@ def test_fold_starts_from_the_arm_not_from_a_far_policy_command():
     rig.logic.last_out = [v + 0.4 for v in here] + [0.6]
     assert rig.logic.command('retry', rig.t)[0]
     assert max(abs(a - b) for a, b in zip(rig.run(0.6, DT)[:5], here)) < 0.01
+
+
+def test_parked_arm_stays_folded_whatever_the_policy_says():
+    rig = Rig()
+    rig.run(0.6, 0.5)
+    home = CONFIG['right']['start']
+    assert rig.logic.command('park', rig.t)[0]
+    rig.run(0.6, 12.0)
+    assert rig.logic.mode == 'PARK'
+    for policy_grip in (0.6, -0.15, 0.6):
+        assert rig.run(policy_grip, 1.0) == home
+    assert rig.run(0.6, 1.0, stale=True) == home and rig.logic.mode == 'PARK'
+    assert rig.logic.holds == rig.logic.misses == 0
+    assert rig.logic.command('unpark', rig.t)[0] and rig.run(0.5, DT) == ARM + [0.5]
+
+
+def test_park_is_refused_with_a_part_in_the_hand_and_ends_on_a_pause():
+    assert not grasped().logic.command('park', 103.0)[0]
+    rig = Rig()
+    rig.run(0.6, 0.1)
+    rig.logic.command('park', rig.t)
+    rig.run(0.6, 12.0)
+    rig.t += 2.0
+    assert rig.run(0.5, DT) == ARM + [0.5]

@@ -16,9 +16,11 @@ a policy message: when the policy stops, it stops too and the smoother goes to W
            at the demo release point (ALIGN). If that point cannot be reached, follow the
            policy's arm but ignore reopening until the hand is in
            the demo release zone, hold_max_s passes, or the operator says release
-  RETRY    (operator command only) open, then fold slowly to the training start pose
+  RETRY    open, then fold slowly to the training start pose
+  PARK     (command park) stay folded whatever the policy says, until unpark or a job: the
+           policy once took the idle arm out again and upset the box (rand5_Test)
 
-Commands, std_msgs/String on /omx/<side>/assist/command: release | retry | pass | aim X Y [ANGLE] | place X Y [TURN]
+Commands, std_msgs/String on /omx/<side>/assist/command: release | retry | pass | park | unpark | aim X Y [ANGLE] | place X Y [TURN]
 (aim: where the hand should grasp, m in the arm base frame; without it only height is corrected;
 ANGLE: wrist direction joint5 - joint1 in rad, modulo a quarter turn, for a square part.
 TURN: extra joint5 in rad while placing, for a box that stands turned),
@@ -238,7 +240,7 @@ class AssistLogic:
         self.aim = self.aim_angle = self.job = None
         self.turn, self.jobs, self.moved = 0.0, 0, 0
         self.place = self.cfg['release_xy']
-        self.tried, self.keep_open = -math.inf, False
+        self.tried, self.keep_open, self.parked = -math.inf, False, False
         self.last_t = self.last_actual = None
         self.last_out = None
         self._to('PASS', 0.0, 'start')
@@ -284,6 +286,18 @@ class AssistLogic:
             return True, f'place {x:.3f} {y:.3f}'
         if name.startswith(('pick', 'move')):
             return self._command_job(name.split(), now)
+        if name == 'park':
+            if self.mode not in ('RETRY', 'PARK'):
+                ok, text = self.command('retry', now)
+                if not ok:
+                    return ok, text.replace('retry', 'park')
+            self.parked = True
+            return True, 'park'
+        if name == 'unpark':
+            self.parked = False
+            if self.mode == 'PARK':
+                self._to('PASS', now, 'unpark command')
+            return True, self.mode
         if name == 'release':
             if self.mode not in ('HOLD', 'CLOSING', 'ALIGN'):
                 return False, f'nothing to release in {self.mode}'
@@ -313,7 +327,7 @@ class AssistLogic:
             v = []
         if not use or len(v) != len(use.split()) - 1 or not all(math.isfinite(x) for x in v):
             return False, f'use: {use or "pick or move"}'
-        if self.mode not in ('PASS', 'RETRY') or self.last_actual is None:
+        if self.mode not in ('PASS', 'RETRY', 'PARK') or self.last_actual is None:
             return False, f'{words[0]} refused in {self.mode}'
         actual = self.last_actual
         if math.hypot(*self.tip(actual[:5])[:2]) > FOLDED_M:
@@ -343,7 +357,7 @@ class AssistLogic:
             return False, 'out of reach'
         _, down, over, wrist = best
         self.jobs += 1
-        self.aim, self.keep_open = None, False               # the part will not be there any more
+        self.aim, self.keep_open, self.parked = None, False, False      # the part will not be there any more
         self._start_path(actual, [((*goal, OVER_Z), over, CARRY_VEL), ((*goal, PICK_Z), down, LIFT_VEL)],
                          self.cfg['start'][5], 'close', now, f'{words[0]} from above', check=False)
         self.limit = PLACE_MAX_S
@@ -373,6 +387,9 @@ class AssistLogic:
         if dt > GAP_RESET_S and self.mode != 'PASS':
             self._to('PASS', now, 'policy paused')
         self.last_t, self.last_actual = now, actual
+        if self.mode == 'PARK':              # one fixed pose: needs no joint state
+            self.last_out = list(self.cfg['start'])
+            return list(self.last_out)
         if actual is None:
             if self.mode != 'PASS':
                 self._to('PASS', now, 'joint state stale')
@@ -623,6 +640,9 @@ class AssistLogic:
         done = max(abs(a - b) for a, b in zip(actual[:5], goal[:5])) < RETRY_TOL
         if done or elapsed >= RETRY_MAX_S:
             self._to('PASS', now, 'retry: at start pose' if done else 'retry: time limit')
+            if self.parked:
+                self._to('PARK', now, 'parked')
+                return list(self.cfg['start'])
             return policy
         return list(self.target)
 
@@ -630,7 +650,7 @@ class AssistLogic:
         tip = [round(v, 3) for v in self.tip(actual[:5])] if actual else None
         return {'mode': self.mode, 'for_s': round(now - self.since, 1), 'holds': self.holds,
                 'misses': self.misses, 'lost': self.lost, 'retries': self.retries,
-                'aligns': self.aligns, 'jobs': self.jobs, 'moved': self.moved, 'released': self.released, 'aim_xy_m': self.aim,
+                'aligns': self.aligns, 'jobs': self.jobs, 'moved': self.moved, 'released': self.released, 'parked': self.parked, 'aim_xy_m': self.aim,
                 'gripper_rad': round(actual[5], 3) if actual else None, 'tip_xyz_m': tip,
                 'in_release_zone': self.in_release_zone(actual) if actual else None,
                 'events': [f'{now - t:.1f}s ago {m}: {w}' for t, m, w in self.events[-6:]]}
