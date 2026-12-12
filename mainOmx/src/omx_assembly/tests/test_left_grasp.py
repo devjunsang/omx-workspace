@@ -28,6 +28,8 @@ def grasp_trial():
     assembly.log = Mock()
     assembly.rig = Mock()
     assembly.rig.joints.return_value = (None, 0.1)
+    assembly.rig.left_socket_trial_open_rad = None
+    assembly.rig.holding_min_rad = {'left': 0.08}
     elapsed = 0.0
 
     def advance(seconds):
@@ -42,7 +44,8 @@ def grasp_trial():
 def test_left_grasp_runs_once_and_observes_lift(grasp_trial):
     grasp_trial.left.reach.return_value = TOP_DOWN_REACH_M + 0.00034
     assert grasp_trial.run_left_grasp().success
-    grasp_trial.left.grasp.assert_called_once_with('female', precheck_path=True)
+    grasp_trial.left.grasp.assert_called_once_with('female', precheck_path=True, open_rad=None,
+                                                  before_close=grasp_trial._record_left_preclose)
     grasp_trial.left.place_turned.assert_not_called()
     grasp_trial.left.home.assert_not_called()
     assert grasp_trial.right.mock_calls == []
@@ -97,9 +100,27 @@ def test_top_outline_mode_requires_detection_and_uses_refined_socket(grasp_trial
         called = grasp_trial.left.grasp.call_args
         np.testing.assert_allclose(called.args[2], origin + np.r_[delta, 0.0])
         np.testing.assert_allclose(called.args[3], point + np.r_[delta, 0.0])
-        assert called.kwargs == {'use_grasp_servo': False, 'precheck_path': True}
+        assert called.kwargs == {'use_grasp_servo': False, 'precheck_path': True, 'open_rad': None,
+                                 'before_close': grasp_trial._record_left_preclose}
     else:
         grasp_trial.left.grasp.assert_not_called()
+
+
+def test_real_grasp_trial_records_before_close_and_reports_when_grasp_is_unverified(grasp_trial):
+    grasp_trial.rig.holding_min_rad = {'left': None}
+    grasp_trial.rig.left_socket_trial_open_rad = 0.42
+
+    def finish_grasp(_part, **options):
+        assert options['open_rad'] == 0.42
+        options['before_close']()
+        return object()
+
+    grasp_trial.left.grasp.side_effect = finish_grasp
+    result = grasp_trial.run_left_grasp()
+    assert not result.success
+    assert 'could not be verified' in result.reason
+    assert grasp_trial.rig.wrist_image.call_count == 4
+    grasp_trial.log.assert_any_call('left: pre-close wrist image, gripper=0.1000 rad')
 
 
 def test_grasp_precheck_rejects_a_bad_waypoint_before_motion():

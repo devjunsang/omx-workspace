@@ -198,8 +198,7 @@ class Assembly:
                  np.array(pair['closing_axis']))
         return grasp, direction, up
 
-    def _grasp_socket(self, grasp, *destination, precheck_path=False):
-        options = {'precheck_path': True} if precheck_path else {}
+    def _grasp_socket(self, grasp, *destination, **options):
         if not self.socket_top_outline:
             return self.left.grasp(*grasp, *destination, **options)
         part, rotation, origin, point, pitch, closing = grasp
@@ -214,6 +213,11 @@ class Assembly:
         return self.left.grasp(part, rotation, origin + shift, point + shift, pitch, closing,
                                *destination, use_grasp_servo=False, **options)
 
+    def _record_left_preclose(self):
+        _, opening_rad = self.rig.joints('left')
+        self.rig.wrist_image('left')
+        self.log(f'left: pre-close wrist image, gripper={opening_rad:.4f} rad')
+
     def run_left_grasp(self):
         """Make one left-arm socket grasp and record two seconds at the lift pose."""
         found, _ = self.perceive()
@@ -227,7 +231,9 @@ class Assembly:
                 return Outcome(False, reason=f'left wrist view: {look["skipped"]}')
             grasp, _, _ = self._socket_grasp(female)
             self.log('left: starting one socket grasp and lift')
-            held = self._grasp_socket(grasp, precheck_path=True)
+            held = self._grasp_socket(grasp, precheck_path=True,
+                                      open_rad=getattr(self.rig, 'left_socket_trial_open_rad', None),
+                                      before_close=self._record_left_preclose)
         except PlanError as error:
             return Outcome(False, reason=str(error))
         steps = ['grasp and lift attempted']
@@ -243,6 +249,9 @@ class Assembly:
             self.log(f'left: lift sample {sample + 1}/3, '
                      f't={self.rig.time() - started:.2f} s, gripper={gripper_rad:.4f} rad')
         steps.append('left-wrist lift observations recorded')
+        limits = getattr(self.rig, 'holding_min_rad', None)
+        if limits is not None and limits.get('left') is None:
+            return Outcome(False, steps, 'lift recorded; left grasp could not be verified')
         return Outcome(True, steps, 'grasp detected; depth and slip require review')
 
     def socket_step(self, female):

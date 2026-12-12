@@ -251,6 +251,8 @@ class App:
                 right_outcome = 'not run'
                 if left.success:
                     self.controller_log('왼팔 U 파지 시험 종료. 깊이와 미끄러짐은 기록에서 확인하세요.')
+                elif 'left-wrist lift observations recorded' in left.steps:
+                    self.controller_log('왼팔 들어 올림 기록 완료. 파지 성공 여부는 손목 영상에서 확인하세요.')
                 else:
                     self.controller_log(f'왼팔 U 파지 시험 중단: {left.reason}')
             else:

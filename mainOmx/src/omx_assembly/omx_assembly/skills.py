@@ -290,7 +290,7 @@ class Skills:
         return point, origin, rotation, closing, q
 
     def grasp(self, part, rotation, origin, point, pitch, closing, destination=None, *,
-              use_grasp_servo=True, precheck_path=False):
+              use_grasp_servo=True, precheck_path=False, open_rad=None, before_close=None):
         """Open, approach, close on a block and lift; returns Held or None if empty.
 
         `destination(held, near) -> roll` lets the grasp pick the finger sign whose later
@@ -313,7 +313,7 @@ class Skills:
                 self._straight_ik(point, lift, pitch, closing, q[4], 3, clearance=True)
             finally:
                 self.seed = seed
-        self.rig.gripper(self.side, self.open_rad, 0.3)
+        self.rig.gripper(self.side, self.open_rad if open_rad is None else open_rad, 0.3)
         self.go(approach_q if approach_q is not None else self.solve(pre, pitch, closing, q[4]))
         self.straight(pre, point, pitch, closing, q[4])
         reference = None
@@ -325,6 +325,8 @@ class Skills:
         elif reference:
             point, origin, rotation, closing, q = self.servo_grasp(
                 part, rotation, np.asarray(origin, float), point, pitch, closing, q)
+        if before_close is not None:
+            before_close()
         self.rig.gripper(self.side, self.close_rad, 0.6)
         self.grasped_at = (point.copy(), pitch, np.asarray(closing, float), q[4])
         # Block in the gripper from the measured arm pose. The fingers centre the gripped
