@@ -36,6 +36,9 @@ INSERTED_MAX_PX = 1680
 # Where the T must lie, and how, before the policy takes it for the insertion (demos and
 # act7_Test). Anywhere else it is first brought here from above, as the demos did.
 T_PX, T_RAD, T_OK_PX, T_OK_RAD = (219, 329), math.radians(62), 14, math.radians(7)
+# A T on its narrow side (gripped at 0.038 instead of 0.062 rad) is seen 8-14 deg off however often
+# it is laid down again, and still went in (rand7_Test): after one small correction this will do.
+T_LAID_RAD = math.radians(15)
 T_GRIP_M = -0.003                    # vertical grasps met the T this far from its centre, along the stem
 CROWDED_PX = 75
 # Opening 2-5 deg off went in (rand2, rand3), 23 deg off did not, even with the T turned (rand6_Test).
@@ -79,6 +82,7 @@ class AutoPlan:
         self.hands = self.moves = self.straightened = 0
         self.lying = None
         self.refused = 0
+        self.corrected = False               # the last move was already a small correction
 
     def _finish(self, text):
         self.result = text
@@ -86,7 +90,7 @@ class AutoPlan:
 
     def _t_ok(self, part):
         return math.dist(part, T_PX) <= T_OK_PX and (
-            self.lying is None or abs(wrap(self.lying - T_RAD)) <= T_OK_RAD)
+            self.lying is None or abs(wrap(self.lying - T_RAD)) <= (T_LAID_RAD if self.corrected else T_OK_RAD))
 
     def _next(self, parts, status):
         """What to do with the T (parts[0]) and the box (parts[1]) as they lie now."""
@@ -104,6 +108,7 @@ class AutoPlan:
         if self.moves > MAX_MOVES:
             return self._finish(f'the T is still not in place after {MAX_MOVES} moves')
         turn = max(-math.pi / 2, min(math.pi / 2, wrap(T_RAD - self.lying)))
+        self.corrected = math.dist(part, T_PX) <= T_OK_PX and abs(turn) <= T_LAID_RAD
         job = ('move', 'right', *t_grip(part, self.lying), self.lying - math.pi / 2,
                *t_grip(T_PX, self.lying + turn), turn)
         return [('say', f'T at {part[0]:.0f},{part[1]:.0f} lying {math.degrees(self.lying):.0f} deg: '

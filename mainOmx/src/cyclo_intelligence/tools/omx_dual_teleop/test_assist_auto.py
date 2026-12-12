@@ -314,3 +314,17 @@ def test_box_set_down_turned_is_taken_again_twice_at_most():
         if i < 2:
             assert look(w, mouth=crooked)[0][:2] == ('pick', 'left')
             w.status['left']['jobs'] += 1
+
+
+def test_small_turn_of_the_t_is_corrected_once_not_forever():
+    off = math.radians(62 + 10)                               # rand7_Test: 71-76 deg after every move
+    w = World((T, BOX))
+    assert ('instruct', 'right_T') in look(w, off)
+    assert look(w, off)[0][0] == 'move'
+    w.status['right'].update(jobs=1, moved=1)
+    look(w, off)
+    w.fold('right')
+    assert ('instruct', 'left_U') in look(w, off)
+    assert not w.plan._t_ok((250, 330))                      # the place still has to be right
+    w.plan.lying = math.radians(62 + 20)
+    assert not w.plan._t_ok(T)
