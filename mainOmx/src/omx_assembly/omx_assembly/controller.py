@@ -198,9 +198,10 @@ class Assembly:
                  np.array(pair['closing_axis']))
         return grasp, direction, up
 
-    def _grasp_socket(self, grasp, *destination):
+    def _grasp_socket(self, grasp, *destination, precheck_path=False):
+        options = {'precheck_path': True} if precheck_path else {}
         if not self.socket_top_outline:
-            return self.left.grasp(*grasp, *destination)
+            return self.left.grasp(*grasp, *destination, **options)
         part, rotation, origin, point, pitch, closing = grasp
         _, fit, delta_xy = wrist.look_at_socket_outline(self.left, rotation, origin, point)
         if delta_xy is None:
@@ -211,7 +212,7 @@ class Assembly:
         self.log(f'left: top_outline_shift_xy_mm {np.round(1000 * delta_xy, 2).tolist()}')
         shift = np.r_[delta_xy, 0.0]
         return self.left.grasp(part, rotation, origin + shift, point + shift, pitch, closing,
-                               *destination, use_grasp_servo=False)
+                               *destination, use_grasp_servo=False, **options)
 
     def run_left_grasp(self):
         """Make one left-arm socket grasp and record two seconds at the lift pose."""
@@ -219,15 +220,14 @@ class Assembly:
         female = found.get('female')
         if female is None:
             return Outcome(False, reason='socket not found')
-        if self.left.reach(self._grasp_point(female)) > TOP_DOWN_REACH_M:
-            return Outcome(False, reason='socket is outside left-arm grasp reach')
-        female, _ = self.close_look(self.left, female)
-        if self.left.reach(self._grasp_point(female)) > TOP_DOWN_REACH_M:
-            return Outcome(False, reason='refined socket is outside left-arm grasp reach')
-        grasp, _, _ = self._socket_grasp(female)
-        self.log('left: starting one socket grasp and lift')
+        self.log(f'left: socket estimate {1000 * self.left.reach(self._grasp_point(female)):.2f} mm from joint1')
         try:
-            held = self._grasp_socket(grasp)
+            female, look = self.close_look(self.left, female)
+            if 'skipped' in look:
+                return Outcome(False, reason=f'left wrist view: {look["skipped"]}')
+            grasp, _, _ = self._socket_grasp(female)
+            self.log('left: starting one socket grasp and lift')
+            held = self._grasp_socket(grasp, precheck_path=True)
         except PlanError as error:
             return Outcome(False, reason=str(error))
         steps = ['grasp and lift attempted']

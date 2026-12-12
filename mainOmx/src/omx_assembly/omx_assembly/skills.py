@@ -189,14 +189,18 @@ class Skills:
         most STRAIGHT_SPEED_M_S on average; only the end point is corrected.
         """
         distance = float(np.linalg.norm(np.subtract(end_point, start_point)))
-        n = max(steps, int(math.ceil(distance / STRAIGHT_WAYPOINT_M)))
+        qs = self._straight_ik(start_point, end_point, pitch, closing, roll, steps)
+        self.go_path(qs, max(duration, distance / STRAIGHT_SPEED_M_S), precise)
+
+    def _straight_ik(self, start, end, pitch, closing, roll, steps, *, clearance=False):
+        span = end - start
+        count = max(steps, int(math.ceil(np.linalg.norm(span) / STRAIGHT_WAYPOINT_M)))
         qs = []
-        for k in range(1, n + 1):
-            p = start_point + (end_point - start_point) * k / n
-            q = self.solve(p, pitch, closing, roll, clearance=False)
+        for k in range(1, count + 1):
+            q = self.solve(start + span * k / count, pitch, closing, roll, clearance=clearance)
             self.seed = q
             qs.append(q)
-        self.go_path(qs, max(duration, distance / STRAIGHT_SPEED_M_S), precise)
+        return qs
 
     def home(self):
         """Return to the demonstrations' resting pose."""
@@ -286,7 +290,7 @@ class Skills:
         return point, origin, rotation, closing, q
 
     def grasp(self, part, rotation, origin, point, pitch, closing, destination=None, *,
-              use_grasp_servo=True):
+              use_grasp_servo=True, precheck_path=False):
         """Open, approach, close on a block and lift; returns Held or None if empty.
 
         `destination(held, near) -> roll` lets the grasp pick the finger sign whose later
@@ -299,8 +303,18 @@ class Skills:
         closing = g[:, 1].copy()  # the finger axis actually used, with its sign
         back = -g[:, 0] * APPROACH_LIFT_M if pitch < math.radians(70) else 0
         pre = point + np.array([0, 0, APPROACH_LIFT_M]) + back
+        approach_q = self.solve(pre, pitch, closing, q[4]) if precheck_path else None
+        if precheck_path:
+            lift = point + np.array([0, 0, APPROACH_LIFT_M])
+            seed = self.seed
+            try:
+                self.seed = approach_q
+                self._straight_ik(pre, point, pitch, closing, q[4], 4, clearance=True)
+                self._straight_ik(point, lift, pitch, closing, q[4], 3, clearance=True)
+            finally:
+                self.seed = seed
         self.rig.gripper(self.side, self.open_rad, 0.3)
-        self.go(self.solve(pre, pitch, closing, q[4]))
+        self.go(approach_q if approach_q is not None else self.solve(pre, pitch, closing, q[4]))
         self.straight(pre, point, pitch, closing, q[4])
         reference = None
         if use_grasp_servo:

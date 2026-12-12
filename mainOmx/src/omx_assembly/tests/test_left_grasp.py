@@ -10,6 +10,7 @@ import pytest
 from omx_assembly import real_app
 from omx_assembly.controller import Assembly, Outcome, TOP_DOWN_REACH_M
 from omx_assembly.real_rig import Stopped
+from omx_assembly.skills import PlanError, Skills
 
 
 @pytest.fixture
@@ -39,8 +40,9 @@ def grasp_trial():
 
 
 def test_left_grasp_runs_once_and_observes_lift(grasp_trial):
+    grasp_trial.left.reach.return_value = TOP_DOWN_REACH_M + 0.00034
     assert grasp_trial.run_left_grasp().success
-    grasp_trial.left.grasp.assert_called_once_with('female')
+    grasp_trial.left.grasp.assert_called_once_with('female', precheck_path=True)
     grasp_trial.left.place_turned.assert_not_called()
     grasp_trial.left.home.assert_not_called()
     assert grasp_trial.right.mock_calls == []
@@ -49,18 +51,18 @@ def test_left_grasp_runs_once_and_observes_lift(grasp_trial):
     assert grasp_trial.rig.time() == 2.0
 
 
-@pytest.mark.parametrize('failure', ['missing', 'out_of_reach', 'refined_out_of_reach', 'missed'])
+@pytest.mark.parametrize('failure', ['missing', 'no_wrist_ik', 'no_grasp_ik', 'missed'])
 def test_left_grasp_does_not_handover_or_retry(grasp_trial, failure):
     if failure == 'missing':
         grasp_trial.perceive.return_value = ({}, {})
-    elif failure == 'out_of_reach':
-        grasp_trial.left.reach.return_value = TOP_DOWN_REACH_M + 0.01
-    elif failure == 'refined_out_of_reach':
-        grasp_trial.left.reach.side_effect = [TOP_DOWN_REACH_M - 0.01, TOP_DOWN_REACH_M + 0.01]
+    elif failure == 'no_wrist_ik':
+        grasp_trial.close_look.return_value = object(), {'skipped': 'unreachable tool pose'}
+    elif failure == 'no_grasp_ik':
+        grasp_trial.left.grasp.side_effect = PlanError('unreachable lift waypoint')
     else:
         grasp_trial.left.grasp.return_value = None
     assert not grasp_trial.run_left_grasp().success
-    assert grasp_trial.left.grasp.call_count == int(failure == 'missed')
+    assert grasp_trial.left.grasp.call_count == int(failure in ('no_grasp_ik', 'missed'))
     assert grasp_trial.right.mock_calls == []
     grasp_trial.rig.wrist_image.assert_not_called()
 
@@ -95,9 +97,26 @@ def test_top_outline_mode_requires_detection_and_uses_refined_socket(grasp_trial
         called = grasp_trial.left.grasp.call_args
         np.testing.assert_allclose(called.args[2], origin + np.r_[delta, 0.0])
         np.testing.assert_allclose(called.args[3], point + np.r_[delta, 0.0])
-        assert called.kwargs == {'use_grasp_servo': False}
+        assert called.kwargs == {'use_grasp_servo': False, 'precheck_path': True}
     else:
         grasp_trial.left.grasp.assert_not_called()
+
+
+def test_grasp_precheck_rejects_a_bad_waypoint_before_motion():
+    arm = object.__new__(Skills)
+    arm.arm, arm.rig, arm.go = Mock(), Mock(), Mock()
+    arm.choose_roll = Mock(return_value=0.0)
+    arm.seed = np.zeros(5)
+    seed = arm.seed
+    arm.solve = Mock(return_value=np.ones(5))
+    arm._straight_ik = Mock(side_effect=[[], PlanError('unreachable lift waypoint')])
+    with patch('omx_assembly.skills.frame_matrix', return_value=(np.zeros(3), np.eye(3))):
+        with pytest.raises(PlanError, match='unreachable lift waypoint'):
+            arm.grasp('female', object(), np.zeros(3), np.array([.03, .08, .025]),
+                      1.4, np.array([0, 1, 0]), precheck_path=True)
+    assert arm.seed is seed
+    arm.rig.gripper.assert_not_called()
+    arm.go.assert_not_called()
 
 
 @pytest.mark.parametrize('left_only, sides', [(False, {'left', 'right'}), (True, {'left'})])
