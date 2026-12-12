@@ -43,13 +43,13 @@ def review(seed, output):
             if closing_at is not None and hold_prior is not None:
                 prior = hold_prior
             else:
-                prior = face_vision.project_socket(camera, predicted_rotation, predicted_origin)
+                prior = face_vision.project_socket_top(camera, predicted_rotation, predicted_origin)
             fit = face_vision.fit_socket_faces(image, prior)
             if label == 'before_close' and fit is not None:
                 hold_prior = fit.projection
             # The exact aperture enters only here, after the camera fit.
             true_origin, true_rotation = rig.part_pose('female')
-            truth = face_vision.project_socket(camera, true_rotation, true_origin)
+            truth = face_vision.project_socket_top(camera, true_rotation, true_origin)
             record = result_record(fit)
             if truth.aperture is not None:
                 target = camera.project(true_origin + true_rotation.apply([0, 0, 0.027]))[0]

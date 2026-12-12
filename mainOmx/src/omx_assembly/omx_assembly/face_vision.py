@@ -48,22 +48,21 @@ def _inside_frame(x, y, width, height):
     return (x >= margin) & (x < width - margin) & (y >= margin) & (y < height - margin)
 
 
-def project_socket(camera, rotation, origin):
-    """Project visible CAD planes and the opening rim in the undistorted image."""
+def project_socket_top(camera, rotation, origin):
+    """Project the physical top face in the workspace and its rim if it opens up."""
     faces = {}
     aperture = None
-    for face in FACES['female']:
-        normal = np.asarray(face.normal)
-        center = np.asarray(face.center)
-        world_center = rotation.apply(center / 1000) + origin
-        if not camera.faces_camera(world_center, rotation.apply(normal), min_cos=0.08):
-            continue
-        axes = np.eye(3)[normal == 0]
-        signs = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
-        corners = center + (signs * (np.asarray(face.size) / 2)) @ axes
-        vertices = camera.project(rotation.apply(corners / 1000) + origin)
-        if not np.isfinite(vertices).all():
-            continue
+    face = max(FACES['female'], key=lambda f: rotation.apply(f.normal)[2])
+    normal = np.asarray(face.normal)
+    center = np.asarray(face.center)
+    world_center = rotation.apply(center / 1000) + origin
+    if not camera.faces_camera(world_center, rotation.apply(normal), min_cos=0.08):
+        return Projection(faces, aperture)
+    axes = np.eye(3)[normal == 0]
+    signs = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
+    corners = center + (signs * (np.asarray(face.size) / 2)) @ axes
+    vertices = camera.project(rotation.apply(corners / 1000) + origin)
+    if np.isfinite(vertices).all():
         faces[face.name] = vertices
         if face.name == OPENING_FACE:
             square = center + (signs * SOCKET_HALF_MM) @ axes
@@ -71,6 +70,90 @@ def project_socket(camera, rotation, origin):
             if np.isfinite(rim).all():
                 aperture = rim
     return Projection(faces, aperture)
+
+
+def _flow_projection(old_gray, gray, projection):
+    """Warp the previous top face using checked correspondences from its image region."""
+    height, width = gray.shape
+    polygon = next(iter(projection.faces.values()))
+    mask = np.zeros_like(old_gray)
+    cv2.fillConvexPoly(mask, np.rint(polygon).astype(np.int32), 255)
+    points = cv2.goodFeaturesToTrack(old_gray, 80, 0.015, 5, mask=mask)
+    if points is None or len(points) < 6:
+        return None, 0
+    options = dict(winSize=(23, 23), maxLevel=3)
+    moved, forward, _ = cv2.calcOpticalFlowPyrLK(old_gray, gray, points, None, **options)
+    if moved is None or forward is None:
+        return None, 0
+    points, moved = points[forward.ravel() == 1], moved[forward.ravel() == 1]
+    if len(points) < 6:
+        return None, 0
+    returned, backward, _ = cv2.calcOpticalFlowPyrLK(gray, old_gray, moved, None, **options)
+    if returned is None or backward is None:
+        return None, 0
+    stable = (backward.ravel() == 1) & (np.linalg.norm((returned - points)[:, 0], axis=1) < 1.5)
+    stable &= _inside_frame(*moved[:, 0].T, width, height)
+    points, moved = points[stable, 0], moved[stable, 0]
+    if len(points) < 6:
+        return None, 0
+    matrix, inliers = cv2.estimateAffinePartial2D(points, moved, method=cv2.RANSAC,
+                                                   ransacReprojThreshold=2.5)
+    if matrix is None or inliers is None:
+        return None, 0
+    points = points[inliers.ravel() == 1]
+    if len(points) < 6 or len(points) < len(inliers) * 0.65:
+        return None, 0
+    spread = np.linalg.svd(points - points.mean(axis=0), compute_uv=False)[-1] / np.sqrt(len(points))
+    scale = np.linalg.norm(matrix[:, 0])
+    if spread < 5 or not 0.8 <= scale <= 1.25:
+        return None, 0
+    if abs(np.arctan2(matrix[1, 0], matrix[0, 0])) > 0.25:
+        return None, 0
+
+    def warp(vertices):
+        return vertices @ matrix[:, :2].T + matrix[:, 2]
+
+    name = next(iter(projection.faces))
+    aperture = None if projection.aperture is None else warp(projection.aperture)
+    return Projection({name: warp(polygon)}, aperture), len(points)
+
+
+def top_face_status(fit):
+    if fit is None:
+        return 'unavailable'
+    edges = next(hits for name, hits in fit.support.items() if name != 'aperture')
+    if any(a and b for a, b in zip(edges, np.roll(edges, 1))):
+        return 'observed'
+    return 'partial' if any(edges) else 'inferred'
+
+
+class TopFaceTracker:
+    """Recheck the top face in every image and use recent frames to seed the fit."""
+
+    def __init__(self):
+        self.gray = None
+        self.projection = None
+        self.missed = 0
+
+    def update(self, image, prior):
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        propagated, count = None, 0
+        if (self.projection is not None and self.gray.shape == gray.shape
+                and self.missed < 3 and prior.faces.keys() == self.projection.faces.keys()):
+            propagated, count = _flow_projection(self.gray, gray, self.projection)
+        fit = fit_socket_faces(image, propagated or prior,
+                               previous=np.zeros(4) if propagated is not None else None)
+        if propagated is not None and top_face_status(fit) != 'observed':
+            # Reacquire from the independent camera/held prior when flow has drifted.
+            delta = (next(iter(propagated.faces.values())) - next(iter(prior.faces.values())))
+            if np.mean(np.linalg.norm(delta, axis=1)) > 18:
+                fresh = fit_socket_faces(image, prior)
+                if top_face_status(fresh) == 'observed':
+                    fit, count = fresh, 0
+        self.missed = 0 if top_face_status(fit) == 'observed' else self.missed + 1
+        self.gray = gray
+        self.projection = None if fit is None else fit.projection
+        return fit, count
 
 
 def _distance_fields(image):
@@ -313,6 +396,24 @@ def _silhouette_distance(faces, white_distance):
     offsets = map_coordinates(white_distance, [y[on_screen], x[on_screen]],
                               order=1, prefilter=False)
     return np.minimum(offsets, UNMATCHED_COST_PX).mean()
+
+
+def top_outline_segments(fit):
+    """Keep measured lines that align with the fitted top, excluding side faces."""
+    corners = next(iter(fit.projection.faces.values()))
+    deltas = np.roll(corners, -1, axis=0) - corners
+    lengths = np.linalg.norm(deltas, axis=1)
+    directions = deltas / np.maximum(lengths[:, None], 1)
+    selected = []
+    for segment in fit.outer_segments:
+        relative = segment[None] - corners[:, None]
+        tangent = np.einsum('ijk,ik->ij', relative, directions)
+        cross = relative[..., 0] * directions[:, 1, None] - relative[..., 1] * directions[:, 0, None]
+        close = (abs(cross) <= 8).all(axis=1)
+        overlaps = (tangent.max(axis=1) >= 0) & (tangent.min(axis=1) <= lengths)
+        if np.any(close & overlaps):
+            selected.append(segment)
+    return tuple(selected)
 
 
 def fit_socket_faces(image, prior, previous=None):

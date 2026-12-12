@@ -3,8 +3,10 @@
 import cv2
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 
-from omx_assembly.face_vision import Projection, fit_socket_faces
+from omx_assembly.face_vision import (Projection, TopFaceTracker, fit_socket_faces,
+                                      project_socket_top, top_face_status)
 
 
 @pytest.mark.parametrize('occlusion, expected', [
@@ -64,3 +66,53 @@ def test_ransac_fits_cropped_outline_without_using_frame_edge():
     delta = face[2] - face[1]
     dx, dy = (longest - face[1]).T
     assert max(abs(dx * delta[1] - dy * delta[0])) / np.linalg.norm(delta) < 2
+
+
+def test_project_socket_top_excludes_a_side_opening():
+    class OverheadCamera:
+        def faces_camera(self, center, normal, min_cos):
+            return normal[2] > min_cos
+
+        def project(self, points):
+            return points[:, :2] * 3000
+
+    camera = OverheadCamera()
+    up = project_socket_top(camera, Rotation.identity(), np.zeros(3))
+    side = project_socket_top(camera, Rotation.from_euler('x', np.pi / 2), np.zeros(3))
+    assert set(up.faces) == {'+z'}
+    assert up.aperture is not None
+    assert set(side.faces) == {'+y'}
+    assert side.aperture is None
+
+
+def test_top_face_tracker_uses_motion_but_requires_current_frame_evidence():
+    face = np.array([[70, 55], [222, 55], [222, 195], [70, 195]])
+    aperture = np.array([[98, 80], [196, 80], [196, 173], [98, 173]])
+    prior = Projection({'+z': face}, aperture)
+    background = (116, 114, 98)
+    tracker = TopFaceTracker()
+
+    for x, y in ((0, 0), (11, 5), (24, 11), (37, 18)):
+        shift = np.array([x, y])
+        image = np.full((280, 360, 3), background, dtype=np.uint8)
+        cv2.fillConvexPoly(image, face + shift, (231, 231, 231))
+        cv2.fillConvexPoly(image, aperture + shift, (38, 38, 38))
+        # Add stable, distinct texture inside the top plane for optical flow.
+        for cx, cy in ((81, 69), (134, 66), (211, 70), (81, 147), (213, 143), (125, 184)):
+            cv2.circle(image, (cx + x, cy + y), 3, (155, 155, 155), -1)
+        fit, inliers = tracker.update(image, prior)
+        assert top_face_status(fit) == 'observed'
+        if x:
+            assert inliers >= 6
+        np.testing.assert_allclose(fit.projection.faces['+z'], face + shift, atol=3)
+
+    blank = np.full_like(image, background)
+    for _ in range(4):
+        fit, inliers = tracker.update(blank, prior)
+        assert inliers == 0
+        assert top_face_status(fit) == 'inferred'
+        assert fit.aperture_center_px is None
+
+    fit, inliers = tracker.update(image, prior)
+    assert inliers == 0
+    assert top_face_status(fit) == 'observed'

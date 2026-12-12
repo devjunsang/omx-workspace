@@ -1,4 +1,4 @@
-"""Audit phase-by-phase socket faces and aperture on an existing hardware recording."""
+"""Track the socket's top face and aperture on an existing hardware recording."""
 
 import argparse
 import csv
@@ -34,7 +34,8 @@ def nearest(arr, target):
 
 
 def frame_at(capture, frame_index):
-    capture.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+    if int(capture.get(cv2.CAP_PROP_POS_FRAMES)) != frame_index:
+        capture.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
     ok, image = capture.read()
     if not ok:
         raise ValueError(f'Cannot read camera1 frame {frame_index}')
@@ -73,7 +74,7 @@ def annotate(image, fit):
             if 10 < x < width - 50 and 15 < y < height - 10:
                 cv2.putText(out, name, (x - 8, y), cv2.FONT_HERSHEY_SIMPLEX, 0.62, bright, 2,
                             cv2.LINE_AA)
-    for segment in fit.outer_segments:
+    for segment in face_vision.top_outline_segments(fit):
         a, b = np.rint(segment).astype(int)
         cv2.line(out, tuple(a), tuple(b), (250, 250, 250), 2, cv2.LINE_AA)
     frame_edges = {'left': ((1, 0), (1, height - 1)),
@@ -90,12 +91,15 @@ def annotate(image, fit):
 
 def result_record(fit):
     if fit is None:
-        return dict(status='no_prior', aperture_center_px=None, visible_faces=[])
+        return dict(status='no_prior', top_status='unavailable',
+                    aperture_center_px=None, visible_faces=[])
     aperture = fit.projection.aperture
     return dict(status=fit.aperture_status,
+                top_status=face_vision.top_face_status(fit),
+                top_face=next(iter(fit.projection.faces)),
                 white_outline_vertices=len(fit.white_outline) if fit.white_outline is not None else 0,
                 white_outline_clipped=fit.outline_clipped,
-                outer_segments_px=[segment.tolist() for segment in fit.outer_segments],
+                outer_segments_px=[segment.tolist() for segment in face_vision.top_outline_segments(fit)],
                 frame_cut_sides=fit.frame_cut_sides,
                 search_cut=fit.search_cut,
                 aperture_center_px=(fit.aperture_center_px.tolist()
@@ -122,7 +126,8 @@ def frames_for_attempt(capture, start, time_range, frames, ticks_time, robot_joi
     origin = np.asarray(block.position_m)
     rotation = Rotation.from_quat(np.roll(block.quat_wxyz, -1))
     held_projection = None
-    previous_shift = None
+    tracker = face_vision.TopFaceTracker()
+    previous_frame = None
     for label, offset in time_range:
         requested = start + offset
         frame_row = nearest(frames['recv_ns'], round(requested * 1e9))
@@ -133,18 +138,15 @@ def frames_for_attempt(capture, start, time_range, frames, ticks_time, robot_joi
         camera = wrist.wrist_camera(config, 'left', arm, to_sim(q)[:5])
         image = wrist.undistort(frame_at(capture, idx), config, 'left')
         attached_prior = offset > 0.4 and held_projection is not None
-        prior = held_projection if attached_prior else face_vision.project_socket(camera, rotation, origin)
-        fit = face_vision.fit_socket_faces(image, prior, previous=previous_shift)
-        if fit is not None:
-            if attached_prior:
-                if fit.aperture_status in ('observed', 'partial'):
-                    held_projection = fit.projection
-            elif offset < 0:
-                previous_shift = fit.shift
-                held_projection = fit.projection
-            if attached_prior or offset >= 0:
-                previous_shift = None
+        prior = held_projection if attached_prior else face_vision.project_socket_top(camera, rotation, origin)
+        if previous_frame is not None and idx - previous_frame > 4:
+            tracker = face_vision.TopFaceTracker()
+        fit, inliers = tracker.update(image, prior)
+        if face_vision.top_face_status(fit) == 'observed':
+            held_projection = fit.projection
+        previous_frame = idx
         result = dict(phase=label, offset_s=offset, frame_index=idx, nearest_ms=round(1000 * (shutter - requested), 2),
+                      flow_inliers=inliers,
                       prior='previous grip view' if attached_prior else 'fixed camera pose projected from measured joints',
                       **result_record(fit))
         annotated = annotate(image, fit)
@@ -158,8 +160,8 @@ def montage(samples, output):
     small = ImageFont.truetype(FONT, 15)
     canvas = Image.new('RGB', (1228, 56 + 236 * len(samples)), '#f5f7f9')
     draw = ImageDraw.Draw(canvas)
-    draw.text((16, 10), '실물 손목 영상 · 접근부터 파지까지', fill='#172334', font=font)
-    draw.text((16, 37), '흰색은 RANSAC 외곽 · 주황색은 화면 잘림 · 분홍색은 구멍 · 점선은 모델 추정',
+    draw.text((16, 10), '실물 손목 영상 · 윗면 추적', fill='#172334', font=font)
+    draw.text((16, 37), '흰색은 윗면 외곽 · 주황색은 화면 잘림 · 분홍색은 구멍 · 점선은 추정',
               fill='#405369', font=small)
     for row, (image, overlay, result) in enumerate(samples):
         y = 56 + 236 * row
@@ -167,7 +169,8 @@ def montage(samples, output):
             rgb = cv2.cvtColor(tile, cv2.COLOR_BGR2RGB)
             canvas.paste(Image.fromarray(rgb).resize((304, 228)), (x, y))
         draw.text((670, y + 54), result['phase'], fill='#172334', font=font)
-        faces = ', '.join(result['visible_faces']) or '확인된 면 없음'
+        faces = {'observed': '윗면 확인', 'partial': '윗면 일부 확인', 'inferred': '윗면 추정',
+                 'unavailable': '윗면 미검출'}[result['top_status']]
         status = {'observed': '구멍 에지 확인', 'partial': '구멍 일부 확인', 'inferred': '구멍 추정만',
                   'hidden': '구멍 가림', 'no_prior': '초기 투영 없음'}[result['status']]
         draw.text((670, y + 93), f'{faces}  |  {status}', fill='#405369', font=small)
@@ -226,19 +229,22 @@ def main():
             print(attempt + 1, block.state, [item['status'] for item in samples], flush=True)
         if first:
             montage(first, args.output / 'real-face-aperture-review.png')
-            # Refit at four frames per second. Each row in the montage above uses
-            # its unrounded timestamp, while this clip shows the intervening frames.
+            # Fit each recorded frame in order, including the frames between the montage samples.
             start, block, first_start = movie
-            review_times = [('sequence', float(value)) for value in np.arange(first_start, 2.751, .25)]
+            video_times = frames['recv_ns'] / 1e9 - start
+            first_row = nearest(video_times, first_start)
+            last_row = nearest(video_times, 2.75)
+            review_times = [('sequence', float(value)) for value in video_times[first_row:last_row + 1]]
+            fps = capture.get(cv2.CAP_PROP_FPS)
             writer = cv2.VideoWriter(str(args.output / 'real-face-aperture-review.mp4'),
-                                     cv2.VideoWriter_fourcc(*'mp4v'), 4, (640, 480))
+                                     cv2.VideoWriter_fourcc(*'mp4v'), fps, (640, 480))
             try:
                 if not writer.isOpened():
                     raise OSError('Could not open the review video writer')
                 for result, canvas in frames_for_attempt(capture, start, review_times, frames, ticks_time,
                                                           robot_joints, arm, to_sim, config, block, None):
                     movie_samples.append(result)
-                    caption = f'{result["offset_s"]:+.2f}s   aperture: {result["status"]}'
+                    caption = f'{result["offset_s"]:+.2f}s   top: {result["top_status"]}   flow: {result["flow_inliers"]}'
                     cv2.rectangle(canvas, (0, 446), (640, 480), (25, 25, 25), -1)
                     cv2.putText(canvas, caption, (12, 470), cv2.FONT_HERSHEY_SIMPLEX, .65,
                                 (240, 240, 240), 1, cv2.LINE_AA)
