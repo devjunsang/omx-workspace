@@ -16,7 +16,7 @@ from scipy.spatial.transform import Rotation
 
 from .cameras import load_cameras
 from .perception import assembly_check, detect_blocks, rebuild_block
-from . import wrist
+from . import face_vision, wrist
 from .skills import block_points, PlanError, Skills, TOP_DOWN_REACH_M, VERTICAL
 
 # Task_5 recorded female position (configs/recorded_layouts.json, settled), World m.
@@ -69,8 +69,9 @@ def _top_z(part, rotation, origin):
 class Assembly:
     """Perceive-act-verify controller for both arms on one rig."""
 
-    def __init__(self, rig, config, log=print):
+    def __init__(self, rig, config, log=print, *, socket_top_outline=False):
         self.rig, self.config, self.log = rig, config, log
+        self.socket_top_outline = socket_top_outline
         self.mat_z = config['mat_m'][2]
         self.cameras = load_cameras(config)
         self.left = Skills(rig, 'left', self.mat_z, log)
@@ -197,6 +198,21 @@ class Assembly:
                  np.array(pair['closing_axis']))
         return grasp, direction, up
 
+    def _grasp_socket(self, grasp, *destination):
+        if not self.socket_top_outline:
+            return self.left.grasp(*grasp, *destination)
+        part, rotation, origin, point, pitch, closing = grasp
+        _, fit, delta_xy = wrist.look_at_socket_outline(self.left, rotation, origin, point)
+        if delta_xy is None:
+            status = face_vision.top_face_status(fit)
+            raise PlanError(f'socket top outline was not confirmed before grasp ({status})')
+        if np.linalg.norm(delta_xy) > wrist.TOP_OUTLINE_MAX_SHIFT_M:
+            raise PlanError('socket top outline is outside the wrist refinement range')
+        self.log(f'left: top_outline_shift_xy_mm {np.round(1000 * delta_xy, 2).tolist()}')
+        shift = np.r_[delta_xy, 0.0]
+        return self.left.grasp(part, rotation, origin + shift, point + shift, pitch, closing,
+                               *destination, use_grasp_servo=False)
+
     def run_left_grasp(self):
         """Make one left-arm socket grasp and record two seconds at the lift pose."""
         found, _ = self.perceive()
@@ -210,7 +226,10 @@ class Assembly:
             return Outcome(False, reason='refined socket is outside left-arm grasp reach')
         grasp, _, _ = self._socket_grasp(female)
         self.log('left: starting one socket grasp and lift')
-        held = self.left.grasp(*grasp)
+        try:
+            held = self._grasp_socket(grasp)
+        except PlanError as error:
+            return Outcome(False, reason=str(error))
         steps = ['grasp and lift attempted']
         if held is None:
             return Outcome(False, steps, 'grasp not detected after lift')
@@ -259,14 +278,14 @@ class Assembly:
                 radial = self.left.arm.radial(station)
                 tangent = np.array([-radial[1], radial[0], 0.0])
                 choices = [(outward, tangent), (outward, -tangent)]
-                held = self.left.grasp(*grasp, self.left.aligned_destination(station, choices))
+                held = self._grasp_socket(grasp, self.left.aligned_destination(station, choices))
                 if held is None:
                     self.left.home()
                     return 'grasp missed'
                 self.left.place_aligned_any(held, station, choices)
                 self.left.home()
                 return 'turned the socket opening sideways (regrasp to turn)'
-        held = self.left.grasp(*grasp, destination)
+        held = self._grasp_socket(grasp, destination)
         if held is None:
             self.left.home()
             return 'grasp missed'

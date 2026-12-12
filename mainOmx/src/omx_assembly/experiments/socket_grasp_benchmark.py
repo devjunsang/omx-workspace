@@ -11,7 +11,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from omx_assembly import face_vision, skills, wrist
+from omx_assembly import skills, wrist
 from omx_assembly.controller import Assembly
 from omx_assembly.perception import grasp_faces
 from omx_assembly.real_rig import write_json
@@ -30,7 +30,6 @@ TUNING_GAINS = (0.5, 0.8)
 MIN_LIFT_M = 0.03
 MAX_SLIP_M = 0.002
 MAX_SLIP_RAD = math.radians(10)
-TOP_OUTLINE_MAX_SHIFT_M = 0.014
 
 
 @dataclass
@@ -95,19 +94,16 @@ def assess_lift(arm, start_z):
 
 def refine_top_outline(arm, rotation, origin, point, frame_path):
     """Use the observed top plane to correct XY before descending."""
-    image, camera = wrist.look(arm, point)
-    prior = face_vision.project_socket_top(camera, rotation, origin)
-    fit, _ = face_vision.TopFaceTracker().update(image, prior)
+    image, fit, delta_xy = wrist.look_at_socket_outline(arm, rotation, origin, point)
     record = result_record(fit)
     if frame_path is not None:
         preview = np.hstack((image, annotate(image, fit)))
         if not cv2.imwrite(str(frame_path.with_name(frame_path.stem + '_outline.png')), preview):
             raise OSError(f'could not save {frame_path}')
-    delta_xy = face_vision.top_outline_delta_xy(camera, rotation, origin, fit)
     if delta_xy is None:
         return None, record
     record['correction_xy_mm'] = (1000 * delta_xy).tolist()
-    if np.linalg.norm(delta_xy) > TOP_OUTLINE_MAX_SHIFT_M:
+    if np.linalg.norm(delta_xy) > wrist.TOP_OUTLINE_MAX_SHIFT_M:
         return None, record
     return np.r_[delta_xy, 0.0], record
 

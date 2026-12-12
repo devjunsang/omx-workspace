@@ -109,6 +109,7 @@ class App:
             root.bind(key, lambda _event: self.stop())
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.root.after(100, self.poll)
+        self.write('왼팔 U 파지: 하강 전 손목 카메라 윗면 외곽으로 XY 보정')
         self.write(f'최대 관절 속도 {args.max_speed} rad/s, 중력 피드포워드 '
                    f'{"켬" if args.gravity_ff else "끔"}. 물리 전원 차단/E-Stop을 손 닿는 곳에 두세요.')
 
@@ -220,7 +221,7 @@ class App:
             return
         if self.left_grasp_only:
             title = '왼팔 U 파지 시험'
-            detail = ('왼팔로 U를 한 번 집어 들어 올리고 정지합니다. '
+            detail = ('손목 카메라에서 윗면을 확인하면 왼팔로 U를 한 번 집어 들어 올리고 정지합니다. '
                       '그리퍼는 자동으로 열리지 않습니다.')
         else:
             title = '조립 시작'
@@ -243,17 +244,20 @@ class App:
         try:
             if rig.start_recording(self.args.task_num, task_name, instruction):
                 self.controller_log(f'Cyclo 녹화 시작: Task_{self.args.task_num}_{task_name}_MCAP')
-            assembly = Assembly(rig, self.config, log=self.controller_log)
+            assembly = Assembly(rig, self.config, log=self.controller_log, socket_top_outline=True)
             if self.left_grasp_only:
                 left = assembly.run_left_grasp()
                 rig.stop('left grasp test finished')
                 right_outcome = 'not run'
-                self.controller_log('왼팔 U 파지 시험 종료. 깊이와 미끄러짐은 기록에서 확인하세요.')
+                if left.success:
+                    self.controller_log('왼팔 U 파지 시험 종료. 깊이와 미끄러짐은 기록에서 확인하세요.')
+                else:
+                    self.controller_log(f'왼팔 U 파지 시험 중단: {left.reason}')
             else:
                 left, right = assembly.run()
                 right_outcome = repr(right)
             outcome = {'left': repr(left), 'right': right_outcome}
-            reason = 'completed'
+            reason = f'left grasp not completed: {left.reason}' if self.left_grasp_only and not left.success else 'completed'
             self.controller_log(f'끝: 왼팔 {left} / 오른팔 {right_outcome}')
         except Stopped as error:
             reason = f'stopped: {error}'

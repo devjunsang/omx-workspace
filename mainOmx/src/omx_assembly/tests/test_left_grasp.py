@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import numpy as np
 import pytest
 
 from omx_assembly import real_app
@@ -14,6 +15,7 @@ from omx_assembly.real_rig import Stopped
 @pytest.fixture
 def grasp_trial():
     assembly = object.__new__(Assembly)
+    assembly.socket_top_outline = False
     socket = object()
     assembly.perceive = Mock(return_value=({'female': socket}, {}))
     assembly.close_look = Mock(return_value=(socket, {}))
@@ -71,6 +73,33 @@ def test_left_grasp_observation_honors_stop(grasp_trial):
     grasp_trial.left.grasp.assert_called_once()
 
 
+@pytest.mark.parametrize('observed', [False, True])
+def test_top_outline_mode_requires_detection_and_uses_refined_socket(grasp_trial, observed):
+    grasp_trial.socket_top_outline = True
+    coarse = grasp_trial.perceive.return_value[0]['female']
+    refined = object()
+    origin, point = np.array([.03, .08, 0.]), np.array([.03, .08, .025])
+    rotation, closing = object(), object()
+    args = ('female', rotation, origin, point, 1.4, closing)
+    grasp_trial._socket_grasp.return_value = args, None, True
+    grasp_trial.close_look.return_value = refined, {}
+    delta = np.array([.002, -.001])
+    with patch('omx_assembly.wrist.look_at_socket_outline',
+               return_value=(None, None, delta if observed else None)) as look:
+        assert grasp_trial.run_left_grasp().success == observed
+    grasp_trial.close_look.assert_called_once_with(grasp_trial.left, coarse)
+    grasp_trial._socket_grasp.assert_called_once_with(refined)
+    look.assert_called_once_with(grasp_trial.left, rotation, origin, point)
+    if observed:
+        grasp_trial.left.grasp.assert_called_once()
+        called = grasp_trial.left.grasp.call_args
+        np.testing.assert_allclose(called.args[2], origin + np.r_[delta, 0.0])
+        np.testing.assert_allclose(called.args[3], point + np.r_[delta, 0.0])
+        assert called.kwargs == {'use_grasp_servo': False}
+    else:
+        grasp_trial.left.grasp.assert_not_called()
+
+
 @pytest.mark.parametrize('left_only, sides', [(False, {'left', 'right'}), (True, {'left'})])
 def test_app_homes_only_selected_arms(left_only, sides):
     app = object.__new__(real_app.App)
@@ -93,6 +122,8 @@ def test_app_routes_mode_and_finalizes_recording(tmp_path, left_only):
         controller.return_value.run.return_value = (Outcome(True), Outcome(True))
         controller.return_value.run_left_grasp.return_value = Outcome(True)
         app.run()
+    controller.assert_called_once_with(app.rig, app.config, log=app.controller_log,
+                                       socket_top_outline=True)
     assert controller.return_value.run.call_count == int(not left_only)
     assert controller.return_value.run_left_grasp.call_count == int(left_only)
     assert app.rig.stop.call_count == int(left_only)

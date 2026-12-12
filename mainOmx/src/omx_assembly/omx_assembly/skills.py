@@ -285,7 +285,8 @@ class Skills:
             closing, rotation, q = next_closing, turn * rotation, next_q
         return point, origin, rotation, closing, q
 
-    def grasp(self, part, rotation, origin, point, pitch, closing, destination=None):
+    def grasp(self, part, rotation, origin, point, pitch, closing, destination=None, *,
+              use_grasp_servo=True):
         """Open, approach, close on a block and lift; returns Held or None if empty.
 
         `destination(held, near) -> roll` lets the grasp pick the finger sign whose later
@@ -301,7 +302,9 @@ class Skills:
         self.rig.gripper(self.side, self.open_rad, 0.3)
         self.go(self.solve(pre, pitch, closing, q[4]))
         self.straight(pre, point, pitch, closing, q[4])
-        reference = getattr(self.rig, 'grasp_view_reference', {}).get((self.side, part))
+        reference = None
+        if use_grasp_servo:
+            reference = getattr(self.rig, 'grasp_view_reference', {}).get((self.side, part))
         if reference and abs(math.degrees(pitch) - reference['pitch_deg']) > SERVO_PITCH_DEG:
             self.log(f'{self.side}: grasp servo skipped: pitch {math.degrees(pitch):.0f} deg vs '
                      f'reference {reference["pitch_deg"]:.0f} +- {SERVO_PITCH_DEG:.0f}')

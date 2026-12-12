@@ -21,6 +21,7 @@ from .parts import resting_height_m, resting_rotation, SOCKET_HALF_MM
 # With the approach pitched ~41 deg the wrist camera's optical axis points straight down.
 LOOK_DOWN_PITCH_RAD = math.radians(41.0)
 LOOK_HEIGHT_M = 0.11
+TOP_OUTLINE_MAX_SHIFT_M = 0.014  # acceptance range for the observed feature
 # A block pixel is brighter than the mat by this much (CIELAB L, 0-255 scale).
 BLOCK_MIN_L_ABOVE_MAT = 35
 MIN_BLOCK_PX = 1500
@@ -74,6 +75,17 @@ def look(skills, point, height=LOOK_HEIGHT_M):
     skills.rig.step_for(0.2)
     image = undistort(skills.rig.wrist_image(skills.side), skills.rig.config, skills.side)
     return image, wrist_camera(skills.rig.config, skills.side, skills.arm, skills.current())
+
+
+def look_at_socket_outline(arm, rotation, origin, grasp_point):
+    """Observe the horizontal top and estimate a world XY correction before descent."""
+    from . import face_vision
+
+    image, camera = look(arm, grasp_point)
+    prior = face_vision.project_socket_top(camera, rotation, origin)
+    fit = face_vision.fit_socket_faces(image, prior, strict_outline=True)
+    delta_xy = face_vision.top_outline_delta_xy(camera, rotation, origin, fit)
+    return image, fit, delta_xy
 
 
 def block_mask(image, mat_percentile=50):
